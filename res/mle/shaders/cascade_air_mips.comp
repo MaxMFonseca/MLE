@@ -1,0 +1,20 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/cascades.glsl"
+
+// Half the size
+MLE_PUSH(CascadeAirPC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+    const ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    Air air = Air(vec3(0), vec4(0));
+    for (int i = 0; i < 4; ++i) {
+        const ivec2 from = 2 * texel + ivec2(i & 1, i >> 1);
+        air.light += 0.25 * mleFetch2D(pc.from, from, 0).rgb;
+        air.shape += 0.25 * mleFetch2D(pc.from_shape, from, 0);
+    }
+    air = packedAir(air);
+    mleStore(pc.air, texel, vec4(air.light, 1));
+    mleStore(pc.shape, texel, air.shape);
+}

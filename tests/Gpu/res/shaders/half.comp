@@ -1,0 +1,13 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/heap.glsl"
+#include "shaders/test.h"
+
+MLE_PUSH(HalfPC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+    // Between four pixels, so the sampler gives their average.
+    const vec2 uv = (vec2(gl_GlobalInvocationID.xy) + 0.5) / pc.size;
+    mleStore(pc.to, ivec2(gl_GlobalInvocationID.xy), mleTex2D(pc.from, LINEAR_CLAMP, uv));
+}

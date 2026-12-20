@@ -1,0 +1,30 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/cascades.glsl"
+
+// Where the probes of all cascades are
+MLE_PUSH(CascadeProbesPC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// The picture knows the ground behind a thing, not below it. One look from there is enough.
+float groundAt(vec2 px) {
+    const ivec2 pixel = insidePicture(ivec2(floor(px)));
+    return rc.eye.z + pixelRay(vec2(pixel) + 0.5).z / nearAt(rc.ground_depth, pixel);
+}
+
+void main() {
+    const CascadeLevelData level = rc.level[gl_GlobalInvocationID.z];
+    const ivec2 index = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(index, level.size))) {
+        return;
+    }
+    const ivec2 texel = probeTexel(level, index);
+    const ivec2 pixel = pixelOf(texel);
+    const vec4 normal = mleFetch2D(rc.normal, texel, 0);
+    CascadeProbeData probe;
+    probe.pos = positionAt(rc.depth, pixel);
+    // The small pictures leave out grass and things that glow. A probe can still be on them.
+    probe.normal = packNormal(normal.a > 0.5 && !isGround(pixel) ? flatNormal(rc.depth, pixel) : unpackNormal10(normal.xy));
+    probe.ground = groundAt(project(vec3(probe.pos.xy, groundAt(project(probe.pos)))));
+    pc.probes.data[level.first_probe + index.y * level.size.x + index.x] = probe;
+}

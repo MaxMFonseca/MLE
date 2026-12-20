@@ -1,0 +1,49 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/cascades.glsl"
+
+// The camera sees the top of things that go down to the ground. Where that ends is their far side, and what is below that is open.
+MLE_PUSH(CascadeEdgesPC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+    const ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 pixel = pixelOf(texel);
+    if (mleFetch2D(rc.normal, texel, 0).a > 0.5 || occluderAt(pixel) != OCCLUDER_SOLID) {
+        return;
+    }
+    const vec3 start = positionAt(rc.depth, pixel);
+    const vec3 through = texelRay(vec2(texel) + 0.5);
+    const float width = length(through.xy);
+    if (width < 1e-4) {
+        return;  // Seen from straight above, it has no far side.
+    }
+    const vec2 away = through.xy / width;
+    vec2 one = projectDirection(start, vec3(away, 0));
+    one /= max(abs(one.x), abs(one.y));
+
+    // How far away the same height is, in the last texel and in this one. When the camera looks flat, one texel can be more of a flat top than the
+    // largest gap.
+    float flat_before = dot(atHeight(vec2(texel) + 0.5, start.z).xy - start.xy, away);
+    float reach = 0;
+    bool found = false;
+    for (uint k = 1; k <= MOST_AWAY && !found; ++k) {
+        const vec2 at = vec2(texel) + 0.5 + one * float(k);
+        if (!isInside(at)) {
+            break;
+        }
+        const ivec2 other = pixelOf(ivec2(at));
+        const float distance = dot(positionAt(rc.depth, other).xy - start.xy, away);
+        const float flat_here = dot(atHeight(at, start.z).xy - start.xy, away);
+        found = mleFetch2D(rc.normal, ivec2(at), 0).a > 0.5 || occluderAt(other) != OCCLUDER_SOLID ||
+                distance > reach + flat_here - flat_before + EDGE_GAP;
+        flat_before = flat_here;
+        reach = found ? reach : max(reach, distance);
+    }
+    const float thick = max(0.02, reach + 0.5 * rc.texel_size) * -through.z / width;
+    const float floor_z = rc.eye.z + through.z / nearAt(rc.ground_depth, pixel);
+    if (found && start.z - thick > floor_z) {
+        const vec4 solid = mleLoad(RGBA16F, pc.solid, texel);
+        imageStore(mleImage(RGBA16F, pc.solid), texel, vec4(solid.xyz, thick));
+    }
+}

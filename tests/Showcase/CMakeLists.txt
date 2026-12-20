@@ -1,0 +1,17 @@
+file(GLOB sources CONFIGURE_DEPENDS "src/*.cpp")
+set(showcase "${MLE_ROOT}/samples/Showcase")
+
+file(GLOB game CONFIGURE_DEPENDS "${showcase}/src/*.cpp")
+list(REMOVE_ITEM game "${showcase}/src/Main.cpp")
+add_executable(ShowcaseTest ${sources} ${game})
+target_link_libraries(ShowcaseTest PRIVATE MLE GTest::gtest)
+mle_compile_options(ShowcaseTest)
+mle_windows_manifest(ShowcaseTest)
+mle_precompile(ShowcaseTest Pch.h)
+target_compile_options(ShowcaseTest PRIVATE -fno-access-control)
+target_include_directories(ShowcaseTest PRIVATE .. "${showcase}/src" "${showcase}/res")
+target_compile_definitions(ShowcaseTest PRIVATE MLE_PICTURES="${MLE_ROOT}/tests/pictures")
+mle_add_resources(ShowcaseTest RES "${showcase}/res")
+
+add_test(NAME ShowcaseTest COMMAND ShowcaseTest --gpu.software --gpu.validation)
+mle_test_properties(ShowcaseTest LABELS engine TIMEOUT 300)

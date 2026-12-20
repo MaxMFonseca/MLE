@@ -1,0 +1,6 @@
+# A test may open an optional without a question and cast a number that the enum does not have.
+InheritParentConfig: true
+Checks: >
+  -bugprone-unchecked-optional-access,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
+  -clang-analyzer-security.FloatLoopCounter

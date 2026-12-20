@@ -1,0 +1,70 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/fog.glsl"
+#include "mle/shaders/fog_light.h"
+
+// Adds up the light in the cells of the world along the rays of the camera
+
+MLE_PUSH(FogVolumePC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const float ROWS = FOG_LAYERS / FOG_LAYERS_ROW;
+
+// The light in a place, and how patchy the mist is there
+vec4 cellsAt(uint level, vec3 at) {
+    const vec2 place = clamp(at.xy, vec2(0.5), vec2(FOG_CELLS - 0.5));
+    const float layer = clamp(at.z - 0.5, 0, FOG_LAYERS - 1);
+    const float low = min(floor(layer), FOG_LAYERS - 2);
+    const vec2 size = FOG_CELLS * vec2(FOG_LAYERS_ROW, ROWS * FOG_LEVELS);
+    const vec2 a = place + FOG_CELLS * vec2(mod(low, FOG_LAYERS_ROW), floor(low / FOG_LAYERS_ROW) + level * ROWS);
+    const vec2 b = place + FOG_CELLS * vec2(mod(low + 1, FOG_LAYERS_ROW), floor((low + 1) / FOG_LAYERS_ROW) + level * ROWS);
+    return mix(mleTex2D(pc.cells, LINEAR_CLAMP, a / size, 0), mleTex2D(pc.cells, LINEAR_CLAMP, b / size, 0), layer - low);
+}
+vec4 cellsAt(vec3 pos) {
+    // The lowest cells above the ground, because those in it are dark.
+    const vec3 at = (pos - pc.origins[0]) / FOG_CELL + vec3(0, 0, 0.5);
+    const vec3 inside = min(at, vec3(FOG_CELLS, FOG_CELLS, FOG_LAYERS) - at);
+    const float small = clamp(min(min(inside.x, inside.y) / 12, inside.z / 4), 0, 1);
+    vec4 ret = small > 0 ? cellsAt(0, at) : vec4(0);
+    if (small < 1) {
+        ret = mix(cellsAt(1, (pos - pc.origins[1]) / (4 * FOG_CELL) + vec3(0, 0, 0.5)), ret, small);
+    }
+    return ret;
+}
+
+void main() {
+    const uvec2 pixel = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(pixel, pc.count))) {
+        return;
+    }
+    const vec2 uv = (vec2(pixel) + 0.5) / pc.scale;
+    const vec4 middle = view.view_proj_inv * vec4(uv * 2 - 1, 0.5, 1);
+    vec3 ray = middle.xyz / middle.w - view.eye;
+    ray /= -(mat3(view.view) * ray).z;  // As long as it is one unit deep
+    const float longer = length(ray);
+
+    const uint STEPS = 2;  // In each slice
+    vec4 light = vec4(0);  // And the sum of the weights
+    vec2 mist = vec2(0);   // With patches, and without
+    float left = 1;
+    float from = 0;
+    for (uint slice = 0; slice < FOG_SLICES; ++slice) {
+        const float to = airDepth((slice + 0.5) / FOG_SLICES, pc.near, pc.far);
+        const float way = (to - from) / STEPS * longer;
+        for (uint i = 0; i < STEPS; ++i) {
+            const float depth = mix(from, to, (i + 0.5) / STEPS);
+            const vec3 pos = view.eye + ray * depth;
+            const vec4 here = cellsAt(pos);
+            const float even = view.fog.density * exp(-max(pos.z - view.fog.height, 0) / view.fog.fade) * way;
+            const float haze = depth * longer > view.fog.clear ? view.fog.haze * way : 0;
+            const float hidden = 1 - exp(-even * here.a - haze);
+            // With a trace of weight where there is no fog, so there is always an average.
+            light += vec4(here.rgb, 1) * (left * hidden + 1e-7);
+            mist += vec2(here.a, 1) * (even + 1e-9);
+            left *= 1 - hidden;
+        }
+        from = to;
+        const uvec2 corner = pc.count * uvec2(slice % FOG_SLICES_ROW, slice / FOG_SLICES_ROW);
+        mleStore(pc.dst, ivec2(corner + pixel), vec4(cleanLight(light.rgb / light.a), mist.x / mist.y));
+    }
+}

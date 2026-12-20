@@ -1,0 +1,37 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/heap.glsl"
+#include "shaders/test.h"
+
+MLE_PUSH(EveryPC, pc)
+layout(local_size_x = 1) in;
+
+uint next = 0;
+void see(vec4 value) { pc.values.data[next++] = value; }
+
+void main() {
+    // The second one, so it also has to be known how large the first one is.
+    #define E pc.all.data[1]
+    see(vec4(uint(E.u8s[0]), uint(E.u8s[1]), uint(E.u8s[2]), uint(E.one_u8)));
+    see(vec4(uint(E.a_u16), uint(E.b_u16), E.a_u32, E.a_i32));
+    see(vec4(E.a_f32, E.a_vec2f, 0));
+    see(vec4(E.a_vec3f, 0));
+    see(E.a_vec4f);
+    see(vec4(E.a_vec2i, 0, 0));
+    see(vec4(E.a_vec3i, 0));
+    see(vec4(E.a_vec4i));
+    see(vec4(E.a_vec2u, 0, 0));
+    see(vec4(E.a_vec3u, 0));
+    see(vec4(E.a_vec4u));
+    for (int i = 0; i < 3; ++i) {
+        see(vec4(E.a_mat3f[i], 0));
+    }
+    for (int i = 0; i < 4; ++i) {
+        see(E.a_mat4f[i]);
+    }
+    see(vec4(E.a_tex, E.an_img, 0, 0));
+    see(vec4(E.inner[0].a, E.inner[0].b));
+    see(vec4(E.inner[1].a, E.inner[1].b));
+    see(vec4(E.floats[0], E.floats[1], E.floats[2], E.last));
+    see(vec4(E.an_address.data[2], 0, 0, 0));
+}

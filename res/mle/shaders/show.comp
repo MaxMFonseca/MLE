@@ -1,0 +1,16 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/heap.glsl"
+#include "mle/shaders/show.h"
+
+// Any image as large as it fits into the window, for the setting graph.show. Beyond its edges it is black.
+
+MLE_PUSH(ShowPC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 from = ivec2(floor(pc.corner + (vec2(pixel) + 0.5) * pc.step));
+    const vec4 color = pc.integers != 0 ? vec4(mleFetch2DUint(pc.src, from, 0)) : mleFetch2D(pc.src, from, 0);
+    mleStore(pc.dst, pixel, vec4((pc.grey != 0 ? color.rrr : color.rgb) * pc.scale, 1));
+}

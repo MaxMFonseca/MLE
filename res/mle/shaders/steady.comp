@@ -1,0 +1,54 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/gbuffer.glsl"
+#include "mle/shaders/finish.h"
+#include "mle/shaders/last_picture.glsl"
+
+// Mixes each picture with the last one, so edges that are thinner than a pixel don't go on and off when the camera moves
+MLE_PUSH(SteadyPC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const float SAME_DEPTH = 0.01;
+
+void main() {
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 border = ivec2(view.size) - 1;
+    if (any(greaterThan(pixel, border))) {
+        return;
+    }
+    const vec4 lit = mleFetch2D(pc.lit, pixel, 0);
+    vec3 color = squeeze(cleanLight(lit.rgb));
+    const float depth = readDepth(pixel);
+    vec3 darkest = color;
+    vec3 brightest = color;
+    float far = depth;
+    float near = depth;
+    ivec2 front = pixel;
+    for (int i = 0; i < 9; ++i) {
+        const ivec2 other = clamp(pixel + ivec2(i % 3, i / 3) - 1, ivec2(0), border);
+        const vec3 beside = squeeze(cleanLight(mleFetch2D(pc.lit, other, 0).rgb));
+        darkest = min(darkest, beside);
+        brightest = max(brightest, beside);
+        const float d = readDepth(other);
+        far = min(far, d);
+        front = d > near ? other : front;
+        near = max(near, d);
+    }
+    // Something that moves was elsewhere, and only taa.comp asks where. Its edges are smooth without this too, and nobody sees them flicker.
+    const bool stands = depth > 0 && hasStood(pixel);
+    if (stands) {
+        // An edge moves like the thing in front.
+        front = hasStood(front) ? front : pixel;
+        const vec3 pos = worldPos(front, readDepth(front));
+        const vec2 at = vec2(pixel) + 0.5 - motionOf(pos, pos);
+        const bool is_inside = all(greaterThan(at, vec2(0))) && all(lessThan(at, view.size));
+        // Something else was there when its distance is not the one of anything here.
+        const float was = is_inside ? mleFetch2D(pc.last, ivec2(at), 0).a * view.near : 0;
+        if (was > far * (1 - SAME_DEPTH) && was < near * (1 + SAME_DEPTH)) {
+            // Light and shadows can have changed. No place gets a color that is not around it now.
+            color = mix(clamp(lastAt(pc.last, at).rgb, darkest, brightest), color, pc.part);
+        }
+    }
+    mleStore(pc.now, pixel, vec4(color, stands ? depth / view.near : 0));
+    mleStore(pc.dst, pixel, vec4(unsqueeze(color), lit.a));
+}

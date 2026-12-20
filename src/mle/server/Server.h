@@ -1,120 +1,84 @@
 #pragma once
 
-#include <variant>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
 
-#include "mle/core/PerfTracker.h"
-#include "mle/server/ServerCommunicationProtocol.h"
-#include "mle/utils/Stopwatch.h"
-#include "mle/utils/SystemState.h"
-
-// TODO: figure out multi-client handling
+#include "StopSignals.h"
+#include "Terminal.h"
+#include "mle/core/CVar.h"
+#include "mle/core/ConCmd.h"
+#include "mle/core/Core.h"
+#include "mle/core/Service.h"
+#include "mle/game/GameClock.h"
+#include "mle/lua/Lua.h"
+#include "mle/lua/LuaCommands.h"
 
 namespace mle {
-template <typename ServerEvents, typename ClientCommands>
-class Server {
+/// A game without anything to see or hear: only its rules. It gets the players from a NetServer of its own, or from a SessionReader.
+class ServerGame {
   public:
-    using SCP = ServerCommunicationProtocol<ServerEvents, ClientCommands>;
+    MLE_NO_COPY_MOVE(ServerGame)
 
-  public:
-    MLE_NO_COPY_MOVE(Server);
+    ServerGame() = default;
+    virtual ~ServerGame() = default;
 
-    explicit Server(SCP& communication_protocol) :
-        scp_(communication_protocol) {}
-    virtual ~Server() = default;
-
-    virtual void init() = 0;
-
-    void requestStop() {
-        MLE_I("Server Stop requested!");
-        state_.store(SystemState::STOPPING);
-    }
-
-    [[nodiscard]] SystemState getState() const { return state_.load(); }
-
-    [[nodiscard]] const auto& getRunningStopwatch() const { return running_sw_; }
-
-    void pushEvent(ServerEvents event) {
-        if (player_connected_) {
-            scp_.pushEvent(std::move(event));
-        }
-    }
-    void pushConnectingEvent(ServerEvents event) { scp_.pushEvent(std::move(event)); }
-
-  protected:
-    virtual void shutdown() { MLE_I("Server shut down successfully after {}s", running_sw_.elapsedSecFloat()); }
-
-    virtual void update() = 0;
-
-    void run() {
-        state_.store(SystemState::RUNNING);
-        run_thread_ = std::jthread([this]() {
-            MLE_I("Server run thread started.");
-            runLoop();
-        });
-    }
-
-    template <typename CommandType>
-    void handleCommand(const CommandType& /*cmd*/) {
-        MLE_W("Unhandled server command received");
-    }
-
-  private:
-    void runLoop() {
-        MLE_I("Server starting main loop...");
-
-        using ns = std::chrono::nanoseconds;
-        using namespace std::chrono_literals;
-
-        constexpr auto FIXED_DT = 16'666'667ns;
-        constexpr int MAX_CATCH_UP = 5;
-        constexpr auto SLEEP_GUARD = 200'000ns;
-
-        state_ = SystemState::RUNNING;
-
-        auto& sw = running_sw_;
-        running_sw_.reset();
-
-        auto t_prev = running_sw_.elapsed<ns>();
-        std::chrono::nanoseconds accumulator = 0ns;
-
-        while (state_ == SystemState::RUNNING) {
-            const auto t_now = sw.elapsed<ns>();
-            accumulator += std::chrono::duration_cast<ns>(t_now - t_prev);
-            t_prev = t_now;
-
-            int updates = 0;
-            while (accumulator >= FIXED_DT && updates < MAX_CATCH_UP) {
-                update();
-                accumulator -= FIXED_DT;
-                ++updates;
-            }
-
-            if (updates == MAX_CATCH_UP && accumulator >= FIXED_DT) {
-                accumulator %= FIXED_DT;
-            }
-
-            if (accumulator < FIXED_DT) {
-                ns sleep_time = FIXED_DT - accumulator;
-                if (sleep_time > SLEEP_GUARD) {
-                    std::this_thread::sleep_for(sleep_time - SLEEP_GUARD);
-                }
-            }
-        }
-
-        MLE_I("Server stopping...");
-        shutdown();
-    }
-
-  protected:
-    SCP& scp_;
-
-    // FIXME: temporary single-player flag
-    bool player_connected_ = false;
-
-  private:
-    Stopwatch running_sw_{};
-
-    std::atomic<SystemState> state_ = SystemState::UNINITIALIZED;
-    std::jthread run_thread_{};
+    /// Server::i() is there, with Lua. When it cannot start, the program ends.
+    virtual Result start() { return Result::OK; }
+    virtual void step(const Step& step) = 0;
+    /// These files are new, gone or have changed, and these modules of Lua have run again because of that.
+    virtual void reload([[maybe_unused]] const std::vector<std::string>& files) {}
+    /// The end, once after a start() that has worked. The place to save.
+    virtual void stop() {}
 };
+
+/// The main loop of a program without a window: 60 steps per second, Lua, settings, and commands from the terminal. Main thread only.
+class Server final {
+    MLE_SERVICE(Server)
+
+  public:
+    using Clock = GameClock::Clock;
+
+    Result init(std::unique_ptr<ServerGame> game);
+    void shutdown();
+
+    /// Until requestStop(), the command "stop", Ctrl+C, or until the system wants the program to end.
+    void run();
+    /// One turn of the main loop at this time. For tests.
+    void turn(Clock::time_point now);
+    void requestStop() { stop_requested_ = true; }
+
+    [[nodiscard]] Lua& lua() { return lua_; }
+    [[nodiscard]] GameClock& clock() { return clock_; }
+
+  private:
+    void readFiles(Clock::time_point now);
+    void sayWhatIsLost(Clock::time_point now, i64 steps);
+    static void sleepUntil(Clock::time_point time);
+
+  private:
+    bool stop_requested_ = false;
+    Lua lua_;
+    GameClock clock_;
+    Terminal terminal_;
+    std::unique_ptr<ServerGame> game_;  // After Lua, because it may have tables of it.
+    u64 steps_ = 0;
+    std::optional<Clock::time_point> first_turn_;
+    i64 lost_steps_ = 0;
+    std::optional<Clock::time_point> last_warning_;
+
+    ConCmd stop_cmd_{"stop", "Ends the server", [this](const ConArgs&) { requestStop(); }};
+    std::optional<LuaCommands> lua_cmds_;
+    CVar<u32> gc_budget_us_{"lua.gc_budget_us", 300, "Microseconds per update to free memory of Lua", {.max = 10'000}};
+};
+
+/// Runs a game without a window until somebody stops it. Give it a name of its own: its settings, logs and mods are in another folder than those of the
+/// game of the same person.
+///
+/// int main(int argc, char** argv) {
+///     return mle::runServer({.argc = argc, .argv = argv, .org = "Me", .name = "MyGameServer"}, [] { return std::make_unique<MyServer>(); });
+/// }
+int runServer(const Core::CI& ci, const std::function<std::unique_ptr<ServerGame>()>& make);
 }  // namespace mle

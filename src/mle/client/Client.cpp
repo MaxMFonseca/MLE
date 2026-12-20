@@ -1,289 +1,238 @@
 #include "Client.h"
 
-#include <chrono>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_timer.h>
 
-#include "mle/audio/AudioEngine.h"
-#include "mle/audio/Types.h"
-#include "mle/audio/Utils.h"
-#include "mle/client/ShutdownSequence.h"
-#include "mle/client/layers/PerfLayer.h"
-#include "mle/client/layers/TerminalLayer.h"
-#include "mle/core/Assert.h"
+#include <algorithm>
+#include <chrono>
+#include <iterator>
+
+#include "mle/assets/Assets.h"
+#include "mle/audio/Audio.h"
+#include "mle/audio/LuaAudio.h"
+#include "mle/core/Console.h"
+#include "mle/core/Files.h"
+#include "mle/core/Jobs.h"
 #include "mle/core/Logger.h"
-#include "mle/core/PerfTracker.h"
-#include "mle/renderer/Image.h"
-#include "mle/renderer/Renderer.h"
-#include "mle/ui/LuaUTGUI.h"
-#include "mle/utils/Color.h"
-#include "mle/utils/ECS.h"
-#include "mle/utils/Stopwatch.h"
-#include "mle/window/TextBox.h"
+#include "mle/core/Mods.h"
+#include "mle/core/Profiler.h"
+#include "mle/core/Words.h"
+#include "mle/gpu/Gpu.h"
+#include "mle/gpu/Pipelines.h"
+#include "mle/input/Input.h"
+#include "mle/input/LuaInput.h"
+#include "mle/render/Renderer.h"
+#include "mle/ui/UI.h"
+#include "mle/utils/String.h"
+#include "mle/window/Delay.h"
+#include "mle/window/LuaWindow.h"
 #include "mle/window/Window.h"
 
 namespace mle {
 void Client::init() {
-    static bool initialized = false;
-    MLE_ASSERT_LOG(!initialized, "Client already initialized!");
-    initialized = true;
-
-    MLE_I("MLE Client initializing...");
-
-    MLE_I("Lua init");
     lua_.init();
 
-    MLE_D("Tailwind colors.");
-    color_cache_.add(lua_.require("mle/tailwind_colors").as<sol::table>());
-    if (const auto icolor_r = lua_.tryRequire("i/colors"); icolor_r.has_value()) {
-        MLE_D("Adding i/colors to color cache");
-        color_cache_.add(icolor_r.value().as<sol::table>());
-    }
-
-    MLE_D("Creating client table in Lua");
-    client_table_ = lua_.createTable("C");
-    client_table_["stop"] = []() {
-        MLE_I("Client stop requested from Lua");
+    client_table_ = lua_.createTable();
+    client_table_["stop"] = lua_CFunction{[](lua_State* L) -> int {
+        if (Lua::of(L).isLoading()) {  // With this in a file of a mod, nobody could start the game any more.
+            return luaL_error(L, "a file cannot stop the game while it is loading. For a button, use C.stop without ()");
+        }
         Client::i().requestStop();
-    };
+        return 0;
+    }};
+    client_table_.raw_set("version", Mods::i().gameVersion());
+    lua_.setGlobal("C", client_table_);
 
-    lua::makeUTGUI(lua_);
+    Input::i().setLua(&lua_);
+    std::ignore = Input::i().load("mle/input");
+    input::addToLua(lua_, client_table_);
+    window::addToLua(lua_, client_table_);
 
-    // FIXME: color cache should handle this table
-    MLE_D("Creaging colors table");
-    auto colors_table = lua_.createTable("Colors");
-    color_cache_.fillTable(colors_table);
-    MLE_T(colors_table);
+    Audio::i().setLua(&lua_);
+    audio::addToLua(lua_, client_table_);
 
-    MLE_I("Window init");
-    Window::i().init();
-
-    MLE_I("AudioEngine init");
-    Core::i().check(AudioEngine::i().init(), "Failed to initialize AudioEngine");
-
-    mle::AudioEngine::addLuaBinding();
-
-    window_close_el_ = Window::i().getED().makeListener<window::ev::Close>([this](const auto&) { requestStop(); });
-
-    state_ = SystemState::INITIALIZED;
-    MLE_I("MLE Client initialized successfully.");
-}
-
-void Client::addPerfLayer() {
-    MLE_I("Adding PerfLayer");
-    addDebugLayer("perf", std::make_unique<client::PerfLayer>());
-}
-
-void Client::addTerminalLayer() {
-    MLE_I("Adding TerminalLayer");
-    addDebugLayer("terminal", std::make_unique<client::TerminalLayer>());
-}
-
-void Client::run() {
-    MLE_I("MLE Client starting main loop...");
-
-    using ns = std::chrono::nanoseconds;
-    using namespace std::chrono_literals;
-
-    constexpr auto FIXED_DT = 16'666'667ns;
-    constexpr int MAX_CATCH_UP = 5;
-    constexpr auto SLEEP_GUARD = 200'000ns;
-
-    state_ = SystemState::RUNNING;
-
-    auto& sw = running_sw_;
-    running_sw_.reset();
-
-    auto t_prev = running_sw_.elapsed<ns>();
-    std::chrono::nanoseconds accumulator = 0ns;
-
-    Stopwatch test_sw;
-    AudioEngine::i().enqueueCmd(audio::cmd::Load{
-        .name = "mle/t",
-        .stream = false,
-    });
-
-    if (!next_game_layer_) {
-        MLE_W("No initial game layer set! Pushing empty layer.");
-        pushGameLayer(std::make_unique<client::Layer>());
-    }
-
-    addPerfLayer();
-    addTerminalLayer();
-
-    while (state_ == SystemState::RUNNING) {
-        const auto t_now = sw.elapsed<ns>();
-        accumulator += std::chrono::duration_cast<ns>(t_now - t_prev);
-        t_prev = t_now;
-
-        int updates = 0;
-        while (accumulator >= FIXED_DT && updates < MAX_CATCH_UP) {
-            update();
-            accumulator -= FIXED_DT;
-            ++updates;
-        }
-
-        if (updates == MAX_CATCH_UP && accumulator >= FIXED_DT) {
-            accumulator %= FIXED_DT;
-        }
-
-        client_table_["time"] = running_sw_.elapsedSecFloat();
-
-        // if (test_sw.elapsedMSFloat() > 33) {
-        //     test_sw.reset();
-        //     AudioEngine::i().enqueueCmd(audio::cmd::PlayOneShot{
-        //         .sound_id = entt::hashed_string{"mle/t"},
-        //     });
-        // }
-
-        // const f64 alpha = static_cast<f64>(accumulator.count()) / static_cast<f64>(FIXED_DT.count());
-
-        if (accumulator < FIXED_DT) {
-            ns sleep_time = FIXED_DT - accumulator;
-            if (sleep_time > SLEEP_GUARD) {
-                std::this_thread::sleep_for(sleep_time - SLEEP_GUARD);
-            }
-        }
-    }
-
-    MLE_I("MLE client stopping...");
-    shutdown();
-}
-
-void Client::update() {
-    MLE_PERF_SCOPE("ClientUpdate");
-
-    checkNextGameLayer();
-
-    Window::i().poolEvents();
-    UserInputManager::i().update();
-
-    {
-        MLE_PERF_SCOPE("ClientUpdate.GameLayer");
-        game_layer_->update();
-    }
-
-    {
-        MLE_PERF_SCOPE("ClientUpdate.DebugLayers");
-        for (auto& [_, dl] : debug_layers_) {
-            dl->update();
-        }
-
-        if (!debug_layers_to_remove_.empty()) {
-            std::scoped_lock lock(debug_layers_render_mutex_);
-            for (const auto& name : debug_layers_to_remove_) {
-                auto it = debug_layers_.find(name);
-                if (it != debug_layers_.end()) {
-                    MLE_I("Removing debug layer '{}'", name);
-                    it->second->shutdown();
-                    debug_layers_.erase(it);
-                }
-            }
-            debug_layers_to_remove_.clear();
-        }
-    }
-
-    UserInputManager::i().lateUpdate();
+    stop_cmd_ = std::make_unique<ConCmd>("stop", "Ends the game", [this](const ConArgs&) { requestStop(); });
+    lua_cmds_ = std::make_unique<LuaCommands>(lua_);
+    dropped_track_ = PerfTrack::create(ThreadRole::OTHER, "game clock");
+    beginLayer();  // The first loading screen starts before the first layer.
+    ui_.emplace(UI::CI{.lua = &lua_});
 }
 
 void Client::shutdown() {
-    MLE_I("MLE Client shutting down after {}s", running_sw_.elapsedSecFloat());
+    layers_.end();
+    // Their jobs may use every service until here, and the packets what the layers own.
+    Jobs::i().stop();
     Renderer::i().stop();
-    Stopwatch sw;
-    client::shutdownLayersBeforeAudio(
-        [this] {
-            std::scoped_lock lock(game_layer_render_mutex_);
-            if (game_layer_) {
-                MLE_I("Shutting down current game layer");
-                game_layer_->shutdown();
-                game_layer_.reset();
-            }
-            next_game_layer_.reset();
-            game_layer_table_ = sol::nil;
-        },
-        [this] {
-            std::scoped_lock lock(debug_layers_render_mutex_);
-            for (auto& [_, dl] : debug_layers_) {
-                dl->shutdown();
-            }
-            debug_layers_.clear();
-            debug_layers_to_remove_.clear();
-        },
-        [] { AudioEngine::i().shutdown(); });
-    for (auto& cb : shutdown_callbacks_) {
-        cb();
-    }
-    MLE_I("MLE Client shut down successfully after {}s", sw.elapsedSecFloat());
+    layers_.clear();
+
+    ui_.reset();
+    Audio::i().setLua(nullptr);
+    Input::i().setLua(nullptr);
 }
 
 void Client::requestStop() {
-    MLE_I("Client Stop requested!");
-    state_ = SystemState::STOPPING;
-}
-
-void Client::checkNextGameLayer() {
-    if (next_game_layer_) {
-        MLE_I("Switching game layer");
-        Renderer::i().frameRenderer().pause();
-        Renderer::i().commandManager().waitDeviceIdle();
-
-        {
-            std::scoped_lock lock(game_layer_render_mutex_);
-
-            if (game_layer_) {
-                MLE_I("Shutting down current game layer");
-                game_layer_->shutdown();
-                game_layer_table_ = sol::nil;
-                game_layer_.reset();
-            }
-
-            MLE_I("Switching to new game layer");
-            game_layer_ = std::move(next_game_layer_);
-            game_layer_table_ = lua_.createTable("G");
-
-            auto window_table = lua_.createTable();
-            window_table["getCursorPos"] = []() { return UserInputManager::i().getCursorPos().value_or(vec2f{0, 0}); };
-            game_layer_table_["window"] = window_table;
-
-            game_layer_->init();
-        }
-
-        Renderer::i().frameRenderer().resume();
+    if (!stop_requested_.exchange(true)) {
+        MLE_I("The game was asked to stop");
     }
 }
 
-ImageRef Client::render() {
-    ImageRef game_layer_img = nullptr;
+void Client::run() {
+    while (!stop_requested_) {
+        const auto start = Clock::now();
+        turn(start);
+        wait(start);
+    }
+    stop_requested_ = false;
+}
 
+void Client::turn(Clock::time_point now) {
+    MLE_ASSERT_THREAD(MAIN);
+    constexpr f32 LONGEST = 0.25F;
+    using Seconds = std::chrono::duration<f32>;
+
+    Profiler::i().collect();
+    MLE_PERF_SCOPE("Update");
+    const f32 dt = last_turn_ ? std::clamp(Seconds{now - *last_turn_}.count(), 0.0F, LONGEST) : GameClock::STEP_SECONDS;
+    last_turn_ = now;
+    first_turn_ = first_turn_.value_or(now);
+    running_time_ = now - *first_turn_;
+    client_table_.raw_set("time", std::chrono::duration<f64>{running_time_}.count());  // A script may have changed this table, and none of its code runs here.
+    if (const i64 dropped = clock_.advance(now); dropped > 0) {
+        dropped_track_->begin(MLE_PERF_ID("Dropped steps"), now - dropped * std::chrono::nanoseconds{1s} / GameClock::STEPS_PER_SECOND);
+        dropped_track_->end(now);
+    }
+
+    if (Gpu::i().lost()) {
+        requestStop();  // Nothing can be drawn any more. mle::run() tells the player.
+    }
+    handleEvents();
+    Assets::i().beginFrame();
+    Jobs::i().runLane(JobLane::MAIN);
+    Console::i().dispatchChanges();
+    Console::i().runCommandLine();
+    reloadFiles();
+
+    simulate(dt);
     {
-        std::scoped_lock lock(game_layer_render_mutex_);
-        if (!game_layer_) {
-            return nullptr;
-        }
-        game_layer_img = game_layer_->render();
+        MLE_PERF_SCOPE("Layer.Update");
+        layers_.update({.dt = dt});
     }
-
-    if (!game_layer_img) {
-        return nullptr;
+    const auto window = Renderer::i().window();
+    UI::i().resize(window.size, window.scale);
+    UI::i().update(dt);
+    Audio::i().update(dt);
+    draw();
+    {
+        MLE_PERF_SCOPE("Layer.Change");
+        layers_.change(Renderer::i().current());
     }
-
-    if (!debug_layers_.empty()) {
-        std::scoped_lock lock(debug_layers_render_mutex_);
-        for (auto& [_, dl] : debug_layers_) {
-            dl->renderTo(game_layer_img);
-        }
+    if (!error().empty()) {
+        requestStop();
     }
-
-    return game_layer_img;
+    lua_.collectGarbage(std::chrono::microseconds{gc_budget_us_.get()});
 }
 
-void Client::addDebugLayer(const std::string& name, std::unique_ptr<client::Layer> layer) {
-    std::scoped_lock lock(debug_layers_render_mutex_);
-    auto [it, inserted] = debug_layers_.emplace(name, std::move(layer));
-    if (inserted) {
-        it->second->init();
+/// What the terminal and the UI leave becomes actions in simulate().
+void Client::handleEvents() {
+    if (Window::running()) {
+        SDL_PumpEvents();
+        if (SDL_Event first; SDL_PeepEvents(&first, 1, SDL_PEEKEVENT, SDL_EVENT_KEY_DOWN, SDL_EVENT_GAMEPAD_BUTTON_UP) == 1) {
+            const auto age = as<i64>(SDL_GetTicksNS()) - as<i64>(first.common.timestamp);  // Some systems are a moment ahead.
+            input_ = input_.value_or(Clock::now() - std::chrono::nanoseconds{std::max<i64>(age, 0)});
+        }
+        Window::i().poll();
+        if (Window::i().takeCloseRequest() && layers_.mayClose()) {
+            requestStop();
+        }
+        Audio::i().setInBackground(!Window::i().state().focused);
     }
-};
+    Input::i().begin();
+    UI::i().handle(Input::i().events());
+}
 
-void Client::removeDebugLayer(const std::string& name) {
-    debug_layers_to_remove_.insert(name);
-};
+void Client::simulate(f32 dt) {
+    clock_.hold(layers_.pauseGame());
+    // A step always has its own Input::update(), or a recording would not fit. While the game stands still, menus need one too.
+    u32 steps = 0;
+    // A replay has the events of one step in each turn. And what a step has asked for comes before the next one, or it would come later than in a replay.
+    while (!(steps > 0 && (Input::i().replaying() || layers_.changing())) && clock_.next()) {
+        MLE_PERF_SCOPE("Layer.Simulate");
+        Renderer::i().packet().time = clock_.time();
+        Input::i().update(GameClock::STEP_SECONDS);
+        layers_.simulate();
+        ++steps;
+    }
+    if (steps == 0 && clock_.stands()) {
+        Input::i().update(dt);
+    }
+    if (input_ && (steps > 0 || clock_.stands())) {
+        Renderer::i().addInput(*input_);
+        input_.reset();
+    }
+    Input::i().end();
+}
+
+void Client::draw() {
+    MLE_PERF_SCOPE("Layer.Draw");
+    auto& packet = Renderer::i().packet();
+    packet.time = clock_.time();
+    packet.window = Renderer::i().window();
+    layers_.draw(packet);
+    UI::i().draw(packet);
+    Renderer::i().publish();
+}
+
+Client::NextTurn Client::nextTurn(Clock::time_point start, bool moving, f32 refresh_rate, std::optional<Clock::time_point> next_step) {
+    constexpr f32 SLOWEST = 60.0F;
+    constexpr f32 FASTEST = 240.0F;
+    const auto length = [](f32 rate) { return std::chrono::nanoseconds{as<i64>(1e9F / rate)}; };
+    const auto picture = start + length(std::clamp(refresh_rate, SLOWEST, FASTEST));
+
+    auto latest = moving ? picture : start + length(SLOWEST);
+    latest = std::min(latest, next_step.value_or(latest));  // A step that comes late is seen, because everything that moves is uneven then.
+    return {.earliest = std::min(latest, picture), .latest = latest};
+}
+
+void Client::wait(Clock::time_point start) {
+    const auto [earliest, latest] =
+        nextTurn(start, layers_.moving() || UI::i().moving(), Window::running() ? Window::i().state().refresh_rate : 0.0F, clock_.nextStep());
+    delayUntil(earliest);
+    // This one only knows milliseconds, and it can be late by one.
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(latest - Clock::now()).count() - 1;
+    if (ms > 0 && Window::running() && SDL_WaitEventTimeout(nullptr, as<i32>(ms))) {
+        return;
+    }
+    delayUntil(latest);
+}
+
+void Client::reloadFiles() {
+    constexpr auto START = 10s;  // Whatever a mod breaks at the start, it does so before.
+    if (!first_layer_ && layers_.any()) {
+        first_layer_ = running_time_;
+    }
+    if (first_layer_ && running_time_ - *first_layer_ > START) {
+        Mods::i().startHasWorked();
+    }
+
+    auto files = Files::i().takeChanged();
+    if (files.empty()) {
+        return;
+    }
+    Mods::i().check(files);
+    Pipelines::i().reload(files);
+    Assets::i().reload(files);
+    // Whoever has read data.lua wants to know that it has run again, although only weapons/bow.lua is new.
+    std::ranges::copy(lua_.reload(files), std::back_inserter(files));
+    Input::i().reload(files);
+    Audio::i().reload(files);
+    layers_.reload(files);
+    UI::i().runAll();
+}
+
+void Client::beginLayer() {
+    clock_.restart();
+    last_turn_.reset();
+    game_layer_table_ = lua_.createTable();
+    lua_.setGlobal("G", game_layer_table_);
+}
 }  // namespace mle

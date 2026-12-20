@@ -1,50 +1,54 @@
 #include "Core.h"
 
-#include "Logger.h"
-#include "RuntimeConfig.h"
-#include "ThreadPool.h"
-#include "mle/core/PerfTracker.h"
+#include <algorithm>
+#include <iterator>
+
+#include "Console.h"
+#include "Words.h"
 
 namespace mle {
 namespace {
-void addEngineRTCKeys() {
-    auto& rtc = RuntimeConfig::i();
-    rtc.addKey("log.level.file", "Log level for file logging (0=trace, 1=debug, 2=info, 3=warn, 4=err, 5=critical, 6=off)");
-    rtc.addKey("log.level.stdout", "Log level for stdout logging (0=trace, 1=debug, 2=info, 3=warn, 4=err, 5=critical, 6=off)");
+Mods::CI modsOf(const Core::CI& ci) {
+    Mods::CI ret{.folders = {Paths::i().mods()}, .game_version = ci.version, .marker = ci.safe_start ? Paths::i().user() / Words::RUNNING_MOD_FILE : Path{}};
+    std::ranges::copy(ci.mod_folders, std::back_inserter(ret.folders));
+    return ret;
+}
 
-    // not permanent stuff here
-    rtc.addKey("renderer.swapchain.present_mode", "Swapchain present mode (e.g. 'FIFO', 'MAILBOX', 'IMMEDIATE')");
-    rtc.addKey("renderer.swapchain.triple_buffer", "Enable triple buffering for swapchain (true/false)");
-    rtc.addKey("renderer.swapchain.default_clear_color", "Default clear color for swapchain (e.g. 'ZERO', 'WHITE', 'RED', etc.)");
-    rtc.addKey("renderer.target_fps", "Target FPS for the renderer (0 for unlimited)");
+std::vector<Files::Layer> layersOf(const Core::CI& ci) {
+    auto ret = Files::readLayers(Paths::i().exe() / Words::LAYERS_FILE);
+    std::ranges::copy(ci.layers, std::back_inserter(ret));
+    std::ranges::copy(Mods::i().layers(), std::back_inserter(ret));
+    return ret;
 }
 }  // namespace
 
-void Core::init(const InitInfo& ii) {
-    running_time_.reset();
-
-    RuntimeConfig::i().init();
-    addEngineRTCKeys();
-    RuntimeConfig::i().parseArgs(ii.argc, ii.argv);
-    Logger::i().init();
-    RuntimeConfig::i().logAllValues();
-    RuntimeConfig::i().logAllDescriptions();
-    ThreadPool::i().init();
-    PerfTracker::i().init();
-
-    MLE_I("MLE Core initialized successfully after {}s", running_time_.elapsedSecFloat());
+Core::SettingsScope::SettingsScope(const CI& ci) {
+    auto& console = Console::i();
+    console.loadSettings(Paths::i().user() / "settings.cfg");
+    console.parseArgs(ci.argc, ci.argv);
+    console.dispatchChanges();
 }
 
-void Core::shutdown() {
-    PerfTracker::i().shutdown();
-    ThreadPool::i().shutdown();
-
-    MLE_I("MLE Core shutdown completed after {}s", running_time_.elapsedSecFloat());
+Core::SettingsScope::~SettingsScope() {
+    (void)Console::i().saveSettings();  // Logs its own errors. Nothing else can be done here.
+    Console::i().reset();
 }
 
-void Core::unrecoverable(const std::string& msg) {
-    MLE_C("Unrecoverable error: {}, time: {}s", msg, running_time_.elapsedSecFloat());
-    std::abort();
+Core::Core(const CI& ci) :
+    paths_(Paths::CI{.org = ci.org, .name = ci.name, .user_dir = ci.user_dir}),
+    logger_(Paths::i().logs()),
+    crash_handler_(Paths::i().crashes(), ci.name),
+    settings_(ci),
+    profiler_(Paths::i().user() / "traces"),
+    mods_(modsOf(ci)),
+    files_(layersOf(ci)) {
+    CrashHandler::i().setInfo("Version", ci.version);
+    CrashHandler::i().setInfo("Mods", Mods::i().used());
+    Mods::i().check(Files::i().list({}));
+    MLE_I("Core started after {:.3f}s", running_time_.elapsedSecFloat());
 }
 
+Core::~Core() {
+    MLE_I("Core stops after {:.1f}s", running_time_.elapsedSecFloat());
+}
 }  // namespace mle

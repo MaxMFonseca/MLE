@@ -1,0 +1,19 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/gbuffer.glsl"
+#include "shaders/shapes.h"
+
+MLE_PUSH(SurfacesPC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (pixel.x >= view.size.x || pixel.y >= view.size.y) {
+        return;
+    }
+    const Surface s = readSurface(pixel);
+    const float depth = readDepth(pixel);
+    const vec3 pos = depth > 0 ? worldPos(pixel, depth) : vec3(0);
+    pc.results.data[pixel.y * int(view.size.x) + pixel.x] =
+        SurfaceResult(pos, s.normal, s.albedo, s.occlusion, s.emission, s.glow, s.roughness, s.metal, s.occluder);
+}

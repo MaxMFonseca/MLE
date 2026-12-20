@@ -1,0 +1,4 @@
+id = green_fire
+name = Green fire
+version = 1.0
+about = Makes the fireballs of the swarm green and gives the panels a new color. To try it, copy this folder into your mods folder and restart the showcase.

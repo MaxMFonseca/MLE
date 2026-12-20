@@ -1,0 +1,34 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/cascades.glsl"
+
+// Light for what floats over the surfaces, like water, fog and smoke. A probe only knows the light that gets to its own side of a thing. For water that is
+// wrong above the side of a stone, and would be a dark spot in it. So each probe takes the light of those around it that look up.
+MLE_PUSH(CascadeFloatingPC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+    const CascadeLevelData level = rc.level[0];
+    const ivec2 index = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(index, level.size))) {
+        return;
+    }
+    mat3x4 sum = mat3x4(0);
+    float weights = 0;
+    const int far = (FLOATING_FAR + level.spacing - 1) / level.spacing;
+    const float near = FLOATING_NEAR * float(level.spacing * level.spacing);
+    for (int y = -far; y <= far; ++y) {
+        for (int x = -far; x <= far; ++x) {
+            const ivec2 other = clamp(index + ivec2(x, y), ivec2(0), level.size - 1);
+            const float up = max(0, unpackNormal(pc.probes.data[other.y * level.size.x + other.x].normal).z);
+            // Where nothing looks up, all count.
+            const float weight = exp(-near * float(x * x + y * y)) * (1e-4 + pow2(pow2(up)));
+            sum += weight * mat3x4(mleFetch2D(pc.red, other, 0), mleFetch2D(pc.green, other, 0), mleFetch2D(pc.blue, other, 0));
+            weights += weight;
+        }
+    }
+    sum /= weights;
+    mleStore(pc.to_red, index, sum[0]);
+    mleStore(pc.to_green, index, sum[1]);
+    mleStore(pc.to_blue, index, sum[2]);
+}

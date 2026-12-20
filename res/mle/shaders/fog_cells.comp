@@ -1,0 +1,105 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/fog.glsl"
+#include "mle/shaders/fog_light.h"
+
+// The light and the patches of the fog in cells of the world
+
+MLE_PUSH(FogCellsPC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// A number from 0 to 1 for each corner of a grid (Mark Jarzynski and Marc Olano, Hash Functions for GPU Rendering, 2020: pcg3d)
+float randomAt(ivec3 corner) {
+    uvec3 v = uvec3(corner) * 1664525u + 1013904223u;
+    v += v.yzx * v.zxy;
+    v ^= v >> 16u;
+    v.x += v.y * v.z;
+    return float(v.x >> 8u) / 16777215.0;
+}
+// Between them it changes smoothly.
+float smoothNoise(vec3 p) {
+    const vec3 low = floor(p);
+    const ivec3 i = ivec3(low);
+    vec3 f = p - low;
+    f = f * f * f * (f * (f * 6 - 15) + 10);
+    const vec4 x = mix(vec4(randomAt(i), randomAt(i + ivec3(0, 1, 0)), randomAt(i + ivec3(0, 0, 1)), randomAt(i + ivec3(0, 1, 1))),
+                       vec4(randomAt(i + ivec3(1, 0, 0)), randomAt(i + ivec3(1, 1, 0)), randomAt(i + ivec3(1, 0, 1)), randomAt(i + ivec3(1, 1, 1))), f.x);
+    const vec2 y = mix(x.xz, x.yw, f.y);
+    return mix(y.x, y.y, f.z);
+}
+
+// How dense the mist is here. The average is 1.
+float patchAt(vec3 pos, float cell) {
+    if (view.fog.patches == 0) {
+        return 1;
+    }
+    // Higher up it drifts a little faster, so the patches lean, and all the time they slowly become others.
+    const vec3 p = vec3(pos.xy - pc.drift * (1 + 0.1 * pos.z), pos.z * 1.5) / view.fog.patch_size + vec3(0, 0, 0.03 * pc.time);
+    const float bent = smoothNoise(p * 0.7 + 17) - 0.5;
+    float sum = 0.62 * smoothNoise(p * 1.4 + bent);
+    sum += 0.26 * (cell < 0.3 * view.fog.patch_size ? smoothNoise(p * 3.1 - bent + 31) : 0.5);
+    sum += 0.12 * (cell < 0.1 * view.fog.patch_size ? smoothNoise(p * 6.7 + 53) : 0.5);
+    return mix(1, 2.1 * smoothstep(0.3, 0.72, sum), view.fog.patches);
+}
+
+// Eight places in a cell and a little around it. What is thinner than a cell only takes a part of its light.
+vec3 placeIn(uint i, float cell) {
+    const vec3 corner = vec3(i & 1u, (i >> 1u) & 1u, i >> 2u) - 0.5;
+    // Turned, so they are all at different heights and none of them is behind another one for a light from the side.
+    return cell * vec3(corner.x * 0.8 - corner.y * 0.3, corner.x * 0.3 + corner.y * 0.8 + corner.z * 0.2, corner.z * 0.8 - corner.x * 0.2 + corner.y * 0.1);
+}
+
+vec3 lightAt(vec3 pos, float cell) {
+    float seen = 0;
+    for (uint i = 0; i < 8; ++i) {
+        seen += sunShadow(pos + placeIn(i, cell)) / 8;
+    }
+    vec3 light = view.light.sun * seen;
+    const uint tile = lampTile(pos);
+    const float around = pow2(1.5 * cell);
+    for (uint word = 0; word < view.light.lamp_words; ++word) {
+        for (uint bits = view.light.tiles.data[tile].lamps[word]; bits != 0; bits &= bits - 1) {
+            const LampData lamp = view.light.lamps.data[word * 32 + findLSB(bits)];
+            const vec3 way = lamp.pos - pos;
+            const float distance2 = dot(way, way);
+            const float left = max(1 - pow2(distance2 * lamp.fade), 0);
+            if (left == 0) {
+                continue;
+            }
+            float open = 1;
+            if (lamp.shadow_strength > 0) {
+                open = 0;
+                const uint corners[4] = uint[](0, 3, 5, 6);  // As far from each other as possible
+                for (uint i = 0; i < 4; ++i) {
+                    open += lampShadow(lamp, pos + placeIn(corners[i], cell)) / 4;
+                }
+            }
+            // Close to a lamp the light changes faster than from cell to cell, so there it is as from a ball with the size of a cell.
+            light += lamp.color * (left * left * open / max(distance2 + around * around / (around + distance2), lamp.size2));
+        }
+    }
+    // Drops send it to all sides, so the eye gets a quarter of what a white card would send back.
+    return 0.25 * light;
+}
+
+void main() {
+    const uvec2 pixel = gl_GlobalInvocationID.xy;
+    const uint level = pixel.y / (FOG_CELLS * (FOG_LAYERS / FOG_LAYERS_ROW));
+    const uvec2 place = uvec2(pixel.x, pixel.y % (FOG_CELLS * (FOG_LAYERS / FOG_LAYERS_ROW)));
+    const uvec3 index = uvec3(place % FOG_CELLS, place.y / FOG_CELLS * FOG_LAYERS_ROW + place.x / FOG_CELLS);
+    const float cell = level == 0 ? FOG_CELL : 4 * FOG_CELL;
+    const vec3 pos = pc.origins[level] + (vec3(index) + 0.5) * cell;
+
+    // Whoever reads a cell in the picture also reads its neighbours.
+    const vec4 p = view.view_proj * vec4(pos, 1);
+    const vec2 border = 3 * cell * 2 * view.focal / view.size;
+    const bool is_seen = p.w > -2 * cell && all(lessThan(abs(p.xy), p.w + border));
+    const bool has_fog = view.fog.haze > 0 || view.fog.density * exp(-max(pos.z - 2 * cell - view.fog.height, 0) / view.fog.fade) > 1e-4;
+    vec4 ret = vec4(0, 0, 0, 1);
+    if (is_seen && has_fog) {
+        // The light from all around belongs to what is seen behind the cell. Here and not on the ways of the camera, so that it stays in the world too.
+        const vec2 uv = 0.5 * p.xy / max(p.w, 0.1) + 0.5;
+        ret = vec4(cleanLight(fluence(uv) + lightAt(pos, cell)), patchAt(pos, cell));
+    }
+    mleStore(pc.dst, ivec2(pixel), ret);
+}

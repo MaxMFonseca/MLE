@@ -1,14 +1,11 @@
 #pragma once
 
-#include "mle/math/Types.h"
-#include "mle/utils/Utils.h"
+#include <span>
+
+#include "mle/utils/Types.h"
 
 namespace mle {
-struct Vec2iHash {
-    std::size_t operator()(const vec2i& p) const {
-        auto h = as<std::size_t>(p.x);
-        h = (h * 0x1f1f1f1f) ^ as<std::size_t>(p.y + 0x9e3779b9 + (h << 6U) + (h >> 2U));
-        return h;
-    }
-};
+/// XXH64: the same number on every system, and faster than reading the bytes from a disk. It tells contents apart and finds damage. It does
+/// not stop somebody who wants two different ones to have the same number.
+[[nodiscard]] u64 hash64(std::span<const u8> bytes, u64 seed = 0);
 }  // namespace mle

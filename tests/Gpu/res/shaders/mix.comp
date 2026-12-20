@@ -1,0 +1,43 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "shaders/mix.glsl"
+
+layout(local_size_x = 2, local_size_y = 4) in;
+
+u32 load(MixTo to, ivec2 pixel) {
+    switch (to.kind) {
+        case MIX_BUFFER:
+            return to.pixels.data[(pixel.y * ROW) + pixel.x];
+        case MIX_RGBA8:
+            return packUnorm4x8(mleLoad(RGBA8, to.image, pixel));
+        case MIX_UINT:
+            return mleLoad(R32_UINT, to.image, pixel).r;
+    }
+    return floatBitsToUint(mleLoad(R32F, to.image, pixel).r);
+}
+
+void store(MixTo to, ivec2 pixel, u32 bits) {
+    if (to.kind == MIX_BUFFER) {
+        to.pixels.data[(pixel.y * ROW) + pixel.x] = bits;
+    } else if (to.adds == 0) {
+        to.kind == MIX_UINT ? mleStore(to.image, pixel, uvec4(bits)) : mleStore(to.image, pixel, colorOf(to.kind, bits));
+    } else if (to.kind == MIX_UINT) {  // What is read and written has to be used with its format.
+        imageStore(mleImage(R32_UINT, to.image), pixel, uvec4(bits));
+    } else if (to.kind == MIX_RGBA8) {
+        imageStore(mleImage(RGBA8, to.image), pixel, unpackUnorm4x8(bits));
+    } else {
+        imageStore(mleImage(R32F, to.image), pixel, vec4(uintBitsToFloat(bits)));
+    }
+}
+
+void main() {
+    const uvec2 pixel = gl_GlobalInvocationID.xy;
+    const u32 value = newValue(pixel);
+    for (u32 i = 0; i < mix_.tos; ++i) {
+        MixTo to = mix_.to[i];
+        if (all(greaterThanEqual(pixel, to.offset)) && all(lessThan(pixel, to.offset + to.extent))) {
+            const u32 old = to.adds != 0 ? valueOf(load(to, ivec2(pixel))) : 0;
+            store(to, ivec2(pixel), pixelOf(value + i + old));
+        }
+    }
+}

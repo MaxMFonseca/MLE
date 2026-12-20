@@ -10,24 +10,39 @@
 [submodule "external/sol2"]
 	path = external/sol2
 	url = https://github.com/ThePhD/sol2
-[submodule "external/SPIRV-Reflect"]
-	path = external/SPIRV-Reflect
-	url = https://github.com/KhronosGroup/SPIRV-Reflect
 [submodule "external/stb"]
 	path = external/stb
 	url = https://github.com/nothings/stb
 [submodule "external/entt"]
 	path = external/entt
 	url = https://github.com/skypjack/entt
-[submodule "external/utfcpp"]
-	path = external/utfcpp
-	url = https://github.com/nemtrif/utfcpp
-[submodule "external/dr_libs"]
-	path = external/dr_libs
-	url = https://github.com/mackron/dr_libs
+[submodule "external/miniaudio"]
+	path = external/miniaudio
+	url = https://github.com/mackron/miniaudio
+	shallow = true
+[submodule "external/qoa"]
+	path = external/qoa
+	url = https://github.com/phoboslab/qoa
 [submodule "external/SDL"]
 	path = external/SDL
 	url = https://github.com/libsdl-org/SDL.git
-[submodule "external/ceral"]
-	path = external/ceral
-	url = https://github.com/USCiLab/cereal.git
+[submodule "external/Vulkan-Headers"]
+	path = external/Vulkan-Headers
+	url = https://github.com/KhronosGroup/Vulkan-Headers
+	shallow = true
+[submodule "external/VulkanMemoryAllocator"]
+	path = external/VulkanMemoryAllocator
+	url = https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator
+	shallow = true
+[submodule "external/cgltf"]
+	path = external/cgltf
+	url = https://github.com/jkuhlmann/cgltf
+	shallow = true
+[submodule "external/meshoptimizer"]
+	path = external/meshoptimizer
+	url = https://github.com/zeux/meshoptimizer
+	shallow = true
+[submodule "external/bc7enc"]
+	path = external/bc7enc
+	url = https://github.com/richgel999/bc7enc
+	shallow = true

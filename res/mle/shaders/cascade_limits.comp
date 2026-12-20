@@ -1,0 +1,29 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/cascades.glsl"
+
+// How much less and how much more light the probes around each one of the first cascade have. Pixels mix these numbers like the light itself, so the limits of
+// what they remember have no steps either.
+MLE_PUSH(CascadeLimitsPC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+    const CascadeLevelData level = rc.level[0];
+    const ivec2 index = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(index, level.size))) {
+        return;
+    }
+    const vec4 normal = vec4(unpackNormal(pc.probes.data[index.y * level.size.x + index.x].normal), 1);
+    vec3 here = vec3(0);
+    vec3 least = vec3(1e30);
+    vec3 most = vec3(0);
+    for (int i = 0; i < 9; ++i) {
+        const ivec2 other = clamp(index + ivec2(i % 3, i / 3) - 1, ivec2(0), level.size - 1);
+        const vec3 light = max(normal * mat3x4(mleFetch2D(pc.red, other, 0), mleFetch2D(pc.green, other, 0), mleFetch2D(pc.blue, other, 0)), 0);
+        here = i == 4 ? light : here;
+        least = min(least, light);
+        most = max(most, light);
+    }
+    mleStore(pc.less, index, vec4(AROUND * (here - least), 0));
+    mleStore(pc.more, index, vec4(AROUND * (most - here), 0));
+}

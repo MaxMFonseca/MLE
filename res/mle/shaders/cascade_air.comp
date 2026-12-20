@@ -1,0 +1,80 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/cascades.glsl"
+
+// Glowing air: what others have drawn, and things that glow
+MLE_PUSH(CascadeAirPC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+float insideShare(float to_border) { return clamp(to_border / BORDER, 0, 1); }
+
+// Light inside of things doesn't get out.
+Air cutAir(ivec2 texel, Air air) {
+    const float weight = brightness(air.light);
+    if (!(weight > 0)) {
+        return air;
+    }
+    const vec2 at = vec2(texel) + 0.5;
+    const float ray_z = texelRay(at).z;
+    const vec4 solid = mleFetch2D(rc.solid, texel, 0);
+    const float top = rc.eye.z + ray_z / (solid.x + floorNear() * ray_z);
+    const float height = air.shape.x * (AIR_UNITS / weight);
+    const float tall = max(1e-3, air.shape.y * (AIR_UNITS / weight));
+    const float above = clamp(height + tall - top, 0, 2 * tall);
+    const float below = solid.w >= ENDLESS_HALF ? 0 : clamp(top - solid.w - (height - tall), 0, 2 * tall);
+    const float part = min(1, (above + below) / (2 * tall));
+    if (part > 0.999) {
+        return air;
+    }
+    const float middle = (above * (height + tall - 0.5 * above) + below * (height - tall + 0.5 * below)) / max(1e-6, above + below);
+    return Air(air.light * part, vec4(vec2(middle, tall * part) * (weight * part / AIR_UNITS), air.shape.zw * part));
+}
+
+// How much larger a surface that glows looks from the side than for the camera, on average all around it. The side that nobody sees glows as well.
+float sideShare(ivec2 pixel) {
+    const vec3 normal = unpackNormal10(mleFetch2D(rc.camera_normal, pixel, 0).xy);
+    const float facing = max(STEEPEST, -dot(normal, normalize(pixelRay(vec2(pixel) + 0.5))));
+    return (2 / PI * length(normal.xy) + TOP_LIGHT * max(0, normal.z)) / facing;
+}
+
+void main() {
+    const ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    Air air = Air(vec3(0), vec4(0));
+    if (isInside(vec2(texel) + 0.5)) {
+        const vec2 place = vec2(texel) + 0.5;
+        const vec2 to_border = min(place, vec2(rc.size) - place);
+        if (pc.from != 0) {
+            const float share = insideShare(to_border.x) * insideShare(to_border.y);
+            // Very bright light can be endless there, and the mips would spread that over the whole picture.
+            air = Air(share * min(mleFetch2D(pc.from, texel, 0).rgb, ENDLESS_HALF),
+                      share * clamp(mleFetch2D(pc.from_shape, texel, 0), -ENDLESS_HALF, ENDLESS_HALF));
+        }
+        if (pc.glows != 0) {
+            const float share = insideShare(to_border.x) * insideShare(to_border.y);
+            air.light += share * min(mleFetch2D(pc.glows, texel, 0).rgb, ENDLESS_HALF);
+            air.shape += share * clamp(mleFetch2D(pc.glow_shapes, texel, 0), -ENDLESS_HALF, ENDLESS_HALF);
+        }
+        air = cutAir(texel, air);
+        const int count = rc.texel * rc.texel;
+        for (int i = 0; i < count; ++i) {
+            const ivec2 pixel = pixelIn(texel, i);
+            if (mleFetch2D(rc.camera_emission, pixel, 0).rgb == vec3(0)) {
+                continue;  // Most of them
+            }
+            const Seen seen = seenAt(pixel);
+            if (seen.air) {
+                const vec3 light = max(vec3(0), seen.emission - rc.sky) * (sideShare(pixel) / float(count));  // It hides the sky, and air doesn't.
+                const float top = positionAt(rc.depth, pixel).z;
+                const float above = max(0.02, top - positionAt(rc.ground_depth, pixel).z);
+                // Things that float have a lower side. The others go down to the ground: the average of many pixels is as high as all of it then.
+                const float tall = occluderAt(pixel) == OCCLUDER_NORMAL ? 0.5 * min(NORMAL_THICK, above) : above;
+                const vec2 heights = vec2(occluderAt(pixel) == OCCLUDER_NORMAL ? top - tall : top, tall) / AIR_UNITS;
+                air.light += light;
+                air.shape += brightness(light) * vec4(heights, (toTexels(vec2(pixel) + 0.5) - 0.5 * vec2(rc.size)) / AIR_TEXELS);
+            }
+        }
+        air = packedAir(air);
+    }
+    mleStore(pc.air, texel, vec4(air.light, 1));
+    mleStore(pc.shape, texel, air.shape);
+}

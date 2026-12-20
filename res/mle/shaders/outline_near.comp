@@ -1,0 +1,26 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/finish.h"
+#include "mle/shaders/heap.glsl"
+
+// For each pixel: the highest number with a line on its left or right side, and how far away it is. outline.frag looks up and down in the result, so
+// it does not have to look at all pixels around. Only where that number is too far away, it looks into the mask again.
+
+MLE_PUSH(OutlineNearPC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    uint number = 0;
+    int distance = 0;
+    for (int i = 0; i <= pc.reach; ++i) {
+        for (int side = -1; side <= 1; side += 2) {
+            const uint other = uint(mleFetch2D(pc.mask, pixel + ivec2(i * side, 0), 0).r * 255 + 0.5) & OUTLINE_NUMBERS;
+            if (other > number && other <= pc.count && pc.outlines.data[other - 1].line.a > 0) {
+                number = other;
+                distance = i;
+            }
+        }
+    }
+    mleStore(pc.dst, pixel, vec4(vec2(number, distance) / 255, 0, 0));
+}

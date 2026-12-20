@@ -1,0 +1,96 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/finish.h"
+#include "mle/shaders/heap.glsl"
+
+// Finds the steps that a sloped edge has in the picture, and how much of the pixels at both sides a smooth line would cut off. An own version of
+// SMAA 1x (Jorge Jimenez et al., SMAA: Enhanced Subpixel Morphological Antialiasing, 2012), which calculates the areas and needs no tables.
+//
+// The result for the edge above a pixel: r is what the pixel gets from the one above, g is what that one gets from the pixel. For the edge on
+// its left: b and a.
+
+MLE_PUSH(EdgeSharesPC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const int STEPS = 64;  // Pixels to both sides. The ends of longer steps are not found.
+const float CORNER = 0.25;
+const float BOTH = 9;  // Instead of a height: other edges go up and down from this end.
+
+// Two pixels next to each other along the edge, each with the one on the other side of it: x and y, and then z and w. The one on the other side
+// comes first.
+uvec4 pairAt(ivec2 corner, bool upright) {
+    const vec4 found = textureGather(mleSampler2D(pc.edges, LINEAR_CLAMP), vec2(corner) / vec2(textureSize(mleTexture2D(pc.edges), 0)));
+    return uvec4((upright ? found.wzxy : found.wxzy) * 255 + 0.5);
+}
+
+// From a pixel in one direction to the end of its edge: how many pixels that are, and where the line begins there. 0.5 is half a pixel beyond the
+// edge, and -0.5 half a pixel before it.
+vec2 walk(ivec2 pixel, int way, bool upright) {
+    const ivec2 along = upright ? ivec2(0, 1) : ivec2(1, 0);
+    const uint edge = upright ? 1 : 2;
+    const uint cross = 3 - edge;
+    for (int i = 0; i < STEPS; i += 2) {
+        uvec4 found = pairAt(pixel + along * (way < 0 ? -i : i + 2), upright);
+        found = way < 0 ? found.zwxy : found;
+        for (int k = i; k < i + 2; ++k) {
+            const bool goes_on = (found.y & edge) != 0;
+            const bvec2 crossed = notEqual(found.xy & cross, uvec2(0));
+            if (way < 0 && !goes_on) {
+                return vec2(k - 1, 0);
+            }
+            if (all(crossed)) {
+                return vec2(k, BOTH);
+            }
+            if (any(crossed)) {
+                // A step is one pixel high. What goes on is a corner.
+                const ivec2 end = pixel + along * (way < 0 ? -k : k + 1) + (crossed.x ? -2 : 1) * (1 - along);
+                const bool corner = (uint(mleFetch2D(pc.edges, end, 0).r * 255 + 0.5) & cross) != 0;
+                return vec2(k, (crossed.x ? 0.5 : -0.5) * (corner ? CORNER : 1));
+            }
+            if (!goes_on) {
+                return vec2(k, 0);
+            }
+            found = found.zwxy;
+        }
+    }
+    return vec2(STEPS, 0);
+}
+
+// The area below a line that falls from 1 to 0 on its way from 0 to `end`, in the pixel from x to x + 1
+float areaBelow(float x, float end) {
+    const vec2 to = min(vec2(x, x + 1), end);
+    const vec2 areas = to - to * to / (2 * end);
+    return areas.y - areas.x;
+}
+
+vec2 sharesOf(ivec2 pixel, bool upright) {
+    vec2 one = walk(pixel, -1, upright);
+    vec2 other = walk(pixel, 1, upright);
+    // Where an end is not clear, the edge goes on as at the other end.
+    const float height = one.y == BOTH ? -other.y : one.y;
+    other.y = other.y == BOTH ? -one.y : other.y;
+    one.y = height;
+    if (abs(one.y) + abs(other.y) > 1) {
+        return vec2(0);
+    }
+    if (one.y * other.y < 0 && one.x + other.x < 4) {
+        one.y = 0.5 * sign(one.y);
+        other.y = 0.5 * sign(other.y);
+    }
+    const float middle = 0.5 * (one.x + other.x + 1);
+    const vec2 areas = vec2(one.y, other.y) * vec2(areaBelow(one.x, middle), areaBelow(other.x, middle));
+    return vec2(dot(max(-areas, 0), vec2(1)), dot(max(areas, 0), vec2(1)));
+}
+
+void main() {
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    const uint edges = uint(mleFetch2D(pc.edges, pixel, 0).r * 255 + 0.5);
+    vec4 shares = vec4(0);
+    if ((edges & 2) != 0) {
+        shares.rg = sharesOf(pixel, false);
+    }
+    if ((edges & 1) != 0) {
+        shares.ba = sharesOf(pixel, true);
+    }
+    mleStore(pc.dst, pixel, shares);
+}

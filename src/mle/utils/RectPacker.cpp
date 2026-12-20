@@ -1,7 +1,7 @@
 #include "RectPacker.h"
 
 #include <algorithm>
-#include <numeric>
+#include <functional>
 
 namespace mle {
 namespace {
@@ -27,19 +27,16 @@ std::vector<vec2u> RectPacker::pack(std::span<const vec2u> rect_sizes) {
 }
 
 std::optional<vec2u> RectPacker::tryPackOne(vec2u packing_size) {
-    for (i64 i_bin = static_cast<i64>(bins_.size()) - 1; i_bin >= 0; --i_bin) {
+    if (!aFitsIn(packing_size, extent_)) {
+        return std::nullopt;
+    }
+    packing_size += padding_;
+
+    for (i64 i_bin = as<i64>(bins_.size()) - 1; i_bin >= 0; --i_bin) {
         const Rectu bin = bins_[as<usize>(i_bin)];
-        vec2u test_size = packing_size;
-        if (bin.pos().x + bin.size().x >= extent_.x) {
-            test_size.x += padding_.x;
-        }
-        if (bin.pos().y + bin.size().y >= extent_.y) {
-            test_size.y += padding_.y;
-        }
-        if (!aFitsIn(test_size, bin.size())) {
+        if (!aFitsIn(packing_size, bin.size())) {
             continue;
         }
-        packing_size += padding_;
 
         const vec2u placed_pos = bin.pos();
 
@@ -63,7 +60,7 @@ std::optional<vec2u> RectPacker::tryPackOne(vec2u packing_size) {
             small_remainder.setSize({rem_w, packing_size.y});
         }
 
-        bins_.erase(bins_.begin() + static_cast<isize>(i_bin));
+        bins_.erase(bins_.begin() + as<isize>(i_bin));
 
         auto insert_sorted = [this](const Rectu& rem) {
             if (rem.width() < bin_min_size_ + padding_.x) {
