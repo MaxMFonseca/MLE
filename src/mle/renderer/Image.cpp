@@ -840,17 +840,30 @@ std::optional<Semaphore> Image::ownershipReleaseOTS(QueueDataIdx dst_queue_data_
 }
 
 void Image::ownershipAcquire(const CommandBuffer& cmd, vk::PipelineStageFlags2 dst_stage_mask, vk::AccessFlags2 dst_access_mask) {
-    MLE_ASSERT_LOG(queue_data_idx_ == INVALID_QUEUE, "Release wasn't called.");
-    MLE_ASSERT(prev_queue_data_idx_ != INVALID_QUEUE && prev_queue_data_idx_ != NO_QUEUE);
     auto next_queue_data_idx = cmd.queueDataIdx();
+    // Releasing to the current queue is a no-op, so there is no transfer to complete, only earlier writes to synchronize with.
+    const bool same_queue = queue_data_idx_ == next_queue_data_idx;
+    if (!same_queue) {
+        MLE_ASSERT_LOG(queue_data_idx_ == INVALID_QUEUE, "Release wasn't called.");
+        MLE_ASSERT(prev_queue_data_idx_ != INVALID_QUEUE && prev_queue_data_idx_ != NO_QUEUE);
+    }
 
     vk::ImageMemoryBarrier2 mb{};
-    mb.srcStageMask = vk::PipelineStageFlagBits2::eNone;
-    mb.srcAccessMask = vk::AccessFlagBits2::eNone;
     mb.dstStageMask = dst_stage_mask;
     mb.dstAccessMask = dst_access_mask;
-    mb.srcQueueFamilyIndex = Renderer::i().cmdMgr().queueFamilyIdx(prev_queue_data_idx_);
-    mb.dstQueueFamilyIndex = Renderer::i().cmdMgr().queueFamilyIdx(next_queue_data_idx);
+    if (same_queue) {
+        mb.srcStageMask = vk::PipelineStageFlagBits2::eAllCommands;
+        mb.srcAccessMask = vk::AccessFlagBits2::eMemoryWrite;
+        mb.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
+        mb.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
+        mb.oldLayout = layout_;
+        mb.newLayout = layout_;
+    } else {
+        mb.srcStageMask = vk::PipelineStageFlagBits2::eNone;
+        mb.srcAccessMask = vk::AccessFlagBits2::eNone;
+        mb.srcQueueFamilyIndex = Renderer::i().cmdMgr().queueFamilyIdx(prev_queue_data_idx_);
+        mb.dstQueueFamilyIndex = Renderer::i().cmdMgr().queueFamilyIdx(next_queue_data_idx);
+    }
     mb.image = o_;
     mb.subresourceRange.aspectMask = (usage_ & vk::ImageUsageFlagBits::eDepthStencilAttachment)
                                          ? vk::ImageAspectFlagBits::eDepth | vk::ImageAspectFlagBits::eStencil

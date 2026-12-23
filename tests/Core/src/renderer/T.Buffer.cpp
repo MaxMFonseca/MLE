@@ -48,6 +48,24 @@ TEST(Buffer, OwnershipTransfer) {
     EXPECT_EQ(buf->getSize(), 128);
 }
 
+TEST(Buffer, ReleaseThenAcquireOnSameQueue) {
+    const Buffer::CI ci{256, vk::BufferUsageFlagBits::eTransferDst, false, Buffer::CI::AllocationType::GPU_ONLY_HOST_READ};
+    auto buf = Buffer::createHnd(ci);
+    std::array<int, 4> first = {1, 2, 3, 4};
+    std::array<int, 4> second = {5, 6, 7, 8};
+    auto& cmd_mgr = Renderer::i().cmdMgr();
+    auto cmd = cmd_mgr.getOTS(GCmdType::TRANSFER);
+    auto first_staging = buf->writeStaged(cmd, first.data(), first.size() * sizeof(int));
+    buf->ownershipRelease(cmd, cmd.queueDataIdx());
+    buf->ownershipAcquire(cmd);
+    EXPECT_EQ(buf->queue_data_idx_, cmd.queueDataIdx());
+    // The acquire is the only thing ordering these two writes.
+    auto second_staging = buf->writeStaged(cmd, second.data(), second.size() * sizeof(int));
+    cmd_mgr.submitOTSWait(std::move(cmd));
+    const std::span<int> int_span(as<int*>(buf->map()), 4);
+    EXPECT_TRUE(std::ranges::equal(int_span, second));
+}
+
 TEST(Buffer, DescriptorInfo) {
     Buffer::CI ci{512, vk::BufferUsageFlagBits::eUniformBuffer, false, Buffer::CI::AllocationType::STAGING};
     auto buf = Buffer::createHnd(ci);

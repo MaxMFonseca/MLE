@@ -192,6 +192,36 @@ TEST(Image, UploadRawData) {
     EXPECT_TRUE(std::ranges::equal(span, raw.pixels));
 }
 
+TEST(Image, ReleaseThenAcquireOnSameQueue) {
+    Image::CI ci{};
+    ci.extent = {4, 4};
+    ci.format = ImageFormat::TEXTURE_4U;
+    ci.extra_usage = vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eTransferDst;
+    auto img = Image::createHnd(ci);
+
+    Image::RawData first;
+    first.extent = {4, 4};
+    first.channels = 4;
+    first.pixels.resize(4UL * 4 * 4, 0x11);
+    Image::RawData second = first;
+    std::ranges::fill(second.pixels, 0x22);
+
+    auto& cmd_mgr = Renderer::i().cmdMgr();
+    auto cmd = cmd_mgr.getOTS(GCmdType::TRANSFER);
+    auto first_staging = img->copyRaw(cmd, first);
+    img->ownershipRelease(cmd, cmd.queueDataIdx());
+    img->ownershipAcquire(cmd);
+    EXPECT_EQ(img->queue_data_idx_, cmd.queueDataIdx());
+    EXPECT_EQ(img->layout_, vk::ImageLayout::eTransferDstOptimal);
+    // The state is unchanged, so the acquire is the only thing ordering these two writes.
+    auto second_staging = img->copyRaw(cmd, second);
+    cmd_mgr.submitOTSWait(std::move(cmd));
+
+    auto readback = img->copyToBufferOTS();
+    const std::span<u8> mapped_span(static_cast<u8*>(readback->map()), second.pixels.size());
+    EXPECT_TRUE(std::ranges::equal(mapped_span, second.pixels));
+}
+
 TEST(Image, CopyImage) {
     Image::CI ci_src{};
     ci_src.extent = {8, 8};
