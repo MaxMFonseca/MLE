@@ -728,7 +728,8 @@ constexpr Image::StateProps Image::getStateProps(State state) {
         case State::INITIAL:
             return {.layout = vk::ImageLayout::eUndefined, .stage = {}, .access = {}};
         case State::PRESENT:
-            return {.layout = vk::ImageLayout::ePresentSrcKHR, .stage = vk::PipelineStageFlagBits2::eNone, .access = {}};
+            // Matches the stage of the acquire and present semaphores, so the transitions are ordered with them.
+            return {.layout = vk::ImageLayout::ePresentSrcKHR, .stage = vk::PipelineStageFlagBits2::eAllCommands, .access = {}};
         case State::TRANSFER_SRC:
             return {
                 .layout = vk::ImageLayout::eTransferSrcOptimal, .stage = vk::PipelineStageFlagBits2::eTransfer, .access = vk::AccessFlagBits2::eTransferRead};
@@ -767,6 +768,11 @@ void Image::transitionState(const CommandBuffer& cmd, State state) {
 
     auto current_state_props = getStateProps(state_);
     auto new_state_props = getStateProps(state);
+
+    // The first use of a swapchain image also has to wait for its acquire semaphore.
+    if (state_ == State::INITIAL && format_ == Format::SWAPCHAIN) {
+        current_state_props.stage = getStateProps(State::PRESENT).stage;
+    }
 
     TransitionLayoutInfo info = {};
     info.new_layout = new_state_props.layout;
