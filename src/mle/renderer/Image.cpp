@@ -792,6 +792,9 @@ void Image::ownershipRelease(const CommandBuffer& cmd, QueueDataIdx dst_queue_da
     mb.dstAccessMask = vk::AccessFlagBits2::eNone;
     mb.srcQueueFamilyIndex = Renderer::i().cmdMgr().queueFamilyIdx(queue_data_idx_);
     mb.dstQueueFamilyIndex = Renderer::i().cmdMgr().queueFamilyIdx(dst_queue_data_idx);
+    // Must match the layouts in ownershipAcquire. An undefined layout would let the driver discard the contents.
+    mb.oldLayout = layout_;
+    mb.newLayout = layout_;
     mb.image = o_;
     mb.subresourceRange.aspectMask = (usage_ & vk::ImageUsageFlagBits::eDepthStencilAttachment)
                                          ? vk::ImageAspectFlagBits::eDepth | vk::ImageAspectFlagBits::eStencil
@@ -856,14 +859,14 @@ void Image::ownershipAcquire(const CommandBuffer& cmd, vk::PipelineStageFlags2 d
         mb.srcAccessMask = vk::AccessFlagBits2::eMemoryWrite;
         mb.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
         mb.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
-        mb.oldLayout = layout_;
-        mb.newLayout = layout_;
     } else {
         mb.srcStageMask = vk::PipelineStageFlagBits2::eNone;
         mb.srcAccessMask = vk::AccessFlagBits2::eNone;
         mb.srcQueueFamilyIndex = Renderer::i().cmdMgr().queueFamilyIdx(prev_queue_data_idx_);
         mb.dstQueueFamilyIndex = Renderer::i().cmdMgr().queueFamilyIdx(next_queue_data_idx);
     }
+    mb.oldLayout = layout_;
+    mb.newLayout = layout_;
     mb.image = o_;
     mb.subresourceRange.aspectMask = (usage_ & vk::ImageUsageFlagBits::eDepthStencilAttachment)
                                          ? vk::ImageAspectFlagBits::eDepth | vk::ImageAspectFlagBits::eStencil

@@ -222,6 +222,38 @@ TEST(Image, ReleaseThenAcquireOnSameQueue) {
     EXPECT_TRUE(std::ranges::equal(mapped_span, second.pixels));
 }
 
+TEST(Image, OwnershipTransferKeepsLayoutAndContents) {
+    Image::CI ci{};
+    ci.extent = {4, 4};
+    ci.format = ImageFormat::TEXTURE_4U;
+    ci.extra_usage = vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eTransferDst;
+    auto img = Image::createHnd(ci);
+
+    Image::RawData raw;
+    raw.extent = {4, 4};
+    raw.channels = 4;
+    raw.pixels.resize(4UL * 4 * 4);
+    for (usize i = 0; i < raw.pixels.size(); ++i) {
+        raw.pixels[i] = as<u8>(i);
+    }
+
+    auto& cmd_mgr = Renderer::i().cmdMgr();
+    auto cmd = cmd_mgr.getOTS(GCmdType::TRANSFER);
+    auto staging = img->copyRaw(cmd, raw);
+    cmd_mgr.submitOTSWait(std::move(cmd));
+
+    for (const auto type : {GCmdType::GRAPHICS, GCmdType::COMPUTE, GCmdType::TRANSFER}) {
+        const auto layout = img->getLayout();
+        img->ownershipReleaseOTSAcquireOTSWait(type);
+        EXPECT_EQ(img->queue_data_idx_, cmd_mgr.queueDataIdx(type));
+        EXPECT_EQ(img->getLayout(), layout);
+
+        auto readback = img->copyToBufferOTS();
+        const std::span<u8> mapped_span(static_cast<u8*>(readback->map()), raw.pixels.size());
+        EXPECT_TRUE(std::ranges::equal(mapped_span, raw.pixels));
+    }
+}
+
 TEST(Image, CopyImage) {
     Image::CI ci_src{};
     ci_src.extent = {8, 8};
