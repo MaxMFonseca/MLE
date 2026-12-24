@@ -20,17 +20,19 @@ struct RenderTiming {
     float interpolation_alpha{};
 };
 
+// Not nested in SimulationClock: Clang does not let std::atomic hold a nested struct with {} initializers
+// before the class around it is complete.
+struct CompletedTick {
+    std::uint64_t tick_id{};
+    std::chrono::steady_clock::duration::rep scheduled_time_count{};
+};
+
 // The simulation thread owns start/runDueUpdates/nextScheduledTime. Once started,
 // renderTiming may be read concurrently until the render thread is stopped.
 class SimulationClock {
   public:
     using Clock = std::chrono::steady_clock;
     using TimePoint = Clock::time_point;
-
-    struct CompletedTick {
-        std::uint64_t tick_id{};
-        Clock::duration::rep scheduled_time_count{};
-    };
 
     static constexpr auto FIXED_PERIOD = std::chrono::nanoseconds{16'666'667};
     static constexpr float FIXED_DT = 1.0F / 60.0F;

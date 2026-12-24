@@ -22,9 +22,10 @@ VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE;
 
 namespace mle {
 namespace {
-[[maybe_unused]] VkBool32 VKAPI_CALL debugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT raw_message_severity,
-                                                   VkDebugUtilsMessageTypeFlagsEXT raw_message_types,
-                                                   const VkDebugUtilsMessengerCallbackDataEXT* callback_data, [[maybe_unused]] void* _) {
+// A template, because the argument types depend on the Vulkan headers: C types in old ones, C++ types in new ones.
+template <typename Severity, typename Types, typename Data>
+[[maybe_unused]] VkBool32 VKAPI_CALL debugCallback(Severity raw_message_severity, Types raw_message_types, const Data* callback_data,
+                                                   [[maybe_unused]] void* _) {
     const auto message_severity = static_cast<vk::DebugUtilsMessageSeverityFlagBitsEXT>(raw_message_severity);
     const auto message_types = static_cast<vk::DebugUtilsMessageTypeFlagsEXT>(raw_message_types);
     std::stringstream formatted_msg;
