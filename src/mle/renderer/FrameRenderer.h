@@ -9,6 +9,7 @@
 #include "Types.h"
 #include "Utils.h"
 #include "mle/core/CVar.h"
+#include "mle/core/Profiler.h"
 #include "mle/utils/Color.h"
 #include "mle/window/Events.h"
 #include "vulkan/vulkan.hpp"
@@ -35,8 +36,6 @@ class FrameRenderer final {
         std::vector<CommandBuffer> secondary_cmd_buffers{};
 
         std::map<vk::BufferUsageFlags, std::vector<std::pair<BufferHnd, usize>>> host_visible_buffers;
-
-        std::vector<std::move_only_function<void(void)>> call_on_frame_begin;
     };
 
   public:
@@ -95,6 +94,7 @@ class FrameRenderer final {
 
     void stopRun();
     void runLoop(std::stop_token st);
+    Result runFrame();
     void runGC();
 
     Result beginFrame();
@@ -142,7 +142,12 @@ class FrameRenderer final {
     std::mutex gc_mutex_;
     std::vector<std::move_only_function<void(void)>> gc_;
 
+    std::mutex call_on_next_frame_mutex_;
+    std::vector<std::move_only_function<void(void)>> call_on_next_frame_;
+
     PresentPassFn present_pass_;
+
+    std::shared_ptr<PerfTrack> gpu_times_ = PerfTrack::create(ThreadRole::OTHER, "gpu");
 
     std::jthread run_thread_{};
     std::atomic<bool> running_{false};

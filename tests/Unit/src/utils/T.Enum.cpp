@@ -17,6 +17,13 @@ MLE_FLAG(TestMod, ALT)
 MLE_FLAGS_END(TestMod);
 }  // namespace mle
 
+namespace game {
+MLE_FLAGS_BEGIN(Trait, u8)
+MLE_FLAG(Trait, FAST)
+MLE_FLAG(Trait, STRONG)
+MLE_FLAGS_END(Trait);
+}  // namespace game
+
 namespace {
 enum class FileLocal : u8 { FIRST, SECOND };
 }  // namespace
@@ -79,4 +86,5 @@ TEST(Flags, PrintTheirNames) {
     EXPECT_EQ(fmt::format("{}", TestModFlagBits::CTRL), "CTRL");
     EXPECT_EQ(enumFrom<TestModFlagBits>("alt"), TestModFlagBits::ALT);
     EXPECT_EQ(enumName(as<TestModFlagBits>(3)), "?");  // Two at once
+    EXPECT_EQ(fmt::format("{}", game::TraitFlagBits::FAST | game::TraitFlagBits::STRONG), "FAST | STRONG");
 }

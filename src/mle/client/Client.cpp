@@ -7,8 +7,9 @@
 #include "mle/client/layers/TerminalLayer.h"
 #include "mle/core/Assert.h"
 #include "mle/core/Console.h"
+#include "mle/core/Jobs.h"
 #include "mle/core/Logger.h"
-#include "mle/core/PerfTracker.h"
+#include "mle/core/Profiler.h"
 #include "mle/renderer/Image.h"
 #include "mle/renderer/Renderer.h"
 #include "mle/ui/LuaUTGUI.h"
@@ -105,22 +106,24 @@ void Client::run() {
 }
 
 void Client::update(const client::UpdateTiming& timing) {
-    MLE_PERF_SCOPE("ClientUpdate");
+    Profiler::i().collect();
+    MLE_PERF_SCOPE("Update");
 
     checkNextGameLayer();
     Console::i().dispatchChanges();
     Console::i().runCommandLine();
+    Jobs::i().runLane(JobLane::MAIN);
 
     Window::i().poolEvents();
     UserInputManager::i().update();
 
     {
-        MLE_PERF_SCOPE("ClientUpdate.GameLayer");
+        MLE_PERF_SCOPE("Game layer");
         game_layer_->update(timing);
     }
 
     {
-        MLE_PERF_SCOPE("ClientUpdate.DebugLayers");
+        MLE_PERF_SCOPE("Debug layers");
         for (auto& [_, dl] : debug_layers_) {
             dl->update(timing);
         }

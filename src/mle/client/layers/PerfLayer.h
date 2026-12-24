@@ -1,11 +1,12 @@
 #pragma once
 
 #include "mle/client/Layer.h"
-#include "mle/core/PerfTracker.h"
 #include "mle/ui/UI.h"
+#include "mle/utils/Stopwatch.h"
 #include "mle/window/UserInputManager.h"
 
 namespace mle::client {
+/// F3 shows what the profiler has measured.
 class PerfLayer : public mle::client::Layer {
   public:
     MLE_NO_COPY_MOVE(PerfLayer)
@@ -22,23 +23,13 @@ class PerfLayer : public mle::client::Layer {
 
   private:
     void toggle();
-    struct ParsedSample {
-        u64 last_sec_ns{0};
-        f64 per_call_us{0.0};
-        u64 calls_last_sec{0};
-    };
-    using ParsedSamples = std::map<std::string, std::map<std::string, ParsedSample>>;
-    [[nodiscard]] ParsedSamples parseNewSamples();
+    void setText(std::string_view side, const std::string& text);
 
   private:
     UI ui_;
 
-    bool enabled_ = false;
-
-    std::mutex new_samples_mutex_;
-    PerfTracker::Samples new_samples_;
-
-    PerfNewSamplesListenerHnd perf_listener_;
+    std::atomic<bool> enabled_ = false;
+    Stopwatch refresh_sw_;
 
     KeyListenerHnd toggle_key_listener_;
 };

@@ -10,11 +10,16 @@ CommandSubmitResult CommandMailbox::tryPush(const Cmd& cmd) {
     if (!accepting_) {
         return CommandSubmitResult::CLOSED;
     }
-    return queue_.tryPush(cmd) ? CommandSubmitResult::ACCEPTED : CommandSubmitResult::FULL;
+    return queue_.push(cmd) ? CommandSubmitResult::ACCEPTED : CommandSubmitResult::FULL;
 }
 
 bool CommandMailbox::tryPop(Cmd& cmd) {
-    return queue_.tryPop(cmd);
+    auto next = queue_.pop();
+    if (!next) {
+        return false;
+    }
+    cmd = std::move(*next);
+    return true;
 }
 
 void CommandMailbox::open() {
@@ -29,7 +34,8 @@ void CommandMailbox::close() {
 
 void CommandMailbox::reset() {
     std::scoped_lock lock(producer_mutex_);
-    queue_.clear();
+    while (queue_.pop()) {
+    }
     accepting_ = false;
 }
 

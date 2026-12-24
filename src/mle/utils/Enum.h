@@ -17,9 +17,9 @@ namespace mle {
 template <typename E>
 constexpr usize ENUM_LIMIT = 64;
 
-/// True for the enums from Flags.h, where every value is one bit.
+/// True for the enums from Flags.h, where every value is one bit. MLE_FLAGS_END declares isFlagBits() next to them.
 template <typename E>
-constexpr bool IS_FLAG_BITS = false;
+constexpr bool IS_FLAG_BITS = requires(E e) { isFlagBits(e); };
 
 namespace detail {
 // Clang spells a named value "mle::Axis::X" or "(anonymous namespace)::Axis::X", and any other "(mle::Axis)7".

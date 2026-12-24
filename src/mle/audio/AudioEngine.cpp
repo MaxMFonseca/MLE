@@ -17,7 +17,8 @@
 #include "mle/core/Consts.h"
 #include "mle/core/Logger.h"
 #include "mle/core/Paths.h"
-#include "mle/core/PerfTracker.h"
+#include "mle/core/Profiler.h"
+#include "mle/core/Threads.h"
 #include "mle/lua/Utils.h"
 #include "mle/math/Types.h"
 #include "mle/utils/String.h"
@@ -409,6 +410,8 @@ void AudioEngine::updateSources() {
 
 // NOLINTNEXTLINE(performance-unnecessary-value-param) stop_token is small and cheap to copy
 void AudioEngine::runLoop(std::stop_token st) {
+    threads::setCurrent(ThreadRole::AUDIO, "audio");
+
     if (const auto r = alcCall(alcMakeContextCurrent, context_); !r.has_value()) {
         MLE_C("Failed to make OpenAL context current: {}", r.error());
         thread_startup_.publish(r.error());
@@ -443,10 +446,10 @@ void AudioEngine::runLoop(std::stop_token st) {
 
     while (!st.stop_requested()) {
         {
-            MLE_PERF_SCOPE("AudioEngine");
+            MLE_PERF_SCOPE("Update");
 
             {
-                MLE_PERF_SCOPE("AudioEngine.CmdProcessing");
+                MLE_PERF_SCOPE("Commands");
                 processCmds();
             }
 

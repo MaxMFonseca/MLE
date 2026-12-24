@@ -2,7 +2,6 @@
 
 #include "mle/core/Console.h"
 #include "mle/core/Logger.h"
-#include "mle/core/PerfTracker.h"
 #include "mle/renderer/Renderer.h"
 #include "mle/ui/Entt.h"
 #include "mle/ui/components/Base.h"

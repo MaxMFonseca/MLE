@@ -10,7 +10,7 @@
 #include "mle/ui/components/Renderable.h"
 #include "mle/ui/components/Shader.h"
 #include "mle/ui/renderable/RenderableI.h"
-#include "mle/utils/containers/AtomicTripleBuffer.h"
+#include "mle/utils/containers/Latest.h"
 
 // FIXME: rework the border mechanic
 // use 9slice rendering. ?
@@ -75,7 +75,7 @@ class Rendering {
     [[nodiscard]] static Recti computeNodeScissorForTest(const Packet::Node& node, Recti bounds, const RenderingContext& ctx);
 
   private:
-    Expected<Packet::Node> createPacketNode(u8 atomic_buffer_id, entt::entity entity, usize depth = 0);
+    Expected<Packet::Node> createPacketNode(u8 packet_index, entt::entity entity, usize depth = 0);
     [[nodiscard]] static Recti computeNodeScissor(const Packet::Node& node, Recti bounds, const RenderingContext& ctx);
 
     [[nodiscard]] ImageRef getDedicatedImageForEntity(entt::entity entity, vec2u extent);
@@ -100,7 +100,7 @@ class Rendering {
   private:
     [[maybe_unused]] UI& ui_;
     Lua lua_;
-    AtomicTripleBuffer<Packet> atomic_data_;
+    Latest<Packet> packets_;
     u64 next_packet_id_ = 0;
 
     std::map<entt::entity, std::array<ImageHnd, 2>> dedicated_images_;

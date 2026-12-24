@@ -8,6 +8,7 @@
 #include "TestUtils.h"
 #include "mle/core/CrashHandler.h"
 #include "mle/core/Logger.h"
+#include "mle/core/Threads.h"
 #include "mle/utils/File.h"
 
 namespace {
@@ -53,6 +54,7 @@ TEST_F(CrashHandlerDeathTest, ReportsWhatHappened) {
     const auto text = report();
     EXPECT_LT(text.find("It broke at 42"), text.find("Program:")) << "not only somewhere in the log lines";
     EXPECT_NE(text.find("T.CrashHandler.cpp"), std::string::npos);
+    EXPECT_NE(text.find("Thread: main"), std::string::npos);
     EXPECT_NE(text.find("Program: Test ("), std::string::npos);
     EXPECT_NE(text.find("Level: Forest"), std::string::npos);
     EXPECT_EQ(text.find("Level: Cave"), std::string::npos);
@@ -71,7 +73,7 @@ TEST_F(CrashHandlerDeathTest, ReportsFailedChecks) {
 
 TEST_F(CrashHandlerDeathTest, CutsLongMessages) {
     EXPECT_DEATH(crashWith([] { MLE_CRASH("{}", std::string(10'000, 'x')); }), "Crash report");
-    EXPECT_LT(report().find("Program: Test"), 5000);
+    EXPECT_LT(report().find("Thread: main"), 5000);
 }
 
 TEST_F(CrashHandlerDeathTest, FinishesTheReportWhenOtherThreadsCrashToo) {
@@ -85,6 +87,7 @@ TEST_F(CrashHandlerDeathTest, FinishesTheReportWhenOtherThreadsCrashToo) {
                  "Crash report");
     const auto text = report();
     EXPECT_NE(text.find("the last line"), std::string::npos) << "the log is the last part";
+    EXPECT_EQ(text.find("the first one") < text.find("Thread:"), text.contains("Thread: main")) << "every thread has its own reason";
 }
 
 TEST_F(CrashHandlerDeathTest, ReportsExitWhileTheEngineRuns) {
@@ -138,4 +141,17 @@ int recurse(int depth) {
 TEST_F(CrashHandlerDeathTest, ReportsAnEndlessRecursion) {
     EXPECT_DEATH(crashWith([] { recurse(max<int>()); }), "Crash report");
     EXPECT_NE(report().find("Call stack:"), std::string::npos);
+}
+
+TEST_F(CrashHandlerDeathTest, ReportsAnEndlessRecursionInAnotherThread) {
+    EXPECT_DEATH(crashWith([] {
+                     const std::jthread worker{[] {
+                         threads::setCurrent(ThreadRole::WORKER, "worker 0");
+                         recurse(max<int>());
+                     }};
+                 }),
+                 "Crash report");
+    const auto text = report();
+    EXPECT_NE(text.find("Thread: worker 0"), std::string::npos);
+    EXPECT_NE(text.find("the last line"), std::string::npos) << "the log is the last part";
 }

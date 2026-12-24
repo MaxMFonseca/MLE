@@ -5,7 +5,7 @@
 #include <utility>
 
 #include "mle/audio/Types.h"
-#include "mle/utils/containers/AtomicQueue.h"
+#include "mle/utils/containers/SPSCQueue.h"
 
 namespace mle::audio {
 enum class CommandSubmitResult : u8 {
@@ -37,7 +37,7 @@ class CommandMailbox {
   private:
     mutable std::mutex producer_mutex_;
     bool accepting_{false};
-    AtomicQueue<Cmd> queue_;
+    SPSCQueue<Cmd> queue_;  // Its writing thread is the one that has the lock.
 };
 
 template <typename Process, typename Teardown>

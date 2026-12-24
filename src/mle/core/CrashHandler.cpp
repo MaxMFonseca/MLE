@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "Logger.h"
+#include "Threads.h"
 #include "mle/utils/String.h"
 // Needs Logger.h first.
 #include <spdlog/details/os.h>
@@ -30,9 +31,6 @@ constexpr auto NO_FILE = "NUL";
 #else
 constexpr auto NO_FILE = "/dev/null";
 #endif
-
-// A stack overflow leaves no stack for the handler, so it has its own.
-constexpr u32 CRASH_STACK_SIZE = 256 * 1024;
 
 // The program is broken when this is used, and most often it is the memory. So the first part of a report allocates nothing.
 struct CrashState {
@@ -76,7 +74,7 @@ std::FILE* beginReport(const FileName& path, const char* what) {
     } else {
         f = stderr;
     }
-    std::fprintf(f, "%s\n%s\n%s\n", what, reason_.data(), state_.info.data());
+    std::fprintf(f, "%s\n%s\nThread: %s\n%s\n", what, reason_.data(), threads::currentName(), state_.info.data());
     if (std::fflush(f) == 0 && f != stderr) {
         std::fprintf(stderr, "Crash report: %s\n", path.data());
     }
@@ -151,9 +149,6 @@ void onAbort(int /*signal*/) {
 LPTOP_LEVEL_EXCEPTION_FILTER old_filter_ = nullptr;
 
 void install() {
-    ULONG stack = CRASH_STACK_SIZE;
-    SetThreadStackGuarantee(&stack);
-
     old_filter_ = SetUnhandledExceptionFilter(onException);
     std::signal(SIGABRT, onAbort);
 }
@@ -166,7 +161,6 @@ void uninstall() {
 constexpr std::array SIGNALS = {SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL};
 constexpr unsigned REPORT_TIMEOUT_S = 10;
 std::array<struct sigaction, SIGNALS.size()> old_actions_{};
-alignas(16) std::array<char, CRASH_STACK_SIZE> signal_stack_{};
 
 const char* signalName(int signal) {
     switch (signal) {
@@ -206,9 +200,6 @@ void onSignal(int signal) {
 }
 
 void install() {
-    const stack_t stack{.ss_sp = signal_stack_.data(), .ss_flags = 0, .ss_size = signal_stack_.size()};
-    sigaltstack(&stack, nullptr);
-
     struct sigaction action{};
     action.sa_handler = onSignal;
     action.sa_flags = SA_ONSTACK;
@@ -243,6 +234,7 @@ void CrashHandler::init(const Path& dir, std::string_view program) {
     state_.file = std::fopen(NO_FILE, "w");
     setInfo("Program", fmt::format("{} ({} build)", program, IS_DEBUG_BUILD ? "debug" : "release"));
     setInfo("Engine", ENGINE_VERSION);
+    threads::reserveCrashStack();
     install();
     // What is older is destroyed later, and a report needs the log.
     (void)spdlog::default_logger_raw();

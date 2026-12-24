@@ -15,7 +15,8 @@
 #include "Renderer.h"
 #include "mle/client/Client.h"
 #include "mle/core/Assert.h"
-#include "mle/core/PerfTracker.h"
+#include "mle/core/Jobs.h"
+#include "mle/core/Threads.h"
 #include "mle/renderer/Pipeline.h"
 #include "mle/renderer/Types.h"
 #include "mle/renderer/Utils.h"
@@ -104,6 +105,7 @@ const Pipeline& getDefaultPresentPipeline(vk::Format swapchain_format) {
 
 // NOLINTNEXTLINE(performance-unnecessary-value-param) stop_token is small and cheap to copy
 void FrameRenderer::runLoop(std::stop_token st) {
+    threads::setCurrent(ThreadRole::RENDER, "render");
     MLE_I("FrameRenderer run thread started.");
     initFramesData();
 
@@ -120,8 +122,6 @@ void FrameRenderer::runLoop(std::stop_token st) {
     Stopwatch gc_sw;
 
     while (!st.stop_requested()) {
-        MLE_PERF_SCOPE("FrameRenderer");
-
         {
             std::unique_lock lock(pause_mutex_);
             if (pause_requested_.load(std::memory_order_relaxed)) {
@@ -136,35 +136,14 @@ void FrameRenderer::runLoop(std::stop_token st) {
             }
         }
 
-        {
-            if (gc_sw.elapsedMSFloat() > 1000) {
-                gc_sw.reset();
-                runGC();
-            }
+        if (gc_sw.elapsedMSFloat() > 1000) {
+            gc_sw.reset();
+            runGC();
         }
 
-        {
-            MLE_PERF_SCOPE("FrameRenderer.BeginFrame");
-            const auto br = beginFrame();
-            if (br == Result::FRAME_SKIP || br == Result::SWAPCHAIN_NOT_VISIBLE) {
-                std::this_thread::sleep_for(50ms);
-                continue;
-            }
-            if (isError(br)) {
-                MLE_CRASH("beginFrame() failed with result: {}", as<Result>(br));
-                break;
-            }
-        }
-
-        ImageRef frame_img = nullptr;
-        {
-            MLE_PERF_SCOPE("FrameRenderer.Client");
-            frame_img = Client::i().render();
-        }
-
-        {
-            MLE_PERF_SCOPE("FrameRenderer.EndFrame");
-            endFrame(frame_img);
+        if (const auto r = runFrame(); r == Result::FRAME_SKIP || r == Result::SWAPCHAIN_NOT_VISIBLE) {
+            std::this_thread::sleep_for(50ms);
+            continue;
         }
 
         const u32 new_target = target_fps_.get();
@@ -207,8 +186,32 @@ void FrameRenderer::runLoop(std::stop_token st) {
     MLE_I("FrameRenderer run loop exited.");
 }
 
+Result FrameRenderer::runFrame() {
+    MLE_PERF_SCOPE("Frame");
+    Jobs::i().runLane(JobLane::RENDER);
+
+    {
+        MLE_PERF_SCOPE("Begin");
+        const auto r = beginFrame();
+        if (r == Result::FRAME_SKIP || r == Result::SWAPCHAIN_NOT_VISIBLE) {
+            return r;
+        }
+        MLE_CHECK(!isError(r), "beginFrame() failed: {}", r);
+    }
+
+    ImageRef image = nullptr;
+    {
+        MLE_PERF_SCOPE("Layers");
+        image = Client::i().render();
+    }
+
+    MLE_PERF_SCOPE("End");
+    endFrame(image);
+    return Result::OK;
+}
+
 void FrameRenderer::runGC() {
-    MLE_PERF_SCOPE("FrameRenderer.GC");
+    MLE_PERF_SCOPE("GC");
     MLE_I("Running FrameRenderer GC...");
     Renderer::i().commandManager().waitIdle(GCmdType::G);
     std::scoped_lock lock(gc_mutex_);
@@ -464,8 +467,10 @@ Result FrameRenderer::beginFrame() {
         device.getQueryPoolResults(next_frame.query_pool, 0, 2, timestamps.size() * sizeof(u64), timestamps.data(), sizeof(u64), vk::QueryResultFlagBits::e64);
     if (query_result == vk::Result::eSuccess) {
         auto elapsed = std::chrono::nanoseconds(as<u64>(as<f32>(timestamps.at(1) - timestamps.at(0)) * Renderer::i().vk().getTimestampPeriod()));
-        static const auto FRAME_TIME_COUNTER_ID = PerfTracker::registerCounter("FrameRenderer.GPU");
-        PerfTracker::record(FRAME_TIME_COUNTER_ID, elapsed);
+        // The length is right. When it began is not: the graphics card has its own clock.
+        const auto now = PerfClock::now();
+        gpu_times_->begin(MLE_PERF_ID("Frame"), now - elapsed);
+        gpu_times_->end(now);
         MLE_T("Frame GPU time: {} ns", elapsed.count());
     } else if (query_result != vk::Result::eNotReady) {
         MLE_E("Failed to get query pool result: {}", vk::to_string(query_result));
@@ -503,10 +508,14 @@ Result FrameRenderer::beginFrame() {
     cmd()().resetQueryPool(f.query_pool, 0, 2);
     cmd()().writeTimestamp2(vk::PipelineStageFlagBits2::eTopOfPipe, f.query_pool, 0);
 
-    for (auto& it : f.call_on_frame_begin) {
-        it();
+    std::vector<std::move_only_function<void(void)>> calls;
+    {
+        std::scoped_lock lock(call_on_next_frame_mutex_);
+        calls.swap(call_on_next_frame_);
     }
-    f.call_on_frame_begin.clear();
+    for (auto& call : calls) {
+        call();
+    }
 
     return Result::OK;
 }
@@ -717,7 +726,8 @@ void FrameRenderer::addToGC(BufferHnd&& buffer) {
 };
 
 void FrameRenderer::callOnNextFrameBegin(std::move_only_function<void(void)>&& func) {
-    getNextFrame().call_on_frame_begin.emplace_back(std::move(func));
+    std::scoped_lock lock(call_on_next_frame_mutex_);
+    call_on_next_frame_.emplace_back(std::move(func));
 }
 
 void FrameRenderer::waitStoped() {

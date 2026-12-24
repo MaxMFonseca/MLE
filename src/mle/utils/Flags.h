@@ -67,13 +67,12 @@ constexpr Flags<BitType> operator|(BitType a, BitType b) {
 #define MLE_FLAGS_BEGIN(name, type)                          \
     static constexpr auto name##_COUNTER_BASE = __COUNTER__; \
     enum class name##FlagBits : type {
-#define MLE_FLAG(name, flag_name) flag_name = bit<mle::u64>(__COUNTER__ - name##_COUNTER_BASE - 1),
-#define MLE_FLAGS_END(name)                    \
-    }                                          \
-    ;                                          \
-    using name##Flags = Flags<name##FlagBits>; \
-    template <>                                \
-    inline constexpr bool IS_FLAG_BITS<name##FlagBits> = true
+#define MLE_FLAG(name, flag_name) flag_name = mle::bit<mle::u64>(__COUNTER__ - name##_COUNTER_BASE - 1),
+#define MLE_FLAGS_END(name)                         \
+    }                                               \
+    ;                                               \
+    using name##Flags = mle::Flags<name##FlagBits>; \
+    void isFlagBits(name##FlagBits)
 
 namespace fmt {
 /// "SHIFT | CTRL", or "0" when nothing is set.

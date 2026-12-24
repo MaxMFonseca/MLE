@@ -2,7 +2,7 @@
 
 #include "../components/Bounds.h"
 #include "mle/core/Logger.h"
-#include "mle/core/PerfTracker.h"
+#include "mle/core/Profiler.h"
 #include "mle/ui/Entt.h"
 #include "mle/ui/UI.h"
 #include "mle/ui/components/Base.h"

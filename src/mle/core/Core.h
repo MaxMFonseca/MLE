@@ -3,14 +3,14 @@
 #include <string>
 
 #include "CrashHandler.h"
+#include "Jobs.h"
 #include "Logger.h"
 #include "Paths.h"
-#include "PerfTracker.h"
-#include "ThreadPool.h"
+#include "Profiler.h"
 #include "mle/utils/Stopwatch.h"
 
 namespace mle {
-/// Everything that needs no window: folders, log, settings, crash reports and threads.
+/// Everything that needs no window: folders, log, crash reports, settings, profiler and jobs.
 /// Tools and tests use it alone. The members start from top to bottom and stop in reverse.
 ///
 /// mle::Core core{{.argc = argc, .argv = argv, .name = "MyTool"}};
@@ -43,7 +43,7 @@ class Core final {
     ServiceScope<Logger> logger_;
     ServiceScope<CrashHandler> crash_handler_;
     SettingsScope settings_;
-    ServiceScope<PerfTracker> perf_tracker_;
-    ServiceScope<ThreadPool> thread_pool_;
+    ServiceScope<Profiler> profiler_;
+    ServiceScope<Jobs> jobs_;
 };
 }  // namespace mle

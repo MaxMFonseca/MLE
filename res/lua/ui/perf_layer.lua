@@ -15,7 +15,7 @@ return {
 				{
 					idx = 0,
 					text = {
-						"PerfTracker/s:",
+						"Profiler:",
 						height = "23px",
 						color = Colors.green400,
 						border_color = Colors.slate900,

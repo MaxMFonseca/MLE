@@ -10,6 +10,14 @@
 #include "mle/utils/Types.h"
 
 namespace mle {
+/// Text that is written in the code. The compiler refuses anything else, so the address is enough to know it again.
+struct Literal {
+    const char* text;
+    // Reading the text is what refuses a buffer or nullptr.
+    consteval Literal(const char* t) :  // NOLINT(google-explicit-constructor)
+        text(std::string_view{t}.data()) {}
+};
+
 /// Text to a number. The whole text has to be the number. Too large or small is OUT_OF_RANGE.
 template <typename T>
 Expected<T> strTo(std::string_view s) {

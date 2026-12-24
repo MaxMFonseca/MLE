@@ -1,21 +1,11 @@
 #pragma once
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <concepts>
 #include <limits>
 
 namespace mle {
-/// Rounds up to the next power of two (returns same value if already a power of two).
-template <std::unsigned_integral T>
-constexpr T roundUpToPow2(T v) {
-    if (v == 0) {
-        return 1;
-    }
-    return T{1} << (std::bit_width(v - 1));
-}
-
 /// How far two results of the same calculation can be apart.
 template <std::floating_point T>
 struct FloatTolerance {

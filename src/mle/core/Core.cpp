@@ -19,7 +19,8 @@ Core::Core(const CI& ci) :
     paths_(Paths::CI{.org = ci.org, .name = ci.name, .user_dir = ci.user_dir}),
     logger_(Paths::i().logs()),
     crash_handler_(Paths::i().crashes(), ci.name),
-    settings_(ci) {
+    settings_(ci),
+    profiler_(Paths::i().user() / "traces") {
     MLE_I("Core started after {:.3f}s", running_time_.elapsedSecFloat());
 }
 

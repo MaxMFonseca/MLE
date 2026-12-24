@@ -5,6 +5,7 @@
 #include "TestUtils.h"
 #include "mle/core/Console.h"
 #include "mle/core/Logger.h"
+#include "mle/core/Threads.h"
 
 namespace {
 class LoggerTest : public ::testing::Test {
@@ -54,7 +55,7 @@ TEST_F(LoggerTest, HasEveryLineOnTheDiskRightAway) {
     const ServiceScope<Logger> logger{dir_.path()};
     MLE_I("this happened");
     const auto text = logFile("latest.log");
-    EXPECT_EQ(count(text, "] this happened"), 1U);
+    EXPECT_EQ(count(text, "[main] this happened"), 1U);
     EXPECT_EQ(count(text, "T.Logger.cpp:"), 1U) << "a line says where it comes from";
 }
 
@@ -67,6 +68,15 @@ TEST_F(LoggerTest, RemembersTheLastLinesInOrder) {
     ASSERT_EQ(lines.size(), 3U);
     EXPECT_NE(lines[0].find("line 997"), std::string::npos);
     EXPECT_NE(lines[2].find("line 999"), std::string::npos);
+}
+
+TEST_F(LoggerTest, RemembersWhichThreadLogged) {
+    const ServiceScope<Logger> logger{dir_.path()};
+    std::jthread{[] {
+        threads::setCurrent(ThreadRole::WORKER, "worker 7");
+        MLE_I("from a worker");
+    }}.join();
+    EXPECT_NE(Logger::i().recentLines(1).at(0).find("[worker 7]"), std::string::npos);
 }
 
 TEST_F(LoggerTest, LeavesOutTheTextsOfLowerLevels) {

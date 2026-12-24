@@ -3,7 +3,6 @@
 #include <string>
 
 #include "mle/client/Layer.h"
-#include "mle/core/PerfTracker.h"
 #include "mle/ui/UI.h"
 #include "mle/utils/ECS.h"
 #include "mle/window/UserInputManager.h"

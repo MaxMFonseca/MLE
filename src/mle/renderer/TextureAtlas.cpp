@@ -208,14 +208,13 @@ void TextureAtlas::flushOnFrame() {
 }
 
 void TextureAtlas::requestFlushOnFrame() {
-    if (flush_on_frame_requested_) {
+    if (flush_on_frame_requested_.exchange(true)) {
         return;
     }
     Renderer::i().frameRenderer().callOnNextFrameBegin([this]() {
+        flush_on_frame_requested_ = false;  // First, so what is added from now on asks again.
         flushOnFrame();
-        flush_on_frame_requested_ = false;
     });
-    flush_on_frame_requested_ = true;
 }
 
 // NOLINTNEXTLINE(misc-no-recursion) Know

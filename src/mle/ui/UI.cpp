@@ -2,7 +2,7 @@
 
 #include "Entt.h"
 #include "mle/client/Client.h"
-#include "mle/core/PerfTracker.h"
+#include "mle/core/Profiler.h"
 #include "mle/lua/Utils.h"
 #include "mle/ui/components/Base.h"
 #include "mle/ui/components/Animation.h"
@@ -99,20 +99,20 @@ void UI::addRootStyles(const sol::object& obj) {
 }
 
 void UI::update() {
-    MLE_PERF_SCOPE("GUIUpdate");
+    MLE_PERF_SCOPE("UI");
 
     {
-        MLE_PERF_SCOPE("GUIUpdate.Animation");
+        MLE_PERF_SCOPE("Animation");
         updateAnimations(1.0F / 60.0F);
     }
 
     {
-        MLE_PERF_SCOPE("GUIUpdate.Hover");
+        MLE_PERF_SCOPE("Hover");
         hover_system_.update();
     }
 
     {
-        MLE_PERF_SCOPE("GUIUpdate.Update");
+        MLE_PERF_SCOPE("Update");
         auto view = registry_.view<ui::comp::OnUpdate>();
         for (auto e : view) {
             ui::Entt ew{*this, e};
@@ -124,22 +124,22 @@ void UI::update() {
     }
 
     {
-        MLE_PERF_SCOPE("GUIUpdate.Events");
+        MLE_PERF_SCOPE("Events");
         events_.dispatchEvents();
     }
 
     {
-        MLE_PERF_SCOPE("GUIUpdate.Bounds");
+        MLE_PERF_SCOPE("Bounds");
         bounds_system_.update();
     }
 
     {
-        MLE_PERF_SCOPE("GUIUpdate.Rendering");
+        MLE_PERF_SCOPE("Rendering");
         rendering_system_.update();
     }
 
     {
-        MLE_PERF_SCOPE("GUIUpdate.Destroy");
+        MLE_PERF_SCOPE("Destroy");
         destroyFlagged();
     }
 }
@@ -153,7 +153,7 @@ void UI::updateAnimations(f32 dt) {
 }
 
 ImageRef UI::render() {
-    MLE_PERF_SCOPE("GUIRender");
+    MLE_PERF_SCOPE("UI");
     return rendering_system_.render();
 };
 

@@ -51,14 +51,12 @@ Rendering::Rendering(UI& ui) :
 
 void Rendering::clear() {
     dedicated_images_.clear();
-    atomic_data_.getUnsafe(0) = {};
-    atomic_data_.getUnsafe(1) = {};
-    atomic_data_.getUnsafe(2) = {};
+    packets_.reset();
     next_packet_id_ = 0;
 }
 
 // NOLINTNEXTLINE(misc-no-recursion) Cool recursive function
-Expected<Rendering::Packet::Node> Rendering::createPacketNode(u8 atomic_buffer_id, entt::entity entity, usize depth) {
+Expected<Rendering::Packet::Node> Rendering::createPacketNode(u8 packet_index, entt::entity entity, usize depth) {
     Entt ew(ui_, entity);
 
     if (ew.has<comp::DisabledFlag>() || ew.has<comp::DestroyFlag>()) {
@@ -82,7 +80,7 @@ Expected<Rendering::Packet::Node> Rendering::createPacketNode(u8 atomic_buffer_i
         node.bg.rb = background_r->rb;
     }
     if (auto* renderable_r = ew.tryGet<comp::Renderable>(); renderable_r) {
-        node.renderable_packet = renderable_r->updatePacket(ew, atomic_buffer_id);
+        node.renderable_packet = renderable_r->updatePacket(ew, packet_index);
         node.renderable_dedicate_render_target = renderable_r->getType() == mle::ui::renderable::RenderImage::type();
     }
     if (auto* render_scale_r = ew.tryGet<comp::RenderScale>(); render_scale_r) {
@@ -93,7 +91,7 @@ Expected<Rendering::Packet::Node> Rendering::createPacketNode(u8 atomic_buffer_i
     }
     node.escape_parent_scissor = ew.has<comp::EscapeParentScissorFlag>();
     if (const auto* shader_r = ew.tryGet<comp::Shader>(); shader_r) {
-        node.shader_packet = shader_r->updatePacket(atomic_buffer_id);
+        node.shader_packet = shader_r->updatePacket(packet_index);
         node.shader_before_children = shader_r->beforeChildren();
         node.shader_dedicate_render_target = shader_r->dedicateRenderTarget();
         node.shader_clear_color = shader_r->clearColor();
@@ -109,7 +107,7 @@ Expected<Rendering::Packet::Node> Rendering::createPacketNode(u8 atomic_buffer_i
     auto& self_rel = ew.getRelationship();
     auto children = self_rel.getChildren(ew);
     for (auto child : children) {
-        auto packet_node_r = createPacketNode(atomic_buffer_id, child, depth + 1);
+        auto packet_node_r = createPacketNode(packet_index, child, depth + 1);
         if (!packet_node_r) {
             if (packet_node_r.error() == Result::DISABLED) {
                 continue;
@@ -126,10 +124,10 @@ Expected<Rendering::Packet::Node> Rendering::createPacketNode(u8 atomic_buffer_i
 };
 
 void Rendering::update() {
-    auto& packet = atomic_data_.producerAcquire();
+    auto& packet = packets_.write();
     packet.id = next_packet_id_++;
 
-    auto root_r = createPacketNode(atomic_data_.producerStagingIdx(), ui_.getRoot());
+    auto root_r = createPacketNode(packets_.writeIndex(), ui_.getRoot());
 
     if (!root_r) {
         packet.root = {};
@@ -137,7 +135,7 @@ void Rendering::update() {
         packet.root = std::move(*root_r);
     }
 
-    atomic_data_.producerPublish();
+    packets_.publish();
 };
 
 Recti Rendering::computeNodeScissor(const Packet::Node& node, Recti bounds, const RenderingContext& ctx) {
@@ -399,11 +397,11 @@ void Rendering::renderNode(const Rendering::Packet::Node& node, RenderingContext
 };
 
 ImageRef Rendering::render() {
-    if (!atomic_data_.consumerHasNew()) {
+    if (!packets_.hasNew()) {
         return last_rendered_image_;
     }
 
-    const auto& latest_data = atomic_data_.consumerGetLatest();
+    const auto& latest_data = packets_.read();
 
     auto root_ctx = renderCreateNodeNewContext(latest_data.root);
 

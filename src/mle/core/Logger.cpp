@@ -1,13 +1,16 @@
 #include "Logger.h"
 
 #include <spdlog/pattern_formatter.h>
+#include <spdlog/sinks/base_sink.h>
 #include <spdlog/sinks/basic_file_sink.h>
-#include <spdlog/sinks/ringbuffer_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 
+#include <algorithm>
+#include <deque>
 #include <fstream>
 
 #include "CVar.h"
+#include "Threads.h"
 
 #ifdef _WIN32
 #include "mle/utils/Windows.h"
@@ -20,6 +23,45 @@ constexpr usize RECENT_LINES = 512;
 
 spdlog::level::level_enum toSpdlog(LogLevel level) {
     return as<spdlog::level::level_enum>(std::to_underlying(level));
+}
+
+/// Writes the name of the thread for %N.
+class ThreadNameFlag final : public spdlog::custom_flag_formatter {
+  public:
+    void format(const spdlog::details::log_msg& /*msg*/, const std::tm& /*time*/, spdlog::memory_buf_t& to) override {
+        const std::string_view name = threads::currentName();
+        to.append(name.data(), name.data() + name.size());
+    }
+    [[nodiscard]] std::unique_ptr<custom_flag_formatter> clone() const override { return std::make_unique<ThreadNameFlag>(); }
+};
+
+/// The last lines. spdlog's own ring buffer makes the text when it is read, and then %N names the wrong thread.
+class RecentSink final : public spdlog::sinks::base_sink<std::mutex> {
+  public:
+    [[nodiscard]] std::vector<std::string> last(usize count) {
+        const std::scoped_lock lock(mutex_);
+        count = std::min(count, lines_.size());
+        return {lines_.end() - as<isize>(count), lines_.end()};
+    }
+
+  private:
+    void sink_it_(const spdlog::details::log_msg& msg) override {
+        spdlog::memory_buf_t line;
+        formatter_->format(msg, line);
+        if (lines_.size() == RECENT_LINES) {
+            lines_.pop_front();
+        }
+        lines_.emplace_back(line.data(), line.size());
+    }
+    void flush_() override {}
+
+    std::deque<std::string> lines_;
+};
+
+void setPattern(spdlog::sinks::sink& sink, const std::string& pattern) {
+    auto formatter = std::make_unique<spdlog::pattern_formatter>(spdlog::pattern_time_type::local, "\n");
+    formatter->add_flag<ThreadNameFlag>('N').set_pattern(pattern);
+    sink.set_formatter(std::move(formatter));
 }
 
 /// latest.log becomes 1.log, 1.log becomes 2.log, and the oldest one goes.
@@ -45,7 +87,7 @@ bool LogLimiter::pass(std::chrono::nanoseconds period) {
 struct LoggerData {
     std::shared_ptr<spdlog::sinks::sink> file;
     std::shared_ptr<spdlog::sinks::sink> terminal;
-    std::shared_ptr<spdlog::sinks::ringbuffer_sink_mt> recent;
+    std::shared_ptr<RecentSink> recent;
     std::shared_ptr<spdlog::logger> before;
 
     CVar<LogLevel> file_level{"log.level.file", MAX_LOG_LEVEL, "Smallest level in the log file: trace, debug, info, warn, error, critical, off"};
@@ -63,12 +105,11 @@ void Logger::init(const Path& dir) {
     std::vector<spdlog::sink_ptr> sinks;
 
     data_->terminal = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
-    data_->terminal->set_pattern("[%^%L%$][%T.%e][%s:%#][%t] %v");
+    setPattern(*data_->terminal, "[%^%L%$][%T.%e][%s:%#][%N] %v");
     sinks.push_back(data_->terminal);
 
-    data_->recent = std::make_shared<spdlog::sinks::ringbuffer_sink_mt>(RECENT_LINES);
-    // These lines go into the crash report. That is a text file, so Windows adds the \r there.
-    data_->recent->set_formatter(std::make_unique<spdlog::pattern_formatter>("[%L][%T.%e] %v", spdlog::pattern_time_type::local, "\n"));
+    data_->recent = std::make_shared<RecentSink>();
+    setPattern(*data_->recent, "[%L][%T.%e][%N] %v");
     sinks.push_back(data_->recent);
 
     // spdlog cannot report a failed open without exceptions, so try it first. Both only append: on Windows the file
@@ -77,7 +118,7 @@ void Logger::init(const Path& dir) {
     const bool file_ok = std::ofstream{file_path, std::ios::app}.is_open();
     if (file_ok) {
         data_->file = std::make_shared<spdlog::sinks::basic_file_sink_mt>(file_path.string());
-        data_->file->set_pattern("[%L][%Y-%m-%d %T.%e][%@][%!][%t] %v");
+        setPattern(*data_->file, "[%L][%Y-%m-%d %T.%e][%@][%!][%N] %v");
         sinks.push_back(data_->file);
     }
 
@@ -118,6 +159,6 @@ void Logger::flush() {
 }
 
 std::vector<std::string> Logger::recentLines(usize count) const {
-    return data_->recent->last_formatted(count);
+    return data_->recent->last(count);
 }
 }  // namespace mle

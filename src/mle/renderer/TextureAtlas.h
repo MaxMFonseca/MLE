@@ -1,6 +1,8 @@
 #pragma once
 
+#include <atomic>
 #include <map>
+#include <mutex>
 #include <optional>
 
 #include "mle/renderer/Buffer.h"
@@ -59,6 +61,6 @@ class TextureAtlas {
     TextureAtlasHnd next_atlas_{nullptr};
     RectPacker packer_;
     bool allow_next_atlas_ = false;
-    bool flush_on_frame_requested_ = false;
+    std::atomic<bool> flush_on_frame_requested_ = false;
 };
 }  // namespace mle

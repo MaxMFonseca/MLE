@@ -3,8 +3,9 @@
 #include <algorithm>
 
 #include "Renderer.h"
+#include "mle/core/Jobs.h"
 #include "mle/core/Logger.h"
-#include "mle/core/ThreadPool.h"
+#include "mle/core/Threads.h"
 
 namespace mle {
 Semaphore& Semaphore::operator=(Semaphore&& rhs) {
@@ -155,6 +156,8 @@ void RendererSyncManager::startWaiter() {
 }
 
 void RendererSyncManager::waiterLoop(std::stop_token st) {
+    threads::setCurrent(ThreadRole::OTHER, "fences");
+
     std::vector<vk::Fence> fences;
     std::vector<usize> signaled_idx;
 
@@ -212,7 +215,7 @@ void RendererSyncManager::waiterLoop(std::stop_token st) {
         }
 
         for (auto& d : done) {
-            ThreadPool::i().enqueue(std::move(d.cb));
+            (void)Jobs::i().run({.name = "Fence callback"}, std::move(d.cb));
         }
     }
 }

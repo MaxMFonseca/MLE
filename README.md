@@ -108,7 +108,8 @@ Listener and distance-control commands exist but are not complete yet; 3D audio 
 - Settings and console commands, from the settings file, the command line or the in-game terminal.
 - Save files with a checksum and a backup.
 - Services that start and stop in a fixed order, so a program can start the engine more than once.
-- Thread pool, performance tracking, timers, and thread-safe queues.
+- A job system for all processor cores, and queues between threads.
+- A profiler: F3 shows it, and <code>perf.capture 300</code> records the next frames for [ui.perfetto.dev](https://ui.perfetto.dev).
 - GLM-backed 2D/3D math, rectangles, ray tests, and Lua conversion.
 - UTF-8/UTF-32 conversion.
 - General utilities for colors, RNG, file access, flags, events, ECS helpers, and rectangle packing.
@@ -214,7 +215,7 @@ int main(int argc, char** argv) {
 src/mle/
   audio/      OpenAL playback, streaming, buses, and voice allocation
   client/     Application loop and composited layers
-  core/       Startup, folders, logging, crash reports, settings, saves, threads, and performance
+  core/       Startup, folders, logging, crash reports, settings, saves, jobs, and profiler
   lua/        LuaJIT state and C++/Lua bindings
   math/       GLM-backed math and shapes
   renderer/   Vulkan resources, pipelines, caches, models, and frames
