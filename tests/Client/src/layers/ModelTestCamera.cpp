@@ -19,7 +19,7 @@ bool ModelTestViewportLayout::containsCursor(vec2f cursor_pos) const {
 
 ModelTestViewportLayout resolveModelTestViewportLayout(Recti viewport_bounds, vec2u root_extent) {
     const Recti root_rect{0, 0, as<i32>(root_extent.x), as<i32>(root_extent.y)};
-    const Recti target_rect = viewport_bounds.intersection(root_rect);
+    const Recti target_rect = viewport_bounds.clampedTo(root_rect);
     return {
         .target_rect = target_rect,
         .render_extent = vec2u{target_rect.size()},

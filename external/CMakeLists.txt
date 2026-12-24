@@ -20,13 +20,16 @@ target_include_directories(mle_external_core SYSTEM INTERFACE sol2/include)
 # Without SOL_ALL_SAFETIES_ON a release build calls Lua unprotected, and an error in a script ends the game.
 target_compile_definitions(mle_external_core INTERFACE SOL_NO_EXCEPTIONS SOL_ALL_SAFETIES_ON=1)
 
-# Header-only: EnTT (entities), utfcpp (UTF-8), json
-target_include_directories(mle_external_core SYSTEM INTERFACE entt/single_include utfcpp/source json)
+# EnTT: entities
+target_include_directories(mle_external_core SYSTEM INTERFACE entt/single_include)
 target_compile_definitions(mle_external_core INTERFACE ENTT_NOEXCEPTION)
 
-# std::stacktrace, and std::atomic of 16 bytes
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # std::stacktrace, and std::atomic of 16 bytes
   target_link_libraries(mle_external_core INTERFACE stdc++exp atomic)
+elseif(WIN32)
+  # Minidumps of crashes
+  target_link_libraries(mle_external_core INTERFACE dbghelp)
 endif()
 
 # SDL: window and input
@@ -54,5 +57,5 @@ else()
 endif()
 target_link_libraries(mle_external INTERFACE OpenAL::OpenAL)
 
-# Header-only: stb (images, fonts), dr_libs (WAV), tinygltf (models)
-target_include_directories(mle_external SYSTEM INTERFACE stb dr_libs tinygltf)
+# Header-only: stb (images, fonts), dr_libs (WAV), tinygltf with json (models)
+target_include_directories(mle_external SYSTEM INTERFACE stb dr_libs tinygltf json)

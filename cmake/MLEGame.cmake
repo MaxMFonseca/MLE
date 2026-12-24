@@ -13,6 +13,7 @@ function(mle_add_game name)
 
   add_executable(${name} ${ARG_SOURCES})
   target_link_libraries(${name} PRIVATE MLE)
+  mle_windows_manifest(${name})
   set_target_properties(${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/${name}")
   if(ARG_RES)
     mle_stage_resources(${name} RES "${ARG_RES}")

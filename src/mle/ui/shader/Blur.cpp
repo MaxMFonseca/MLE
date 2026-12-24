@@ -8,7 +8,7 @@
 namespace mle::ui::shader {
 namespace {
 auto getPipeline() {
-    static const Pipeline* pipeline = nullptr;
+    const auto* pipeline = Renderer::i().pipelineCache().tryGetPipeline("mle/ui/blur");
     if (pipeline == nullptr) {
         Pipeline::CI pipeline_ci{};
         pipeline_ci.compute_shader = &Renderer::i().shaderCache().get("mle/ui/blur.comp");
@@ -33,7 +33,7 @@ void Blur::apply(const Entt& e, const sol::object& obj) {
         shader->packet_buffers_.at(1) = std::make_shared<BlurPacket>();
         shader->packet_buffers_.at(2) = std::make_shared<BlurPacket>();
     } else {
-        MLE_ASSERT(shader->impl);
+        MLE_CHECK(shader->impl);
         if (shader->impl->getType() != Blur::type()) {
             MLE_E("Shader::apply called on entt {} with incompatible Shader type. {}x{}", e.fullName(), shader->impl->getType(), Blur::type());
             return;

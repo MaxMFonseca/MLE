@@ -93,7 +93,7 @@ class Pipeline final {
         } else if constexpr (std::is_same_v<Elem, const vk::BufferView>) {
             w.pTexelBufferView = ptr;
         } else {
-            MLE_UNREACHABLE_LOG("Unsupported descriptor info type for WriteDescriptorSet. {}", __PRETTY_FUNCTION__);
+            MLE_CRASH("Unsupported descriptor info type for WriteDescriptorSet. {}", __PRETTY_FUNCTION__);
         }
     }
 
@@ -112,7 +112,7 @@ class Pipeline final {
             return Ret{};
         }
         const Shader::DescriptorSet& dsi = *it;
-        MLE_ASSERT_LOG(dsi.bindings.size() >= SIZE, "Requested {} writes but set {} has only {} bindings.", SIZE, set, dsi.bindings.size());
+        MLE_CHECK(dsi.bindings.size() >= SIZE, "Requested {} writes but set {} has only {} bindings.", SIZE, set, dsi.bindings.size());
 
         std::array<vk::WriteDescriptorSet, SIZE> writes{};
 

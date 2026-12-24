@@ -6,7 +6,7 @@
 #include "mle/utils/Types.h"
 
 namespace {
-// NOLINTNEXTLINE(misc-no-recursion) cool recursion
+// Cool recursion
 void rdpImpl(const std::vector<mle::vec2f>& pts, mle::usize start, mle::usize end, mle::f32 epsilon2, std::vector<bool>& keep) {
     if (end <= start + 1) {
         return;
@@ -27,7 +27,7 @@ void rdpImpl(const std::vector<mle::vec2f>& pts, mle::usize start, mle::usize en
             dist2 = glm::dot(d, d);
         } else {
             const mle::vec2f ap = pts[i] - a;
-            const mle::f32 t = glm::dot(ap, ab) / ab_len2;
+            const mle::f32 t = glm::clamp(glm::dot(ap, ab) / ab_len2, 0.0F, 1.0F);
             const mle::vec2f proj = a + t * ab;
             const mle::vec2f diff = pts[i] - proj;
             dist2 = glm::dot(diff, diff);
@@ -47,27 +47,6 @@ void rdpImpl(const std::vector<mle::vec2f>& pts, mle::usize start, mle::usize en
 }  // anonymous namespace
 
 namespace mle {
-vec2f LineSegment2D::closestPoint(vec2f point) const {
-    vec2f ab = getDirection();
-    f32 t = glm::dot(point - a_, ab) / glm::dot(ab, ab);
-    t = glm::clamp(t, 0.0F, 1.0F);
-    return at(t);
-}
-
-f32 Polygon2f::area() const {
-    assert(false && "unimplemented");
-    return 0;
-}
-
-vec2f Polygon2f::center() const {
-    assert(false && "unimplemented");
-    return {};
-}
-
-void Polygon2f::sortCCW() {
-    assert(false && "unimplemented");
-}
-
 void Polygon2f::simplify(f32 epsilon) {
     if (epsilon <= 0.0F || verts_.size() < 3) {
         return;
@@ -93,9 +72,14 @@ void Polygon2f::simplify(f32 epsilon) {
 vec2f Circle::closestPoint(vec2f point) const {
     const vec2f delta = point - center_;
     const f32 dist = glm::length(delta);
-    if (dist == 0.F) {
-        return center_ + vec2f(radius_, 0.F);
+    if (dist == 0.0F) {
+        return center_ + vec2f{radius_, 0.0F};  // Every point is equally close
     }
-    return center_ + delta * (radius_ / dist);
+    return center_ + (delta * (radius_ / dist));
+}
+
+bool Circle::intersects(const Circle& o) const {
+    const f32 reach = radius_ + o.radius_;
+    return glm::distance2(center_, o.center_) <= reach * reach;
 }
 }  // namespace mle

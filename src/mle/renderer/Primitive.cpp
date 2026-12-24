@@ -7,7 +7,6 @@
 #include "mle/renderer/Renderer.h"
 #include "mle/renderer/TextureCache.h"
 #include "mle/renderer/Types.h"
-#include "mle/utils/ID.h"
 
 namespace mle {
 namespace {
@@ -37,7 +36,7 @@ ImageRef loadTextureImage(const GLTF& gltf, int texture_index, bool srgb, std::s
     }
 
     const auto& model = gltf.model();
-    MLE_ASSERT_LOG(texture_index < as<int>(model.textures.size()), "Texture index out of range");
+    MLE_CHECK(texture_index < as<int>(model.textures.size()), "Texture index out of range");
 
     const auto& texture = model.textures[as<usize>(texture_index)];
     if (texture.source < 0) {
@@ -79,7 +78,7 @@ Primitive::PbrMaterial loadMaterial(const GLTF& gltf, int material_index) {
         return out;
     }
 
-    MLE_ASSERT_LOG(material_index < as<int>(model.materials.size()), "Material index out of range");
+    MLE_CHECK(material_index < as<int>(model.materials.size()), "Material index out of range");
     const auto& material = model.materials[as<usize>(material_index)];
     const auto& pbr = material.pbrMetallicRoughness;
 
@@ -197,10 +196,10 @@ void Primitive::load(const GLTF& gltf, usize mesh_idx, usize primitive_idx) {
     textured_ = false;
     vertex_kind_ = VertexKind::PBR_COLOR;
 
-    MLE_ASSERT_LOG(mesh_idx < model.meshes.size(), "Mesh index out of range");
+    MLE_CHECK(mesh_idx < model.meshes.size(), "Mesh index out of range");
     const auto& mesh = model.meshes.at(mesh_idx);
 
-    MLE_ASSERT_LOG(primitive_idx < mesh.primitives.size(), "Primitive index out of range");
+    MLE_CHECK(primitive_idx < mesh.primitives.size(), "Primitive index out of range");
 
     const auto& prim = mesh.primitives[primitive_idx];
     if (prim.mode != TINYGLTF_MODE_TRIANGLES) {
@@ -214,7 +213,7 @@ void Primitive::load(const GLTF& gltf, usize mesh_idx, usize primitive_idx) {
     }
 
     const auto pos_it = prim.attributes.find("POSITION");
-    MLE_ASSERT_LOG(pos_it != prim.attributes.end(), "Primitive without POSITION attribute");
+    MLE_CHECK(pos_it != prim.attributes.end(), "Primitive without POSITION attribute");
 
     const auto& pos_acc = gltf.getAccessor(pos_it->second);
 
@@ -233,7 +232,7 @@ void Primitive::load(const GLTF& gltf, usize mesh_idx, usize primitive_idx) {
     if (auto it = prim.attributes.find("NORMAL"); it != prim.attributes.end()) {
         const auto& acc = gltf.getAccessor(it->second);
         normals = gltf.readAccessorVec3f(acc);
-        MLE_ASSERT_LOG(normals.size() == vert_count, "NORMAL count does not match POSITION count");
+        MLE_CHECK(normals.size() == vert_count, "NORMAL count does not match POSITION count");
     } else {
         normals.resize(vert_count, vec3f{0.0F, 1.0F, 0.0F});
     }
@@ -243,7 +242,7 @@ void Primitive::load(const GLTF& gltf, usize mesh_idx, usize primitive_idx) {
         textured_ = true;
         const auto& acc = gltf.getAccessor(it->second);
         uvs = gltf.readAccessorVec2f(acc);
-        MLE_ASSERT_LOG(uvs.size() == vert_count, "TEXCOORD_0 count does not match POSITION count");
+        MLE_CHECK(uvs.size() == vert_count, "TEXCOORD_0 count does not match POSITION count");
     } else if (textured_) {
         MLE_W("Textured primitive without TEXCOORD_0; falling back to PBR color vertex path");
         textured_ = false;
@@ -253,7 +252,7 @@ void Primitive::load(const GLTF& gltf, usize mesh_idx, usize primitive_idx) {
     if (auto it = prim.attributes.find("COLOR_0"); it != prim.attributes.end()) {
         const auto& acc = gltf.getAccessor(it->second);
         colors = gltf.readAccessorColor3f(acc);
-        MLE_ASSERT_LOG(colors.size() == vert_count, "COLOR_0 count does not match POSITION count");
+        MLE_CHECK(colors.size() == vert_count, "COLOR_0 count does not match POSITION count");
     } else {
         colors.resize(vert_count, vec3f{1.0F, 1.0F, 1.0F});
     }
@@ -265,14 +264,14 @@ void Primitive::load(const GLTF& gltf, usize mesh_idx, usize primitive_idx) {
     if (auto it = prim.attributes.find("_M"); it != prim.attributes.end()) {
         const auto& acc = gltf.getAccessor(it->second);
         metals = gltf.readAccessorFloat(acc);
-        MLE_ASSERT_LOG(metals.size() == vert_count, "_M count does not match POSITION count");
+        MLE_CHECK(metals.size() == vert_count, "_M count does not match POSITION count");
     } else {
         metals.resize(vert_count, 1.0F);
     }
     if (auto it = prim.attributes.find("_R"); it != prim.attributes.end()) {
         const auto& acc = gltf.getAccessor(it->second);
         roughs = gltf.readAccessorFloat(acc);
-        MLE_ASSERT_LOG(roughs.size() == vert_count, "_R count does not match POSITION count");
+        MLE_CHECK(roughs.size() == vert_count, "_R count does not match POSITION count");
     } else {
         roughs.resize(vert_count, 1.0F);
     }
@@ -280,7 +279,7 @@ void Primitive::load(const GLTF& gltf, usize mesh_idx, usize primitive_idx) {
     if (auto it = prim.attributes.find("_E"); it != prim.attributes.end()) {
         const auto& acc = gltf.getAccessor(it->second);
         emiss = gltf.readAccessorFloat(acc);
-        MLE_ASSERT_LOG(emiss.size() == vert_count, "_E count does not match POSITION count");
+        MLE_CHECK(emiss.size() == vert_count, "_E count does not match POSITION count");
     } else {
         emiss.resize(vert_count, 0.0F);
     }
@@ -292,19 +291,19 @@ void Primitive::load(const GLTF& gltf, usize mesh_idx, usize primitive_idx) {
         skinned_ = true;
         const auto& acc = gltf.getAccessor(it->second);
         joints0 = gltf.readAccessorJoints4u(acc);
-        MLE_ASSERT_LOG(joints0.size() == vert_count, "JOINTS_0 count does not match POSITION count");
+        MLE_CHECK(joints0.size() == vert_count, "JOINTS_0 count does not match POSITION count");
     }
 
     if (auto it = prim.attributes.find("WEIGHTS_0"); it != prim.attributes.end()) {
         skinned_ = true;
         const auto& acc = gltf.getAccessor(it->second);
         weights0 = gltf.readAccessorWeights4f(acc);
-        MLE_ASSERT_LOG(weights0.size() == vert_count, "WEIGHTS_0 count does not match POSITION count");
+        MLE_CHECK(weights0.size() == vert_count, "WEIGHTS_0 count does not match POSITION count");
     }
 
     if (skinned_) {
-        MLE_ASSERT_LOG(!joints0.empty(), "Skinned primitive without JOINTS_0");
-        MLE_ASSERT_LOG(!weights0.empty(), "Skinned primitive without WEIGHTS_0");
+        MLE_CHECK(!joints0.empty(), "Skinned primitive without JOINTS_0");
+        MLE_CHECK(!weights0.empty(), "Skinned primitive without WEIGHTS_0");
     }
 
     if (prim.indices >= 0) {
@@ -322,7 +321,7 @@ void Primitive::load(const GLTF& gltf, usize mesh_idx, usize primitive_idx) {
         if (auto it = prim.attributes.find("TANGENT"); it != prim.attributes.end()) {
             const auto& acc = gltf.getAccessor(it->second);
             tangents = gltf.readAccessorVec4f(acc);
-            MLE_ASSERT_LOG(tangents.size() == vert_count, "TANGENT count does not match POSITION count");
+            MLE_CHECK(tangents.size() == vert_count, "TANGENT count does not match POSITION count");
         } else {
             tangents = generateTangents(positions, normals, uvs, indices);
         }

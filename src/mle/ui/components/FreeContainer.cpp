@@ -421,7 +421,7 @@ struct FreeCalculator {
                 }
                 if (mark_it->second == Mark::VISITING) {
                     // NOLINTNEXTLINE(bugprone-lambda-function-name) just a log
-                    MLE_ASSERT_LOG(false, "Cycle detected while sorting UI deps at entity {}", e);
+                    MLE_CHECK(false, "Cycle detected while sorting UI deps at entity {}", e);
                     return false;
                 }
             }
@@ -479,7 +479,7 @@ struct FreeCalculator {
             }
         }
 
-        MLE_ASSERT_LOG(out.size() == span.size(), "Sorted UI deps size mismatch. Check this. {}x{}", out.size(), span.size());
+        MLE_CHECK(out.size() == span.size(), "Sorted UI deps size mismatch. Check this. {}x{}", out.size(), span.size());
 
         return out;
     }

@@ -53,7 +53,7 @@ f32 charToSize(char c) {
 }
 
 vec2f strToSize(std::string_view s) {
-    MLE_ASSERT_LOG(!s.empty() && s.size() <= 2, "Cannot convert string to size: '{}'", s);
+    MLE_CHECK(!s.empty() && s.size() <= 2, "Cannot convert string to size: '{}'", s);
     vec2f ret{};
     ret.x = charToSize(s[0]);
     ret.y = (s.size() > 1) ? charToSize(s[1]) : ret.x;
@@ -110,7 +110,7 @@ void TargetBound::set(std::string_view str) {
 }
 
 void TargetBound::set(const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
 
     if (obj.is<f32>()) {
         val = obj.as<f32>();
@@ -132,11 +132,11 @@ void TargetBound::set(const sol::object& obj) {
         set(num, type);
         return;
     }
-    MLE_UNREACHABLE_LOG("Unexpected obj type for TargetBound: {}", obj.get_type());
+    MLE_CRASH("Unexpected obj type for TargetBound: {}", obj.get_type());
 }
 
 void Dependency::set(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
 
     this->e = entt::null;
     dep_tb = {};
@@ -179,13 +179,13 @@ void Dependency::set(const Entt& e, const sol::object& obj) {
             dep_tb.set(1);
         }
     } else {
-        MLE_UNREACHABLE_LOG("Unexpected obj type for Dependency: {}", obj.get_type());
+        MLE_CRASH("Unexpected obj type for Dependency: {}", obj.get_type());
     }
 }
 
 namespace comp {
 TargetSize::TargetSize(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
 
     if (obj.is<f32>()) {
         x.val = y.val = obj.as<f32>();
@@ -196,7 +196,7 @@ TargetSize::TargetSize(const Entt& e, const sol::object& obj) {
             x.set(str);
             y = x;
         } else {
-            MLE_ASSERT_LOG(str.size() <= 2, "Invalid target position string: '{}'. Expected format is 'x(size_val)' or 'xy(size_val)'.", str);
+            MLE_CHECK(str.size() <= 2, "Invalid target position string: '{}'. Expected format is 'x(size_val)' or 'xy(size_val)'.", str);
             auto str_pos = strToSize(str);
             x.val = str_pos.x;
             y.val = str_pos.y;
@@ -224,32 +224,32 @@ TargetSize::TargetSize(const Entt& e, const sol::object& obj) {
 }
 
 void TargetSize::apply(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.emplaceOrReplace<TargetSize>(e, obj);
 }
 
 void TargetSize::applyX(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetSize>([&](TargetSize& ts) { ts.x.set(obj); });
 }
 
 void TargetSize::applyY(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetSize>([&](TargetSize& ts) { ts.y.set(obj); });
 }
 
 void TargetSize::applyXDep(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetSize>([&](TargetSize& ts) { ts.xdep.set(e, obj); });
 }
 
 void TargetSize::applyYDep(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetSize>([&](TargetSize& ts) { ts.ydep.set(e, obj); });
 }
 
 TargetPosition::TargetPosition(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
 
     if (obj.is<f32>()) {
         x.set(obj);
@@ -261,7 +261,7 @@ TargetPosition::TargetPosition(const Entt& e, const sol::object& obj) {
             x.set(str);
             y = x;
         } else {
-            MLE_ASSERT_LOG(str.size() <= 2, "Invalid target position string: '{}'. Expected format is 'x(pos_val)' or 'xy(pos_val)'.", str);
+            MLE_CHECK(str.size() <= 2, "Invalid target position string: '{}'. Expected format is 'x(pos_val)' or 'xy(pos_val)'.", str);
             auto str_pos = strToSize(str);
             x.val = str_pos.x;
             y.val = str_pos.y;
@@ -289,32 +289,32 @@ TargetPosition::TargetPosition(const Entt& e, const sol::object& obj) {
 }
 
 void TargetPosition::apply(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.emplaceOrReplace<TargetPosition>(e, obj);
 }
 
 void TargetPosition::applyX(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetPosition>([&](TargetPosition& tp) { tp.x.set(obj); });
 }
 
 void TargetPosition::applyY(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetPosition>([&](TargetPosition& tp) { tp.y.set(obj); });
 }
 
 void TargetPosition::applyXDep(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetPosition>([&](TargetPosition& tp) { tp.xdep.set(e, obj); });
 }
 
 void TargetPosition::applyYDep(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetPosition>([&](TargetPosition& tp) { tp.ydep.set(e, obj); });
 }
 
 TargetPadding::TargetPadding(const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
 
     if (obj.is<f32>()) {
         t.val = b.val = l.val = r.val = obj.as<f32>();
@@ -346,36 +346,36 @@ TargetPadding::TargetPadding(const sol::object& obj) {
         }
         return;
     }
-    MLE_UNREACHABLE_LOG("Unexpected obj type for TargetPadding: {}", obj.get_type());
+    MLE_CRASH("Unexpected obj type for TargetPadding: {}", obj.get_type());
 }
 
 void TargetPadding::apply(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.emplaceOrReplace<TargetPadding>(obj);
 }
 
 void TargetPadding::applyT(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetPadding>([&](TargetPadding& tp) { tp.t.set(obj); });
 }
 
 void TargetPadding::applyB(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetPadding>([&](TargetPadding& tp) { tp.b.set(obj); });
 }
 
 void TargetPadding::applyL(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetPadding>([&](TargetPadding& tp) { tp.l.set(obj); });
 }
 
 void TargetPadding::applyR(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetPadding>([&](TargetPadding& tp) { tp.r.set(obj); });
 }
 
 void TargetPadding::applyX(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetPadding>([&](TargetPadding& tp) {
         tp.l.set(obj);
         tp.r.set(obj);
@@ -383,7 +383,7 @@ void TargetPadding::applyX(const Entt& e, const sol::object& obj) {
 }
 
 void TargetPadding::applyY(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetPadding>([&](TargetPadding& tp) {
         tp.t.set(obj);
         tp.b.set(obj);
@@ -437,7 +437,7 @@ PaddingPx TargetPadding::calc(const UI& ui, vec2u size) const {
 }
 
 TargetMargin::TargetMargin(const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
 
     if (obj.is<f32>()) {
         t.val = b.val = l.val = r.val = obj.as<f32>();
@@ -470,36 +470,36 @@ TargetMargin::TargetMargin(const sol::object& obj) {
 
         return;
     }
-    MLE_UNREACHABLE_LOG("Unexpected obj type for TargetMargin: {}", obj.get_type());
+    MLE_CRASH("Unexpected obj type for TargetMargin: {}", obj.get_type());
 }
 
 void TargetMargin::apply(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.emplaceOrReplace<TargetMargin>(obj);
 }
 
 void TargetMargin::applyT(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetMargin>([&](TargetMargin& tm) { tm.t.set(obj); });
 }
 
 void TargetMargin::applyB(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetMargin>([&](TargetMargin& tm) { tm.b.set(obj); });
 }
 
 void TargetMargin::applyL(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetMargin>([&](TargetMargin& tm) { tm.l.set(obj); });
 }
 
 void TargetMargin::applyR(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetMargin>([&](TargetMargin& tm) { tm.r.set(obj); });
 }
 
 void TargetMargin::applyX(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetMargin>([&](TargetMargin& tm) {
         tm.l.set(obj);
         tm.r.set(obj);
@@ -507,7 +507,7 @@ void TargetMargin::applyX(const Entt& e, const sol::object& obj) {
 }
 
 void TargetMargin::applyY(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetMargin>([&](TargetMargin& tm) {
         tm.t.set(obj);
         tm.b.set(obj);
@@ -515,7 +515,7 @@ void TargetMargin::applyY(const Entt& e, const sol::object& obj) {
 }
 
 TargetOrigin::TargetOrigin(const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
 
     if (obj.is<f32>()) {
         o.x = o.y = obj.as<f32>();
@@ -523,7 +523,7 @@ TargetOrigin::TargetOrigin(const sol::object& obj) {
     }
     if (obj.is<std::string>()) {
         auto str = obj.as<std::string>();
-        MLE_ASSERT(!str.empty());
+        MLE_CHECK(!str.empty());
         o = strToSize(str);
         return;
     }
@@ -539,11 +539,11 @@ TargetOrigin::TargetOrigin(const sol::object& obj) {
         }
         return;
     }
-    MLE_UNREACHABLE_LOG("Unexpected obj type for TargetOrigin: {}", obj.get_type());
+    MLE_CRASH("Unexpected obj type for TargetOrigin: {}", obj.get_type());
 }
 
 void TargetOrigin::apply(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.emplaceOrReplace<TargetOrigin>(obj);
 }
 
@@ -562,7 +562,7 @@ TargetAspectRatio::TargetAspectRatio(const sol::object& obj) :
 }
 
 void TargetAspectRatio::apply(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.emplaceOrReplace<TargetAspectRatio>(obj);
 }
 
@@ -581,7 +581,7 @@ void TargetBorder::set(const Entt& ew, const sol::object& obj) {
 }
 
 void TargetBorder::setThickness(const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
 
     if (obj.is<f32>() || obj.is<std::string>()) {
         r.set(obj);
@@ -604,11 +604,11 @@ void TargetBorder::setThickness(const sol::object& obj) {
         }
         return;
     }
-    MLE_UNREACHABLE_LOG("Unexpected obj type for TargetBorder thickness: {}", obj.get_type());
+    MLE_CRASH("Unexpected obj type for TargetBorder thickness: {}", obj.get_type());
 }
 
 void TargetBorder::setRound(const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
 
     if (obj.is<f32>() || obj.is<std::string>()) {
         round_rb.set(obj);
@@ -631,56 +631,56 @@ void TargetBorder::setRound(const sol::object& obj) {
         }
         return;
     }
-    MLE_UNREACHABLE_LOG("Unexpected obj type for TargetBorder round: {}", obj.get_type());
+    MLE_CRASH("Unexpected obj type for TargetBorder round: {}", obj.get_type());
 }
 
 void TargetBorder::setColor(const Entt& ew, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     ew.patchOrEmplace<Border>([&](Border& b) { b.color = Color{obj}.toLinear(); });
 }
 
 void TargetBorder::apply(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetBorder>([&](TargetBorder& tb) { tb.set(e, obj); });
 }
 
 void TargetBorder::applyThickness(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetBorder>([&](TargetBorder& tb) { tb.setThickness(obj); });
 }
 
 void TargetBorder::applyColor(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     setColor(e, obj);
 }
 
 void TargetBorder::applyRound(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetBorder>([&](TargetBorder& tb) { tb.setRound(obj); });
 }
 
 void TargetBorder::applyT(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetBorder>([&](TargetBorder& tb) { tb.t.set(obj); });
 }
 
 void TargetBorder::applyB(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetBorder>([&](TargetBorder& tb) { tb.b.set(obj); });
 }
 
 void TargetBorder::applyL(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetBorder>([&](TargetBorder& tb) { tb.l.set(obj); });
 }
 
 void TargetBorder::applyR(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetBorder>([&](TargetBorder& tb) { tb.r.set(obj); });
 }
 
 void TargetBorder::applyX(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetBorder>([&](TargetBorder& tb) {
         tb.l.set(obj);
         tb.r.set(obj);
@@ -688,7 +688,7 @@ void TargetBorder::applyX(const Entt& e, const sol::object& obj) {
 }
 
 void TargetBorder::applyY(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetBorder>([&](TargetBorder& tb) {
         tb.t.set(obj);
         tb.b.set(obj);
@@ -696,22 +696,22 @@ void TargetBorder::applyY(const Entt& e, const sol::object& obj) {
 }
 
 void TargetBorder::applyRoundLT(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetBorder>([&](TargetBorder& tb) { tb.round_lt.set(obj); });
 }
 
 void TargetBorder::applyRoundRT(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetBorder>([&](TargetBorder& tb) { tb.round_rt.set(obj); });
 }
 
 void TargetBorder::applyRoundLB(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetBorder>([&](TargetBorder& tb) { tb.round_lb.set(obj); });
 }
 
 void TargetBorder::applyRoundRB(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<TargetBorder>([&](TargetBorder& tb) { tb.round_rb.set(obj); });
 }
 

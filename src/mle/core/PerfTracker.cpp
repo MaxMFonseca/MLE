@@ -1,194 +1,111 @@
 #include "PerfTracker.h"
 
-#include <atomic>
-#include <chrono>
-#include <mutex>
-#include <utility>
+#include <unordered_map>
 
-#include "mle/core/Assert.h"
+#include "mle/core/Logger.h"
 
 namespace mle {
+namespace {
+// Not part of the service: ids live in static variables all over the code, so their names must live as long.
+struct CounterNames {
+    std::mutex mutex;
+    std::unordered_map<std::string, PerfTracker::CounterId> ids;
+    std::vector<std::string> names;
+};
+
+CounterNames& counterNames() {
+    static CounterNames instance;
+    return instance;
+}
+
+f64 microsPerCall(u64 ns, u64 calls) {
+    return as<f64>(ns) / as<f64>(calls) / 1000.0;
+}
+}  // namespace
+
 PerfTracker::CounterId PerfTracker::registerCounter(const char* name) {
-    if constexpr (!ENABLED) {
-        return 0;
+    auto& cn = counterNames();
+    std::scoped_lock lock(cn.mutex);
+    const auto [it, added] = cn.ids.try_emplace(name, as<CounterId>(cn.names.size()));
+    if (added) {
+        MLE_CHECK(cn.names.size() < MAX_COUNTERS, "too many perf counters");
+        cn.names.emplace_back(name);
     }
-
-    std::scoped_lock<std::mutex> lock(names_mtx_);
-    auto it = name_to_id_.find(name);
-    if (it != name_to_id_.end()) {
-        return it->second;
-    }
-
-    const auto id = as<CounterId>(id_to_name_.size());
-    id_to_name_.emplace_back(name);
-    name_to_id_.emplace(id_to_name_.back(), id);
-    return id;
+    return it->second;
 }
 
 void PerfTracker::record(CounterId id, std::chrono::nanoseconds ns) {
-    if constexpr (!ENABLED) {
+    if (!running()) {
         return;
     }
-
-    if (id >= entries_.size()) {
-        std::scoped_lock<std::mutex> lock(entries_resize_mtx_);
-        entries_.resize(id + 1);
-    }
-    auto& e = entries_[id];
-    e.ns.fetch_add(ns.count(), std::memory_order_relaxed);
+    auto& e = i().entries_.at(id);
+    e.ns.fetch_add(as<u64>(ns.count()), std::memory_order_relaxed);
     e.calls.fetch_add(1, std::memory_order_relaxed);
 }
 
-// NOLINTNEXTLINE(performance-unnecessary-value-param) no need
-void PerfTracker::update(std::stop_token st) {
-    if constexpr (!ENABLED) {
-        return;
-    }
-
-    using namespace std::chrono_literals;
-    const auto interval = 1s;
-    auto next = std::chrono::steady_clock::now() + interval;
-    while (!st.stop_requested()) {
-        std::vector<Entry> acc;
-
-        {
-            std::scoped_lock<std::mutex> lock(entries_resize_mtx_);
-
-            acc.resize(id_to_name_.size());
-
-            for (usize id = 0; id < entries_.size(); ++id) {
-                if (id >= acc.size()) {
-                    acc.resize(id + 1);
-                }
-                auto& be = entries_[id];
-                if (be.calls.load(std::memory_order_relaxed) == 0) {
-                    continue;
-                }
-                auto& ae = acc[id];
-                ae.ns += be.ns.exchange(0, std::memory_order_relaxed);
-                ae.calls += be.calls.exchange(0, std::memory_order_relaxed);
-            }
-        }
-
-        if (!acc.empty()) {
-            Samples samples;
-            samples.reserve(acc.size());
-
-            {
-                std::scoped_lock<std::mutex> lock(names_mtx_);
-                for (u64 id = 0; id < acc.size(); ++id) {
-                    auto& entry = acc[id];
-                    if (entry.calls == 0) {
-                        continue;
-                    }
-                    const f64 us_per_call = (as<f64>(entry.ns) / as<f64>(entry.calls)) / 1000.0;
-
-                    if (lifetime_acc_.size() <= id) {
-                        lifetime_acc_.resize(id + 1);
-                    }
-                    lifetime_acc_[id].ns += entry.ns;
-                    lifetime_acc_[id].calls += entry.calls;
-
-                    samples.push_back(Sample{.id_ = as<CounterId>(id),
-                                             .name = id_to_name_.at(id),
-                                             .last_sec_ns = entry.ns,
-                                             .per_call_us = us_per_call,
-                                             .calls_last_sec = entry.calls});
-                }
-            }
-
-            {
-                std::vector<PerfNewSamplesListenerRef> listeners_copy;
-                {
-                    std::scoped_lock lock(new_samples_listeners_mtx_);
-                    listeners_copy.assign(new_samples_listeners_.begin(), new_samples_listeners_.end());
-                }
-                for (auto* listener : listeners_copy) {
-                    if (listener) {
-                        listener->call(samples);
-                    }
-                }
-
-                static u32 counter = 0;
-                MLE_D("Perf {} (avg µs/call over last second):", counter);
-                counter++;
-                for (const auto& s : samples) {
-                    if (s.calls_last_sec == 0 || s.name.empty()) {
-                        continue;
-                    }
-                    MLE_D("  {}: {:.3f} µs ({} calls)", s.name, s.per_call_us, s.calls_last_sec);
-                }
-            }
-        }
-
-        std::this_thread::sleep_until(next);
-        next += interval;
-    }
-}
-
 void PerfTracker::init() {
-    if constexpr (!ENABLED) {
-        MLE_I("PerfTracker disabled");
-        return;
-    }
-
-    MLE_D("PerfTracker init");
-    first_time_ = std::chrono::steady_clock::now();
-    update_thread_ = std::jthread([this](std::stop_token st) { update(std::move(st)); });
+    first_time_ = Clock::now();
+    update_thread_ = std::jthread([this](const std::stop_token& st) { update(st); });
 }
 
 void PerfTracker::shutdown() {
-    if constexpr (!ENABLED) {
-        return;
-    }
+    update_thread_.request_stop();
+    update_thread_.join();
 
-    if (update_thread_.joinable()) {
-        update_thread_.request_stop();
-        update_thread_.join();
-    }
-
-    MLE_I("PerfTracker shutdown:");
-    MLE_I("  Uptime: {:.1f} seconds", std::chrono::duration<f64>(std::chrono::steady_clock::now() - first_time_).count());
-    MLE_I("  Lifetime averages:");
-    for (u64 id = 0; id < lifetime_acc_.size(); ++id) {
-        auto& entry = lifetime_acc_[id];
-        if (entry.calls == 0) {
-            continue;
+    MLE_I("PerfTracker: averages of {:.1f}s", std::chrono::duration<f64>(Clock::now() - first_time_).count());
+    auto& cn = counterNames();
+    std::scoped_lock lock(cn.mutex);
+    for (usize id = 0; id < cn.names.size(); ++id) {
+        if (const auto& e = lifetime_.at(id); e.calls > 0) {
+            MLE_I("  {}: {:.3f} µs ({} calls)", cn.names[id], microsPerCall(e.ns, e.calls), e.calls);
         }
-        const f64 us_per_call = (as<f64>(entry.ns) / as<f64>(entry.calls)) / 1000.0;
-        const char* name = idToName(as<CounterId>(id));
-        MLE_I("    {}: {:.3f} µs ({} calls)", name ? name : "<unnamed>", us_per_call, entry.calls);
     }
 }
 
-const char* PerfTracker::idToName(CounterId id) {
-    std::scoped_lock<std::mutex> lock(names_mtx_);
-    if (id < id_to_name_.size()) {
-        return id_to_name_[id].c_str();
+void PerfTracker::update(const std::stop_token& st) {
+    auto next = Clock::now() + 1s;
+    std::unique_lock lock(wait_mtx_);
+    while (!wait_cv_.wait_until(lock, st, next, [] { return false; }) && !st.stop_requested()) {
+        publish();
+        next += 1s;
     }
-    MLE_UNREACHABLE_LOG("Tried to get name for invalid CounterId {}", id);
 }
 
-void PerfTracker::addNewSamplesListener(PerfNewSamplesListener* l) {
-    if constexpr (!ENABLED) {
-        return;
+void PerfTracker::publish() {
+    Samples samples;
+    {
+        auto& cn = counterNames();
+        std::scoped_lock lock(cn.mutex);
+        for (usize id = 0; id < cn.names.size(); ++id) {
+            const u64 ns = entries_.at(id).ns.exchange(0, std::memory_order_relaxed);
+            const u64 calls = entries_.at(id).calls.exchange(0, std::memory_order_relaxed);
+            if (calls == 0) {
+                continue;
+            }
+            lifetime_.at(id).ns += ns;
+            lifetime_.at(id).calls += calls;
+            samples.push_back({.name = cn.names[id], .last_sec_ns = ns, .per_call_us = microsPerCall(ns, calls), .calls_last_sec = calls});
+        }
     }
 
-    std::scoped_lock<std::mutex> lock(new_samples_listeners_mtx_);
+    for (const auto& s : samples) {
+        MLE_D("Perf: {}: {:.3f} µs ({} calls)", s.name, s.per_call_us, s.calls_last_sec);
+    }
+
+    // The lock stays, so nobody can destroy a listener while it runs.
+    std::scoped_lock lock(new_samples_listeners_mtx_);
+    for (auto* listener : new_samples_listeners_) {
+        listener->cb_(samples);
+    }
+}
+
+void PerfTracker::addNewSamplesListener(PerfNewSamplesListenerRef l) {
+    std::scoped_lock lock(new_samples_listeners_mtx_);
     new_samples_listeners_.insert(l);
 }
 
-void PerfTracker::removeNewSamplesListener(PerfNewSamplesListener* l) {
-    if constexpr (!ENABLED) {
-        return;
-    }
-
-    std::scoped_lock<std::mutex> lock(new_samples_listeners_mtx_);
+void PerfTracker::removeNewSamplesListener(PerfNewSamplesListenerRef l) {
+    std::scoped_lock lock(new_samples_listeners_mtx_);
     new_samples_listeners_.erase(l);
 }
-
-void PerfNewSamplesListener::call(const PerfTracker::Samples& samples) {
-    MLE_ASSERT(cb_);
-    cb_(samples);
-};
 }  // namespace mle

@@ -1,5 +1,6 @@
 #include "mle/client/layers/TerminalLayer.h"
 
+#include "mle/core/Console.h"
 #include "mle/core/Logger.h"
 #include "mle/core/PerfTracker.h"
 #include "mle/renderer/Renderer.h"
@@ -165,13 +166,7 @@ void TerminalLayer::onEnter() {
 
     MLE_I("Terminal input: {}", input_text_utf8);
 
-    if (!input_text_utf8.empty()) {
-        const auto space = input_text_utf8.find_first_of(' ');
-        const std::string key = (space == std::string_view::npos) ? input_text_utf8 : input_text_utf8.substr(0, space);
-        const std::string args = (space == std::string_view::npos) ? "" : input_text_utf8.substr(space + 1);
-
-        RuntimeConfig::i().set(key, args);
-    }
+    (void)Console::i().run(input_text_utf8);  // Prints its own errors.
 
     clearCmd();
 }

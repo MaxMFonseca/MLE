@@ -104,13 +104,13 @@ class Entt {
     T& emplace()
         requires std::default_initializable<T>
     {
-        MLE_ASSERT(!has<T>());
+        MLE_CHECK(!has<T>());
         return ui_.getRegistry().emplace<T>(e_);
     }
 
     template <typename T, typename... Args>
     T& emplace(Args&&... args) const {
-        MLE_ASSERT(!has<T>());
+        MLE_CHECK(!has<T>());
         return ui_.getRegistry().emplace<T>(e_, std::forward<Args>(args)...);
     }
 
@@ -128,7 +128,7 @@ class Entt {
 
     template <typename T>
     void erase() const {
-        MLE_ASSERT_LOG(has<T>(), "Use eraseChecked<T>() if you're not sure the component exists.");
+        MLE_CHECK(has<T>(), "Use eraseChecked<T>() if you're not sure the component exists.");
         ui_.getRegistry().remove<T>(e_);
     }
 
@@ -139,7 +139,7 @@ class Entt {
 
     template <typename T, typename... Args>
     void replace(Args&&... args) const {
-        MLE_ASSERT(has<T>());
+        MLE_CHECK(has<T>());
         ui_.getRegistry().replace<T>(e_, std::forward<Args>(args)...);
     }
 
@@ -157,7 +157,7 @@ class Entt {
     void patch(Fn&& fn) const
         requires std::is_invocable_v<Fn, T&> && std::is_invocable_r_v<void, Fn, T&> && std::default_initializable<T>
     {
-        MLE_ASSERT(has<T>());
+        MLE_CHECK(has<T>());
         ui_.getRegistry().patch<T>(e_, std::forward<Fn>(fn));
     }
 

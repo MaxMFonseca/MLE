@@ -9,6 +9,16 @@ set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 include(GoogleTest)
 
+# mle_test_properties(<test>... LABELS <label> TIMEOUT <seconds>)
+# Each test gets a user folder of its own, so they can run at the same time and never touch real saves.
+function(mle_test_properties)
+  cmake_parse_arguments(ARG "" "LABELS;TIMEOUT" "" ${ARGN})
+  foreach(test IN LISTS ARG_UNPARSED_ARGUMENTS)
+    set_tests_properties(${test} PROPERTIES LABELS ${ARG_LABELS} TIMEOUT ${ARG_TIMEOUT}
+      ENVIRONMENT "MLE_USER_DIR=${CMAKE_BINARY_DIR}/tests/user/${test}")
+  endforeach()
+endfunction()
+
 add_subdirectory(Unit)    # Logic. Needs no window, no graphics card and no sound card.
-add_subdirectory(Engine)  # Starts the whole engine once.
+add_subdirectory(Engine)  # Starts the whole engine.
 add_subdirectory(Client)  # Interactive test pages.

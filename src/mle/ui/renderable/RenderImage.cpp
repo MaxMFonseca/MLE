@@ -22,7 +22,7 @@ void RenderImage::apply(const Entt& e, const sol::object& obj) {
         renderable->packet_buffers_.at(1) = std::make_shared<RenderImagePacket>();
         renderable->packet_buffers_.at(2) = std::make_shared<RenderImagePacket>();
     } else {
-        MLE_ASSERT(renderable->impl);
+        MLE_CHECK(renderable->impl);
         if (renderable->impl->getType() != RenderImage::type()) {
             MLE_E("Renderable::apply called on entt {} with incompatible Renderable type. {}x{}", e.fullName(), renderable->impl->getType(),
                   RenderImage::type());
@@ -57,7 +57,7 @@ void RenderImage::setFlipY(const sol::object& obj) {
 };
 
 void RenderImage::set(const Entt& /*e*/, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
 
     if (obj.is<bool>()) {
         versionUp();

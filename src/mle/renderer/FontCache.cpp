@@ -1,14 +1,14 @@
 #include "FontCache.h"
 
-#include "mle/core/Assert.h"
+#include "mle/core/Logger.h"
+#include "mle/core/Paths.h"
 #include "mle/utils/ECS.h"
 
 namespace mle {
 void FontCache::init() {
     MLE_I("Initializing FontCache, loading default font: {}.", DEFAULT_FONT_NAME);
 
-    Path path = ResPath::RES;
-    path /= ResPath::FONTS;
+    Path path = Paths::i().res() / ResPath::FONTS;
     path /= DEFAULT_FONT_NAME;
     path += ".ttf";
 
@@ -42,8 +42,7 @@ void FontCache::add(entt::id_type font_id, const Font::CI& font_ci) {
 };
 
 void FontCache::add(const std::string& font_name) {
-    Path path = ResPath::RES;
-    path /= ResPath::FONTS;
+    Path path = Paths::i().res() / ResPath::FONTS;
     path /= font_name;
     if (!path.has_extension()) {
         path += ".ttf";

@@ -67,7 +67,7 @@ void Sprite::apply(const Entt& e, const sol::object& obj) {
         renderable->packet_buffers_.at(1) = std::make_shared<SpritePacket>();
         renderable->packet_buffers_.at(2) = std::make_shared<SpritePacket>();
     } else {
-        MLE_ASSERT(renderable->impl);
+        MLE_CHECK(renderable->impl);
         if (renderable->impl->getType() != Sprite::type()) {
             MLE_E("Renderable::apply called on entt {} with incompatible Renderable type. {}x{}", e.fullName(), renderable->impl->getType(), Sprite::type());
             return;
@@ -186,7 +186,7 @@ void Sprite::setSizeMatchY(const sol::object& obj) {
 };
 
 void Sprite::set(const Entt& ew, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
 
     if (obj.is<std::string>()) {
         setTexture(ew, obj.as<std::string>());
@@ -240,7 +240,7 @@ void Sprite::set(const Entt& ew, const sol::object& obj) {
 };
 
 const Pipeline* getSpritePipeline() {
-    static const Pipeline* pipeline = nullptr;
+    const auto* pipeline = Renderer::i().pipelineCache().tryGetPipeline("mle_ui_sprite");
     if (pipeline == nullptr) {
         Pipeline::CI pipeline_ci{};
         pipeline_ci.vertex_shader = &Renderer::i().shaderCache().get("mle/ui/sprite.vert");

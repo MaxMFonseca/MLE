@@ -1,338 +1,95 @@
-/**
- * @file Flags.h
- * @brief Type-safe wrapper for enum-based bit flags.
- *
- * This header defines the mle::Flags<T> template, which wraps scoped enum classes
- * to provide safe and expressive bitmask operations. It also provides macro helpers
- * for declaring flag sets and formatting them with the fmt library.
- *
- * Example usage:
- * @code
- * MLE_FLAGS_BEGIN(RenderState, u32)
- * MLE_FLAG(RenderState, Visible)
- * MLE_FLAG(RenderState, Transparent)
- * MLE_FLAG(RenderState, CastsShadow)
- * MLE_FLAGS_END(RenderState)
- *
- * MLE_FLAGS_FMT_BEGIN(RenderState)
- * MLE_FLAGS_FMT_CASE(RenderState, Visible)
- * MLE_FLAGS_FMT_CASE(RenderState, Transparent)
- * MLE_FLAGS_FMT_CASE(RenderState, CastsShadow)
- * MLE_FLAGS_FMT_END(RenderState)
- *
- * void draw(RenderStateFlags state) {
- *     if (state.have(RenderStateFlagBits::Visible)) {
- *         // Draw the object
- *     }
- * }
- *
- * RenderStateFlags flags = RenderStateFlagBits::Visible | RenderStateFlagBits::CastsShadow;
- * LOG_I(flags)
- * @endcode
- */
-
 #pragma once
 
+#include <string>
 #include <type_traits>
 
-#include "mle/core/Assert.h"
+#include "mle/utils/Enum.h"
 
 namespace mle {
-
-/**
- * @brief A strongly-typed flag wrapper for scoped enums.
- *
- * Wraps enum class values and provides bitmask operations in a type-safe way.
- *
- * @tparam BitType An enum class type used to represent individual flag bits.
- */
+/// A set of flags that cannot be mixed up with numbers or with other flags.
+///
+/// MLE_FLAGS_BEGIN(KeyMod, u8)
+/// MLE_FLAG(KeyMod, SHIFT)
+/// MLE_FLAG(KeyMod, CTRL)
+/// MLE_FLAGS_END(KeyMod);
+///
+/// KeyModFlags mods = KeyModFlagBits::SHIFT | KeyModFlagBits::CTRL;
+/// if (mods.have(KeyModFlagBits::SHIFT)) { ... }
 template <typename BitType>
-class Flags {
+class Flags final {
   public:
-    /**
-     * @brief The underlying integer type used for the bitmask.
-     */
     using MaskType = std::underlying_type_t<BitType>;
 
-    /**
-     * @brief Default constructor, initializes with no bits set.
-     */
-    constexpr Flags() noexcept :
-        mask_(0) {}
+    constexpr Flags() = default;
+    // Implicit on purpose, so a single flag can be passed as a set.
+    constexpr Flags(BitType bit) :  // NOLINT(google-explicit-constructor)
+        mask_(as<MaskType>(bit)) {}
+    constexpr explicit Flags(MaskType mask) :
+        mask_(mask) {}
 
-    /**
-     * @brief Constructs from a single enum bit.
-     *
-     * Implicit on purpose to allow easy flag construction using enum constants.
-     *
-     * @param bit The enum bit to initialize the mask with.
-     */
-    constexpr Flags(BitType bit) noexcept :  // NOLINT(google-explicit-constructor, hicpp-explicit-conversions)
-        mask_(static_cast<MaskType>(bit)) {}
+    [[nodiscard]] constexpr MaskType get() const { return mask_; }
+    [[nodiscard]] constexpr bool none() const { return mask_ == 0; }
+    [[nodiscard]] constexpr bool have(BitType bit) const { return any(bit); }
+    /// At least one of them.
+    [[nodiscard]] constexpr bool any(Flags flags) const { return (mask_ & flags.mask_) != 0; }
+    /// Every one of them.
+    [[nodiscard]] constexpr bool all(Flags flags) const { return (mask_ & flags.mask_) == flags.mask_; }
 
-    /**
-     * @brief Constructs from a raw bitmask value.
-     *
-     * @param flags A mask of underlying bits.
-     */
-    constexpr explicit Flags(MaskType flags) noexcept :
-        mask_(flags) {}
+    constexpr void set(BitType bit, bool value = true) { mask_ = as<MaskType>(value ? mask_ | mask(bit) : mask_ & ~mask(bit)); }
+    constexpr void clear(BitType bit) { set(bit, false); }
+    constexpr void clear() { mask_ = 0; }
+    constexpr void toggle(BitType bit) { mask_ = as<MaskType>(mask_ ^ mask(bit)); }
 
-    constexpr Flags(const Flags<BitType>& rhs) noexcept = default;
-    constexpr Flags(Flags<BitType>&& rhs) noexcept = default;
-    constexpr Flags<BitType>& operator=(const Flags<BitType>& rhs) noexcept = default;
-    constexpr Flags<BitType>& operator=(Flags<BitType>&& rhs) noexcept = default;
+    constexpr auto operator<=>(const Flags&) const = default;
+    constexpr explicit operator bool() const { return mask_ != 0; }
 
-    ~Flags() = default;
-
-    auto operator<=>(Flags<BitType> const&) const = default;
-    constexpr bool operator<(Flags<BitType> const& rhs) const noexcept { return mask_ < rhs.mask_; }
-    constexpr bool operator<=(Flags<BitType> const& rhs) const noexcept { return mask_ <= rhs.mask_; }
-    constexpr bool operator>(Flags<BitType> const& rhs) const noexcept { return mask_ > rhs.mask_; }
-    constexpr bool operator>=(Flags<BitType> const& rhs) const noexcept { return mask_ >= rhs.mask_; }
-    constexpr bool operator==(Flags<BitType> const& rhs) const noexcept { return mask_ == rhs.mask_; }
-    constexpr bool operator!=(Flags<BitType> const& rhs) const noexcept { return mask_ != rhs.mask_; }
-    constexpr bool operator!() const noexcept { return !mask_; }
-    constexpr Flags<BitType> operator&(Flags<BitType> const& rhs) const noexcept { return Flags<BitType>(mask_ & rhs.mask_); }
-    constexpr Flags<BitType> operator|(Flags<BitType> const& rhs) const noexcept { return Flags<BitType>(mask_ | rhs.mask_); }
-    constexpr Flags<BitType> operator^(Flags<BitType> const& rhs) const noexcept { return Flags<BitType>(mask_ ^ rhs.mask_); }
-    constexpr Flags<BitType>& operator|=(Flags<BitType> const& rhs) noexcept {
-        mask_ |= rhs.mask_;
-        return *this;
-    }
-    constexpr Flags<BitType>& operator&=(Flags<BitType> const& rhs) noexcept {
-        mask_ &= rhs.mask_;
-        return *this;
-    }
-    constexpr Flags<BitType>& operator^=(Flags<BitType> const& rhs) noexcept {
-        mask_ ^= rhs.mask_;
-        return *this;
-    }
-    explicit constexpr operator bool() const noexcept { return !!mask_; }
-    explicit constexpr operator MaskType() const noexcept { return mask_; }
-
-    /**
-     * @brief Checks if no bits are set.
-     *
-     * @return true if the mask is zero.
-     */
-    [[nodiscard]] constexpr bool none() const noexcept { return mask_ == 0; }
-
-    /**
-     * @brief Checks if the given bit is set.
-     *
-     * @param bit The bit to check.
-     * @return true if the bit is set.
-     */
-    constexpr bool have(BitType bit) const noexcept { return static_cast<bool>(mask_ & MaskType(bit)); }
-
-    /**
-     * @brief Checks if any of the given bits are set.
-     *
-     * @param bits The bits to check.
-     * @return true if any are set.
-     */
-    constexpr bool any(MaskType bits) const noexcept { return (mask_ & bits) != 0; }
-
-    /**
-     * @brief Checks if all of the given bits are set.
-     *
-     * @param bits The bits to check.
-     * @return true if all are set.
-     */
-    constexpr bool all(MaskType bits) const noexcept { return (mask_ & bits) == bits; }
-
-    /**
-     * @brief Returns the internal mask.
-     */
-    constexpr MaskType get() const noexcept { return mask_; }
-
-    /**
-     * @brief Sets a bit.
-     *
-     * @param bit The bit to set.
-     */
-    constexpr void set(BitType bit) noexcept { mask_ |= MaskType(bit); }
-
-    /**
-     * @brief Toggles a bit (inverts its current state).
-     */
-    constexpr void toggle(BitType bit) noexcept { mask_ ^= MaskType(bit); }
-
-    /**
-     * @brief Clears a bit.
-     *
-     * @param bit The bit to clear.
-     */
-    constexpr void clear(BitType bit) noexcept { mask_ &= ~MaskType(bit); }
-
-    /**
-     * @brief Clears all bits.
-     */
-    constexpr void clear() noexcept { mask_ = 0; }
-
-    /**
-     * @brief Conditionally sets or clears a bit.
-     *
-     * @param bit The bit to modify.
-     * @param value True to set, false to clear.
-     */
-    constexpr void set(BitType bit, bool value) noexcept {
-        if (value) {
-            set(bit);
-        } else {
-            clear(bit);
-        }
-    }
+    friend constexpr Flags operator|(Flags a, Flags b) { return Flags{as<MaskType>(a.mask_ | b.mask_)}; }
+    friend constexpr Flags operator&(Flags a, Flags b) { return Flags{as<MaskType>(a.mask_ & b.mask_)}; }
+    friend constexpr Flags operator^(Flags a, Flags b) { return Flags{as<MaskType>(a.mask_ ^ b.mask_)}; }
+    constexpr Flags& operator|=(Flags o) { return *this = *this | o; }
+    constexpr Flags& operator&=(Flags o) { return *this = *this & o; }
+    constexpr Flags& operator^=(Flags o) { return *this = *this ^ o; }
 
   private:
-    MaskType mask_;
+    static constexpr MaskType mask(BitType bit) { return as<MaskType>(bit); }
+
+    MaskType mask_{};
 };
 
-// Trait to mark enum types as valid flag bits
-template <typename T>
-struct IsFlagBits : std::false_type {};
-template <typename T>
-inline constexpr bool IS_FLAG_BITS_V = IsFlagBits<T>::value;
-
 template <typename BitType>
-    requires(IS_FLAG_BITS_V<BitType>)
-constexpr Flags<BitType> operator|(BitType lhs, BitType rhs) noexcept {
-    using Mask = typename Flags<BitType>::MaskType;
-    return Flags<BitType>(Mask(lhs) | Mask(rhs));
-}
-
-template <typename BitType>
-    requires(IS_FLAG_BITS_V<BitType>)
-constexpr Flags<BitType> operator&(BitType lhs, BitType rhs) noexcept {
-    using Mask = typename Flags<BitType>::MaskType;
-    return Flags<BitType>(Mask(lhs) & Mask(rhs));
-}
-
-template <typename BitType>
-    requires(IS_FLAG_BITS_V<BitType>)
-constexpr Flags<BitType> operator^(BitType lhs, BitType rhs) noexcept {
-    using Mask = typename Flags<BitType>::MaskType;
-    return Flags<BitType>(Mask(lhs) ^ Mask(rhs));
+    requires(IS_FLAG_BITS<BitType>)
+constexpr Flags<BitType> operator|(BitType a, BitType b) {
+    return Flags{a} | Flags{b};
 }
 }  // namespace mle
 
-/**
- * @brief Begins the definition of a strongly-typed flag enum.
- *
- * Must be paired with MLE_FLAGS_END. Stores a base counter internally to assign each flag a unique bit.
- *
- * @param name The prefix name of the flag type (e.g., MyFlag)
- * @param type The underlying integer type (e.g., u32, u64)
- *
- * Example:
- * @code
- * MLE_FLAGS_BEGIN(MyFlag, u32)
- * MLE_FLAG(MyFlag, A)
- * MLE_FLAG(MyFlag, B)
- * MLE_FLAGS_END(MyFlag)
- * @endcode
- */
-#define MLE_FLAGS_BEGIN(name, type)                         \
-    static constexpr auto name##COUNTER_BASE = __COUNTER__; \
-    enum class name##FlagBits : type {  // NOLINT(bugprone-macro-parentheses) not possible
-/**
- * @brief Declares a flag with an automatically assigned bit.
- *
- * Must be used inside an MLE_FLAGS_BEGIN/END block.
- *
- * @param name The flag group name (used to compute the counter offset)
- * @param flag_name The name of the individual flag
- */
-#define MLE_FLAG(name, flag_name) flag_name = bit<mle::u64>(__COUNTER__ - name##COUNTER_BASE - 1),
-
-/**
- * @brief Ends the flag enum definition and creates a corresponding Flags typedef.
- *
- * Must be paired with MLE_FLAGS_BEGIN.
- * Exposes the flag type as name##Flags, which is a typedef for Flags<name##FlagBits>.
- *
- * @param name The prefix used for the flag type
- */
+/// Starts an enum class <name>FlagBits. MLE_FLAGS_END adds <name>Flags, a set of them.
+#define MLE_FLAGS_BEGIN(name, type)                          \
+    static constexpr auto name##_COUNTER_BASE = __COUNTER__; \
+    enum class name##FlagBits : type {
+#define MLE_FLAG(name, flag_name) flag_name = bit<mle::u64>(__COUNTER__ - name##_COUNTER_BASE - 1),
 #define MLE_FLAGS_END(name)                    \
     }                                          \
     ;                                          \
     using name##Flags = Flags<name##FlagBits>; \
     template <>                                \
-    struct IsFlagBits<name##FlagBits> : std::true_type {}
+    inline constexpr bool IS_FLAG_BITS<name##FlagBits> = true
 
-/**
- * @brief [INTERNAL] Begins a custom fmt formatter specialization for a single flag bit.
- *
- * This macro should not be used directly. Use MLE_FLAGS_FMT_BEGIN instead.
- *
- * @param name The flag group name
- *
- * @internal
- */
-#define MLE_DETAIL_FLAGS_FMT_BEGIN(name)                                       \
-    namespace fmt {                                                            \
-    template <>                                                                \
-    struct formatter<name##FlagBits> : formatter<std::string> {                \
-        template <typename FormatContext>                                      \
-        constexpr auto format(name##FlagBits flag, FormatContext& ctx) const { \
-            switch (flag) {
-/**
- * @brief [INTERNAL] Adds a case to the internal flag bit formatter.
- *
- * @param name The flag group name
- * @param flag_name The name of the flag to format
- *
- * @internal
- */
-#define MLE_DETAIL_FLAGS_FMT_CASE(name, flag_name) \
-    case name##FlagBits::flag_name:                \
-        return format_to(ctx.out(), #flag_name);
-
-/**
- * @brief [INTERNAL] Ends the custom formatter specialization for both bit and flag types.
- *
- * @param name The flag group name
- *
- * @internal
- */
-#define MLE_DETAIL_FLAGS_FMT_END(name)                                           \
-    default:                                                                     \
-        MLE_UNREACHABLE;                                                         \
-        }                                                                        \
-        }                                                                        \
-        }                                                                        \
-        ;                                                                        \
-                                                                                 \
-        template <>                                                              \
-        struct formatter<name##Flags> : formatter<std::string> {                 \
-            template <typename FormatContext>                                    \
-            constexpr auto format(name##Flags flags, FormatContext& ctx) const { \
-                format_to(ctx.out(), "[ ");                                      \
-                mle::u64 i = 1;                                                  \
-                while (i <= flags.get()) {                                       \
-                    auto flag = static_cast<name##FlagBits>(i);                  \
-                    if (flags.have(flag)) {                                      \
-                        format_to(ctx.out(), "{} ", flag);                       \
-                    }                                                            \
-                    i <<= 1U;                                                    \
-                }                                                                \
-                return format_to(ctx.out(), "]");                                \
-            }                                                                    \
-        };                                                                       \
+namespace fmt {
+/// "SHIFT | CTRL", or "0" when nothing is set.
+template <typename BitType>
+struct formatter<mle::Flags<BitType>> : formatter<std::string_view> {
+    template <typename FormatContext>
+    auto format(mle::Flags<BitType> flags, FormatContext& ctx) const {
+        std::string text;
+        for (mle::usize i = 0; i < mle::detail::ENUM_NAMES<BitType>.size(); ++i) {
+            const auto bit = mle::detail::enumValueAt<BitType>(i);
+            if (flags.have(bit)) {
+                text += text.empty() ? "" : " | ";
+                text += mle::enumName(bit);
+            }
         }
-
-/**
- * @brief Begins a flag formatter block for use with fmt.
- */
-#define MLE_FLAGS_FMT_BEGIN(...) MLE_DETAIL_FLAGS_FMT_BEGIN(__VA_ARGS__)  // NOLINT(cppcoreguidelines-macro-usage) impossible
-
-/**
- * @brief Defines a flag case inside a formatter block.
- */
-#define MLE_FLAGS_FMT_CASE(...) MLE_DETAIL_FLAGS_FMT_CASE(__VA_ARGS__)  // NOLINT(cppcoreguidelines-macro-usage) impossible
-
-/**
- * @brief Ends a flag formatter block.
- */
-#define MLE_FLAGS_FMT_END(...) MLE_DETAIL_FLAGS_FMT_END(__VA_ARGS__)  // NOLINT(cppcoreguidelines-macro-usage) impossible
+        return formatter<std::string_view>::format(text.empty() ? "0" : text, ctx);
+    }
+};
+}  // namespace fmt

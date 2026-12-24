@@ -25,7 +25,7 @@ std::string toString(const sol::object& obj, const std::string& prefix) {
         auto [name, value, prefix, depth] = stack.back();
         stack.pop_back();
 
-        MLE_ASSERT_LOG(depth <= MAX_DEPTH, "Lua table exceeds maximum toString depth of {}", MAX_DEPTH);
+        MLE_CHECK(depth <= MAX_DEPTH, "Lua table exceeds maximum toString depth of {}", MAX_DEPTH);
 
         sol::type t = value.get_type();
         std::string label = name.empty() ? "" : fmt::format("{} = ", name);

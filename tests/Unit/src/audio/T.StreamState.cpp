@@ -26,12 +26,12 @@ TEST(StreamState, ClampsOverlongDurationToEnd) {
 }
 
 TEST(StreamState, RejectsPositiveDurationRoundingToZeroSamples) {
-    EXPECT_EQ(computeSampleWindow(1, 1, 10, 0, 1).error(), Result::OUT_OR_RANGE);
+    EXPECT_EQ(computeSampleWindow(1, 1, 10, 0, 1).error(), Result::OUT_OF_RANGE);
 }
 
 TEST(StreamState, RejectsOffsetAtOrBeyondEnd) {
-    EXPECT_EQ(computeSampleWindow(1000, 1, 1000, 1000, 0).error(), Result::OUT_OR_RANGE);
-    EXPECT_EQ(computeSampleWindow(1000, 1, 1000, 1001, 0).error(), Result::OUT_OR_RANGE);
+    EXPECT_EQ(computeSampleWindow(1000, 1, 1000, 1000, 0).error(), Result::OUT_OF_RANGE);
+    EXPECT_EQ(computeSampleWindow(1000, 1, 1000, 1001, 0).error(), Result::OUT_OF_RANGE);
 }
 
 TEST(StreamState, RejectsInvalidChannelCount) {
@@ -83,7 +83,7 @@ TEST(StreamState, ActiveSlotRetainsDecodedDataWhenCacheEntryIsReplaced) {
 }
 
 TEST(StreamState, RejectsInvalidBusDuringStartPreflight) {
-    EXPECT_EQ(validateStreamStart(48'000, 2, 192'000, BUS_COUNT, 1.0F, 1.0F, 0, 0, 8192).error(), Result::OUT_OR_RANGE);
+    EXPECT_EQ(validateStreamStart(48'000, 2, 192'000, BUS_COUNT, 1.0F, 1.0F, 0, 0, 8192).error(), Result::OUT_OF_RANGE);
 }
 
 TEST(StreamState, FailedStartPreflightLeavesOwnedSlotUntouched) {

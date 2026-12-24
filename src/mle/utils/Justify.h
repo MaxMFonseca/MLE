@@ -1,7 +1,10 @@
 #pragma once
 
-#include "Types.h"
-#include "mle/core/Assert.h"
+#include <algorithm>
+#include <span>
+#include <utility>
+#include <vector>
+
 #include "mle/utils/Utils.h"
 
 namespace mle {
@@ -29,7 +32,7 @@ struct Justify {
 
     static Lines wrap(std::span<T> sizes, T min_gap, LineMode mode, LineMode mode_last_line, T line_max_size) {
         Lines lines;
-        if (sizes.empty() || 0 >= sizes.size()) {
+        if (sizes.empty()) {
             return lines;
         }
 
@@ -44,7 +47,7 @@ struct Justify {
     }
 
     static Line justifyUntilOverflow(std::span<T> sizes, T min_gap, LineMode mode, LineMode mode_last_line, T line_max_size) {
-        if (sizes.empty() || 0 >= sizes.size()) {
+        if (sizes.empty()) {
             return {};
         }
         if (sizes[0] >= line_max_size) {
@@ -92,66 +95,37 @@ struct Justify {
             return {};
         }
 
+        const T count = as<T>(sizes.size());
+        T pos = 0;
+        T gap = min_gap;
         switch (mode) {
-            case LineMode::START: {
-                return justifyLineStart(sizes, min_gap);
-            }
-            case LineMode::CENTER: {
-                Line line;
-                T gap = (line_size - (total_size + acc_min_gap)) / 2;
-                T pos = gap;
-                for (const T& s : sizes) {
-                    line.push_back(pos);
-                    pos += s + min_gap;
-                }
-                return line;
-            }
-            case LineMode::END: {
-                Line line;
-                T gap = line_size - (total_size + acc_min_gap);
-                T pos = gap;
-                for (const T& s : sizes) {
-                    line.push_back(pos);
-                    pos += s + min_gap;
-                }
-                return line;
-            }
-            case LineMode::SPACE_BETWEEN: {
-                Line line;
-                T gaps = sizes.size() > 1 ? sizes.size() - 1 : 1;
-                T gap = (line_size - total_size) / gaps;
-                T pos = 0;
-                for (const T& s : sizes) {
-                    line.push_back(pos);
-                    pos += s + gap;
-                }
-                return line;
-            }
-            case LineMode::SPACE_AROUND: {
-                Line line;
-                T gaps = sizes.size();
-                T gap = (line_size - total_size) / gaps;
-                T pos = gap / 2;
-                for (const T& s : sizes) {
-                    line.push_back(pos);
-                    pos += s + gap;
-                }
-                return line;
-            }
-            case LineMode::SPACE_EVENLY: {
-                Line line;
-                T gaps = sizes.size() + 1;
-                T gap = (line_size - total_size) / gaps;
-                T pos = gap;
-                for (const T& s : sizes) {
-                    line.push_back(pos);
-                    pos += s + gap;
-                }
-                return line;
-            }
+            case LineMode::START:
+                break;
+            case LineMode::CENTER:
+                pos = (line_size - (total_size + acc_min_gap)) / 2;
+                break;
+            case LineMode::END:
+                pos = line_size - (total_size + acc_min_gap);
+                break;
+            case LineMode::SPACE_BETWEEN:
+                gap = (line_size - total_size) / std::max<T>(count - 1, 1);
+                break;
+            case LineMode::SPACE_AROUND:
+                gap = (line_size - total_size) / count;
+                pos = gap / 2;
+                break;
+            case LineMode::SPACE_EVENLY:
+                gap = (line_size - total_size) / (count + 1);
+                pos = gap;
+                break;
         }
 
-        MLE_UNREACHABLE;
+        Line line;
+        for (const T& s : sizes) {
+            line.push_back(pos);
+            pos += s + gap;
+        }
+        return line;
     }
 
     static Line justifyLineStart(std::span<T> sizes, T min_gap) {
@@ -168,28 +142,3 @@ struct Justify {
 using JustifyInt = Justify<int>;
 using JustifyF32 = Justify<f32>;
 }  // namespace mle
-
-namespace fmt {
-template <>
-class formatter<mle::JustifyInt::LineMode> : formatter<std::string> {
-    template <typename FormatContext>
-    constexpr auto format(const mle::JustifyInt::LineMode& mode, FormatContext& ctx) const {
-        switch (mode) {
-            case mle::JustifyInt::LineMode::START:
-                return format_to(ctx.out(), "START");
-            case mle::JustifyInt::LineMode::CENTER:
-                return format_to(ctx.out(), "CENTER");
-            case mle::JustifyInt::LineMode::END:
-                return format_to(ctx.out(), "END");
-            case mle::JustifyInt::LineMode::SPACE_BETWEEN:
-                return format_to(ctx.out(), "SPACE_BETWEEN");
-            case mle::JustifyInt::LineMode::SPACE_AROUND:
-                return format_to(ctx.out(), "SPACE_AROUND");
-            case mle::JustifyInt::LineMode::SPACE_EVENLY:
-                return format_to(ctx.out(), "SPACE_EVENLY");
-            default:
-                return format_to(ctx.out(), "UNKNOWN");
-        }
-    }
-};
-}  // namespace fmt

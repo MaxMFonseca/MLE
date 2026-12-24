@@ -1,6 +1,5 @@
-#include <gtest/gtest.h>
-
-#include "../utils/Utils.h"
+#include "TestUtils.h"
+#include "mle/core/Paths.h"
 #include "mle/lua/Lua.h"
 #include "mle/lua/Types.h"
 #include "mle/lua/Utils.h"
@@ -8,6 +7,8 @@
 
 class LuaTest : public ::testing::Test {
   protected:
+    TempDir dir_;
+    ServiceScope<Paths> paths_{Paths::CI{.user_dir = dir_.path()}};
     Lua lua_;
     void SetUp() override { lua_.init(); }
 };

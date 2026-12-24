@@ -2,6 +2,7 @@
 
 #include <array>
 
+#include "mle/audio/Types.h"
 #include "mle/audio/VoiceAllocator.h"
 
 namespace mle::audio {

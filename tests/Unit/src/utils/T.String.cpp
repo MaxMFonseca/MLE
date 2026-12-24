@@ -1,9 +1,7 @@
-#include <gtest/gtest.h>
-
 #include <string_view>
 #include <vector>
 
-#include "Utils.h"
+#include "TestUtils.h"
 #include "mle/utils/String.h"
 
 TEST(StringSplitTest, BasicSplit) {
@@ -96,18 +94,6 @@ TEST(ToLower, NonAsciiUnchanged) {
     EXPECT_EQ(mle::toLower("ÄÖÜ ç ñ"), "ÄÖÜ ç ñ");
 }
 
-TEST(ToUpper, BasicAscii) {
-    EXPECT_EQ(mle::toUpper("abc"), "ABC");
-}
-
-TEST(ToUpper, MixedAlnumKeepsDigits) {
-    EXPECT_EQ(mle::toUpper("AbC123z"), "ABC123Z");
-}
-
-TEST(ToUpper, NonAsciiUnchanged) {
-    EXPECT_EQ(mle::toUpper("äöü Ç ñ"), "äöü Ç ñ");
-}
-
 TEST(PartialWordMatch, EmptyQueryMatchesAnyText) {
     EXPECT_TRUE(mle::partialWordMatch("Hello", ""));
     EXPECT_TRUE(mle::partialWordMatch("", ""));
@@ -147,14 +133,34 @@ TEST(SearchPartialWords, EmptyQueryReturnsAllItems) {
     EXPECT_EQ(mle::searchPartialWords(items, ""), items);
 }
 
-TEST(ToUtf8, Emoji) {
-    std::u32string s32 = U"Hi 🌍";
-    EXPECT_EQ(mle::toUtf8(s32), std::string("Hi 🌍"));
+TEST(Utf8, EveryCharacterComesBack) {
+    for (char32 cp = 0; cp <= 0x10FFFF; ++cp) {
+        if (cp >= 0xD800 && cp <= 0xDFFF) {
+            continue;  // Halves of UTF-16 pairs are not characters
+        }
+        const auto text = toUtf8(std::u32string_view{&cp, 1});
+        const usize size = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+        ASSERT_EQ(text.size(), size) << as<u32>(cp);
+        ASSERT_EQ(toUtf32(text), (std::u32string{cp})) << as<u32>(cp);
+    }
+    EXPECT_EQ(toUtf32("Hi 🌍"), U"Hi 🌍");
+    EXPECT_EQ(toUtf8(U"Łódź 🌍"), "Łódź 🌍");
 }
 
-TEST(ToUtf32, Emoji) {
-    auto s32 = mle::toUtf32("Hi 🌍");
-    EXPECT_EQ(s32, U"Hi 🌍");
+TEST(Utf8, BrokenTextGetsReplacementCharacters) {
+    EXPECT_EQ(toUtf32("a\x80z"), U"a\uFFFDz");                          // Continues nothing
+    EXPECT_EQ(toUtf32("a\xC3"), U"a\uFFFD");                            // Cut off
+    EXPECT_EQ(toUtf32("a\xF0\x9F\x8C"), U"a\uFFFD");                    // Cut off later
+    EXPECT_EQ(toUtf32(std::string_view{"Ł"}.substr(0, 1)), U"\uFFFD");  // The rest is there, but does not belong to the text
+    EXPECT_EQ(toUtf32("\xE2\x82z"), U"\uFFFDz");                        // Cut off by the next character
+    EXPECT_EQ(toUtf32("\xC0\xAF"), U"\uFFFD\uFFFD");                    // "/" written too long, an old trick
+    EXPECT_EQ(toUtf32("\xE0\x80\xAF"), U"\uFFFD\uFFFD\uFFFD");
+    EXPECT_EQ(toUtf32("\xF0\x80\x80\xAF"), U"\uFFFD\uFFFD\uFFFD\uFFFD");
+    EXPECT_EQ(toUtf32("\xED\xA0\x80"), U"\uFFFD\uFFFD\uFFFD");            // Half of a UTF-16 pair
+    EXPECT_EQ(toUtf32("\xF4\x90\x80\x80"), U"\uFFFD\uFFFD\uFFFD\uFFFD");  // Above the last character
+    EXPECT_EQ(toUtf32("\xF5\x80\x80\x80"), U"\uFFFD\uFFFD\uFFFD\uFFFD");
+    EXPECT_EQ(toUtf32("\xFF"), U"\uFFFD");
+    EXPECT_EQ(toUtf8(std::u32string{0xD800, 0x110000}), "\uFFFD\uFFFD");
 }
 
 TEST(Trim, EmptyAndSpaces) {
@@ -236,6 +242,14 @@ TEST(SplitNumSuffix, NoNumberAtStart) {
     EXPECT_EQ(suf, "kg");
 }
 
+TEST(SplitNumSuffix, InfinityIsNoNumber) {
+    for (const auto* text : {"info", "nano", "inf", "+px"}) {
+        const auto [v, suf] = splitNumSuffix(text);
+        EXPECT_EQ(v, 0.0F) << text;
+        EXPECT_EQ(suf, text);
+    }
+}
+
 TEST(SplitNumSuffix, EmptyString) {
     auto [v, suf] = splitNumSuffix("");
     EXPECT_FLOAT_EQ(v, 0.0F);
@@ -246,4 +260,13 @@ TEST(SplitNumSuffix, OutOfRangeIsFailureAndReturnsTrimmedInput) {
     auto [v, suf] = splitNumSuffix("  1e9999x  ");
     EXPECT_FLOAT_EQ(v, 0.0F);
     EXPECT_EQ(suf, "1e9999x");
+}
+
+TEST(BytesToString, PicksTheUnit) {
+    EXPECT_EQ(bytesToString(0), "0 B");
+    EXPECT_EQ(bytesToString(1023), "1023 B");
+    EXPECT_EQ(bytesToString(1536), "2 KB");
+    EXPECT_EQ(bytesToString(1'572'864), "1.5 MB");
+    EXPECT_EQ(bytesToString(5'368'709'120), "5.0 GB");
+    EXPECT_EQ(bytesToString(5'000ULL << 40U), "5000.0 TB");
 }

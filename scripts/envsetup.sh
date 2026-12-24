@@ -73,14 +73,15 @@ function mle_build() {
   (cd "${_MLE_ROOT}" && cmake --build --preset "${preset}" "${args[@]}")
 }
 
-# Runs an executable in its own folder and returns its exit code.
+# Runs an executable and returns its exit code. Settings, saves and logs go to build/<preset>/user, not to your own folder.
 function mle_run() {
-  local preset target args dir code
+  local preset target args dir user code
   _mle_parse "$@" || return
   dir="$(_mle_binary_dir)" || return
-  (cd "${dir}" && "./${target}" "${args[@]}")
+  user="${MLE_USER_DIR:-${_MLE_ROOT}/build/${preset}/user}"
+  MLE_USER_DIR="${user}" "${dir}/${target}" "${args[@]}"
   code=$?
-  ln -sfn "${dir}/logs/latest.log" "${_MLE_ROOT}/latest.log"
+  ln -sfn "${user}/logs/latest.log" "${_MLE_ROOT}/latest.log"
   return ${code}
 }
 

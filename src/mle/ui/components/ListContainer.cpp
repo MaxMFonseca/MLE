@@ -877,7 +877,7 @@ struct ListCalculator {
                 }
             } break;
             default: {
-                MLE_UNREACHABLE_LOG("Invalid wrap mode: {}", (int)list.getListWrapMode());
+                MLE_CRASH("Invalid wrap mode: {}", (int)list.getListWrapMode());
             } break;
         }
     }

@@ -1,46 +1,32 @@
-#include <gtest/gtest.h>
+#include <memory>
 
-#include "mle/client/Client.h"
-#include "mle/core/Core.h"
-#include "mle/renderer/Renderer.h"
+#include "TestUtils.h"
+#include "mle/Engine.h"
 
 namespace {
 // Started once for all tests: creating a window and a Vulkan device per test would take minutes.
+// --gtest_repeat=2 --gtest_recreate_environments_when_repeating stops it and starts it again in between.
 class EngineEnvironment : public ::testing::Environment {
   public:
     EngineEnvironment(int argc, char** argv) :
-        argc_(argc),
-        argv_(argv) {}
+        ci_{.argc = argc, .argv = argv, .name = "EngineTests"} {}
 
-    void SetUp() override {
-        mle::Core::InitInfo core_ii;
-        core_ii.argc = argc_;
-        core_ii.argv = argv_;
-
-        mle::Core::i().init(core_ii);
-        mle::Client::i().init();
-        mle::Renderer::i().init();
-    }
-
-    void TearDown() override {
-        mle::Renderer::i().stop();  // The render thread uses everything that shutdown() destroys.
-        mle::Renderer::i().shutdown();
-        mle::Core::i().shutdown();
-    }
+    void SetUp() override { engine_ = std::make_unique<Engine>(ci_); }
+    void TearDown() override { engine_.reset(); }
 
   private:
-    int argc_;
-    char** argv_;
+    Core::CI ci_;
+    std::unique_ptr<Engine> engine_;
 };
 }  // namespace
 
-// The Lua state is never destroyed, and the leak check cannot look into LuaJIT's memory to see that it is still in use.
-extern "C" const char* __asan_default_options() {  // NOLINT(bugprone-reserved-identifier)
+// Graphics drivers and the libraries of the desktop never free all of their memory, and a report about them helps nobody.
+extern "C" const char* __asan_default_options() {  // NOLINT(bugprone-reserved-identifier, readability-identifier-naming)
     return "detect_leaks=0";
 }
 
 int main(int argc, char** argv) {
     ::testing::InitGoogleTest(&argc, argv);
-    ::testing::AddGlobalTestEnvironment(new EngineEnvironment(argc, argv));
+    ::testing::AddGlobalTestEnvironment(new EngineEnvironment(argc, argv));  // gtest deletes it
     return RUN_ALL_TESTS();
 }

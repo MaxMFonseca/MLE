@@ -13,7 +13,7 @@ inline bool isVkError(vk::Result result) {
 }
 
 inline void check(vk::Result result) {
-    Core::check(!isVkError(result), "Vulkan error: {}", result);
+    MLE_CHECK(!isVkError(result), "Vulkan error: {}", result);
 }
 
 inline void check(VkResult result) {

@@ -143,7 +143,7 @@ void Bounds::updateRoot() {
         }
 
         if (is_fit_width || is_fit_height) {
-            MLE_ASSERT(ew.has<comp::SizeProvider>());
+            MLE_CHECK(ew.has<comp::SizeProvider>());
             auto& sp = ew.get<comp::SizeProvider>();
 
             auto fit_size = sp.call(ew, root_size_px);

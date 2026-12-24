@@ -2,7 +2,7 @@
 
 #include <spirv_reflect.h>
 
-#include "mle/core/Unwrap.h"
+#include "mle/core/Assert.h"
 #include "mle/renderer/Renderer.h"
 #include "vulkan/vulkan.hpp"
 
@@ -36,7 +36,7 @@ vk::ShaderStageFlagBits Shader::stageFromExtension(const Path& filename) {
     if (stage_extension == ".comp") {
         return vk::ShaderStageFlagBits::eCompute;
     }
-    MLE_UNREACHABLE_LOG("Unsupported shader stage extension {} on file: {}, filename should be <name>.<stage>.spv", stage_extension, filename);
+    MLE_CRASH("Unsupported shader stage extension {} on file: {}, filename should be <name>.<stage>.spv", stage_extension, filename);
 }
 
 Bytes Shader::readSPV(const Path& path) {
@@ -93,18 +93,18 @@ Shader::DataType spvTypeToShaderDataType(SpvReflectTypeDescription& td) {
         }
     }
 
-    MLE_UNREACHABLE_LOG("Unsupported type. Fixme! {}", td.type_flags);
+    MLE_CRASH("Unsupported type. Fixme! {}", td.type_flags);
 }
 
 void reflectVertexInput(auto& reflection, auto& vertex_attributes_, auto& vertex_bindings_, u32& first_instance_attribute_location_) {
     std::vector<SpvReflectInterfaceVariable*> input_vars;
     u32 count = 0;
     if (reflection.EnumerateInputVariables(&count, nullptr) != SPV_REFLECT_RESULT_SUCCESS) {
-        Core::i().unrecoverable("Failed to enumerate input variables");
+        MLE_CRASH("Failed to enumerate input variables");
     }
     input_vars.resize(count);
     if (reflection.EnumerateInputVariables(&count, input_vars.data()) != SPV_REFLECT_RESULT_SUCCESS) {
-        Core::i().unrecoverable("Failed to enumerate input variables");
+        MLE_CRASH("Failed to enumerate input variables");
     }
 
     std::ranges::sort(input_vars, [](const SpvReflectInterfaceVariable* a, const SpvReflectInterfaceVariable* b) { return a->location < b->location; });
@@ -125,9 +125,9 @@ void reflectVertexInput(auto& reflection, auto& vertex_attributes_, auto& vertex
         attribute.location = refl_var.location;
         MLE_T("Attribute {}: location: {}, format: {}", refl_var.name, attribute.location, vk::to_string(attribute.format));
 
-        MLE_ASSERT_LOG(!(last_location == max<u32>() && attribute.location != 0), "First attribute location must be 0");
-        MLE_ASSERT_LOG(last_location == max<u32>() || last_location + 1 == attribute.location, "Attribute locations must be consecutive, last: {}, current: {}",
-                       last_location, attribute.location);
+        MLE_CHECK(!(last_location == max<u32>() && attribute.location != 0), "First attribute location must be 0");
+        MLE_CHECK(last_location == max<u32>() || last_location + 1 == attribute.location, "Attribute locations must be consecutive, last: {}, current: {}",
+                  last_location, attribute.location);
 
         std::string var_name = refl_var.name;
         if (var_name.starts_with("ini_")) {
@@ -136,8 +136,8 @@ void reflectVertexInput(auto& reflection, auto& vertex_attributes_, auto& vertex
             }
         } else {
             if (first_instance_attribute_location_ != max<u32>()) {
-                Core::i().unrecoverable("All instance attributes must be defined after vertex attributes, instance at {}, vertex at {}",
-                                        first_instance_attribute_location_, attribute.location);
+                MLE_CRASH("All instance attributes must be defined after vertex attributes, instance at {}, vertex at {}", first_instance_attribute_location_,
+                          attribute.location);
             }
         }
 
@@ -181,7 +181,7 @@ void Shader::reflect(const Bytes& spv_data) {
     MLE_D("SPIR-V reflection");
 
     spv_reflect::ShaderModule reflection(spv_data.size(), spv_data.data());
-    MLE_ASSERT(reflection.GetResult() == SPV_REFLECT_RESULT_SUCCESS);
+    MLE_CHECK(reflection.GetResult() == SPV_REFLECT_RESULT_SUCCESS);
 
     if (stage_ == vk::ShaderStageFlagBits::eVertex) {
         reflectVertexInput(reflection, vertex_attributes_, vertex_bindings_, first_instance_attribute_location_);
@@ -189,13 +189,13 @@ void Shader::reflect(const Bytes& spv_data) {
 
     u32 count = 0;
     if (reflection.EnumerateDescriptorSets(&count, nullptr) != SPV_REFLECT_RESULT_SUCCESS) {
-        Core::i().unrecoverable("Failed to enumerate descriptor sets");
+        MLE_CRASH("Failed to enumerate descriptor sets");
     }
     if (count > 0) {
         std::vector<SpvReflectDescriptorSet*> sets;
         sets.resize(count);
         if (reflection.EnumerateDescriptorSets(&count, sets.data()) != SPV_REFLECT_RESULT_SUCCESS) {
-            Core::i().unrecoverable("Failed to enumerate descriptor sets");
+            MLE_CRASH("Failed to enumerate descriptor sets");
         }
         for (auto& set : sets) {
             auto& ds_bindings = descriptor_sets_.emplace_back();
@@ -224,14 +224,14 @@ void Shader::reflect(const Bytes& spv_data) {
     std::vector<SpvReflectBlockVariable*> push_constants;
     count = 0;
     if (reflection.EnumeratePushConstantBlocks(&count, nullptr) != SPV_REFLECT_RESULT_SUCCESS) {
-        Core::i().unrecoverable("Failed to enumerate push constant blocks");
+        MLE_CRASH("Failed to enumerate push constant blocks");
     }
     push_constants.resize(count);
     if (reflection.EnumeratePushConstantBlocks(&count, push_constants.data()) != SPV_REFLECT_RESULT_SUCCESS) {
-        Core::i().unrecoverable("Failed to enumerate push constant blocks");
+        MLE_CRASH("Failed to enumerate push constant blocks");
     }
 
-    MLE_ASSERT_LOG(push_constants.size() <= 1, "Only one push constant block is supported");
+    MLE_CHECK(push_constants.size() <= 1, "Only one push constant block is supported");
     if (!push_constants.empty()) {
         auto& push_constant = *push_constants[0];
         pc_range_.stageFlags = stage_;
@@ -254,11 +254,11 @@ void Shader::reflect(const Bytes& spv_data) {
     std::vector<SpvReflectDescriptorBinding*> bindings;
     count = 0;
     if (reflection.EnumerateDescriptorBindings(&count, nullptr) != SPV_REFLECT_RESULT_SUCCESS) {
-        Core::i().unrecoverable("Failed to enumerate descriptor bindings");
+        MLE_CRASH("Failed to enumerate descriptor bindings");
     }
     bindings.resize(count);
     if (reflection.EnumerateDescriptorBindings(&count, bindings.data()) != SPV_REFLECT_RESULT_SUCCESS) {
-        Core::i().unrecoverable("Failed to enumerate descriptor bindings");
+        MLE_CRASH("Failed to enumerate descriptor bindings");
     }
 
     for (auto& binding : bindings) {
@@ -319,7 +319,7 @@ vk::PipelineVertexInputStateCreateInfo Shader::makePipelineVertexInputStateCreat
 }
 
 void Shader::mergeSetBindings(DescriptorSet& a, const DescriptorSet& b) {
-    MLE_ASSERT(a.set == b.set);
+    MLE_CHECK(a.set == b.set);
 
     for (const auto& b_binding : b.bindings) {
         auto it = std::ranges::find_if(a.bindings, [&](const vk::DescriptorSetLayoutBinding& a_binding) { return a_binding.binding == b_binding.binding; });
@@ -327,9 +327,8 @@ void Shader::mergeSetBindings(DescriptorSet& a, const DescriptorSet& b) {
         if (it != a.bindings.end()) {
             auto match = it->descriptorType == b_binding.descriptorType && it->descriptorCount == b_binding.descriptorCount;
             if (!match) {
-                Core::i().unrecoverable("Descriptor binding mismatch on set {} binding {}, a: (type: {}, count: {}), b: (type: {}, count: {})", a.set,
-                                        it->binding, vk::to_string(it->descriptorType), it->descriptorCount, vk::to_string(b_binding.descriptorType),
-                                        b_binding.descriptorCount);
+                MLE_CRASH("Descriptor binding mismatch on set {} binding {}, a: (type: {}, count: {}), b: (type: {}, count: {})", a.set, it->binding,
+                          vk::to_string(it->descriptorType), it->descriptorCount, vk::to_string(b_binding.descriptorType), b_binding.descriptorCount);
             }
 
             it->stageFlags |= b_binding.stageFlags;
@@ -376,7 +375,7 @@ u32 Shader::typeSize(DataType type) {
         case DataType::MAT4:
             return 64;
         default:
-            MLE_UNREACHABLE_LOG("Unsupported type size query: {}", type);
+            MLE_CRASH("Unsupported type size query: {}", type);
     }
 }
 
@@ -397,7 +396,7 @@ Shader::DataType Shader::vkFormatToDataType(vk::Format format) {
         case vk::Format::eR32G32B32A32Uint:
             return DataType::VEC4U;
         default:
-            MLE_UNREACHABLE_LOG("Unsupported format to type conversion: {}", vk::to_string(format));
+            MLE_CRASH("Unsupported format to type conversion: {}", vk::to_string(format));
     }
 };
 }  // namespace mle

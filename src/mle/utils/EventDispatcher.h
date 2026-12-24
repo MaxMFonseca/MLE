@@ -1,268 +1,103 @@
-/**
- * @file
- * @brief Template-based event dispatcher for strongly-typed event systems.
- *
- * This header defines a generic `EventDispatcher<EventTypes...>` class that supports:
- * - Static compile-time event types
- * - Type-safe listener registration and dispatch
- * - Event queuing and polling
- *
- * Listeners are created with RAII handles using `makeEventListener`, and are automatically
- * unregistered on destruction. The dispatcher supports multithreading-safe registration and dispatch,
- * though multithreaded dispatch is currently unimplemented.
- *
- * It is recomended that you typedef the dispatcher like this:
- * @code
- * using ED = EventDispatcher<events::WindowClose, events::WindowResize, events::WindowIconify>;
- * @endcode
- */
-
 #pragma once
 
 #include <algorithm>
-#include <cassert>
+#include <functional>
 #include <memory>
-#include <mutex>
 #include <tuple>
-#include <variant>
 #include <vector>
 
-#include "mle/utils/Types.h"
 #include "mle/utils/Utils.h"
 
 namespace mle {
-
-namespace ed_policies {
-struct SingleThreaded {
-    struct Mutex {
-        void lock() {}
-        void unlock() {}
-    };
-    using Lock = std::lock_guard<Mutex>;
-    using QMutex = Mutex;
-    using QLock = Lock;
-};
-
-struct ThreadSafe {
-    using Mutex = std::recursive_mutex;
-    using Lock = std::unique_lock<Mutex>;
-    using QMutex = std::mutex;
-    using QLock = std::unique_lock<QMutex>;
-};
-}  // namespace ed_policies
-
-/**
- * @brief A dispatcher that manages listener registration and dispatch for multiple event types.
- *
- * @tparam EventTypes All event types this dispatcher will support.
- */
-template <typename Policy, typename... EventTypes>
-class EventDispatcher {
+/// Calls everybody who listens to an event. One thread only.
+///
+/// using ED = EventDispatcher<ev::Close, ev::Resize>;
+/// ED::ListenerHnd<ev::Close> close_l_ = ed.makeListener<ev::Close>([](const ev::Close&) { ... });
+///
+/// A listener stops listening when it is destroyed. A callback may create and destroy any listener, itself included,
+/// and the listeners must not live longer than the dispatcher.
+template <typename... EventTypes>
+class EventDispatcher final {
   public:
-    MLE_NO_COPY_MOVE(EventDispatcher);
+    MLE_NO_COPY_MOVE(EventDispatcher)
 
     EventDispatcher() = default;
     ~EventDispatcher() = default;
 
-    /**
-     * @brief Pointer to a function handling a specific event type.
-     * @tparam EventType The event type the callback handles.
-     */
     template <typename EventType>
-    using CallbackFunction = std::move_only_function<void(const EventType&)>;
+    using Callback = std::move_only_function<void(const EventType&)>;
 
-    /**
-     * @brief RAII object representing a registered listener for a specific event type.
-     *
-     * The listener automatically unregisters itself on destruction.
-     */
     template <typename EventType>
     class Listener final {
       public:
-        MLE_NO_COPY_MOVE(Listener);
+        MLE_NO_COPY_MOVE(Listener)
 
-        ~Listener() { unlisten(); }
-
-        /// Registers the listener with the dispatcher.
-        void listen() { dispatcher_.template listen<EventType>(this); }
-
-        /// Unregisters the listener from the dispatcher.
-        void unlisten() { dispatcher_.template unlisten<EventType>(this); }
+        ~Listener() { dispatcher_.remove(this); }
 
       private:
-        using ED = EventDispatcher<Policy, EventTypes...>;
-        friend ED;
-        ED& dispatcher_;                        ///< Dispatcher that owns this listener.
-        CallbackFunction<EventType> callback_;  ///< Function to call when the event is dispatched.
-
-        /**
-         * @brief Constructs a new event listener (private).
-         *
-         * This constructor is private and should not be called directly.
-         * Use `makeEventListener()` from the dispatcher to create and register listeners properly.
-         *
-         * @param dispatcher Reference to the owning dispatcher.
-         * @param callback Function pointer to be invoked on event dispatch.
-         *
-         * @see EventDispatcher::makeEventListener
-         */
-        Listener(ED& dispatcher, CallbackFunction<EventType>&& callback) :
+        friend class EventDispatcher;
+        Listener(EventDispatcher& dispatcher, Callback<EventType>&& cb) :
             dispatcher_(dispatcher),
-            callback_(std::move(callback)) {}
+            cb_(std::make_shared<Callback<EventType>>(std::move(cb))) {}
 
-        /// Invokes the callback for the event.
-        void call(const EventType& event) { callback_(event); }
+        EventDispatcher& dispatcher_;
+        std::shared_ptr<Callback<EventType>> cb_;  // Shared with a running dispatch, so a callback can destroy its own listener.
     };
 
-    /// Owning handle to a listener.
     template <typename EventType>
     using ListenerHnd = std::unique_ptr<Listener<EventType>>;
 
-    /// Non-owning reference to a listener.
     template <typename EventType>
-    using ListenerRef = Listener<EventType>*;
-
-    /**
-     * @brief Storage for all listeners and mutex per event type.
-     * @tparam EventType The event type this data is associated with.
-     */
-    template <typename EventType>
-    struct EventTypeData {
-        std::vector<ListenerRef<EventType>> listeners;  ///< List of registered listeners.
-        typename Policy::Mutex mutex;                   ///< Mutex for thread-safe listener access.
-    };
-
-    /**
-     * @brief Creates and registers a new listener for an event type.
-     *
-     * @tparam EventType The event type.
-     * @param callback The function to call on event.
-     * @return An owning handle to the listener.
-     */
-    template <typename EventType>
-    ListenerHnd<EventType> makeListener(CallbackFunction<EventType>&& callback) {
-        auto& etd = std::get<EventTypeData<EventType>>(event_type_data_);
-        auto& listeners = etd.listeners;
-
-        ListenerHnd<EventType> hnd{new Listener<EventType>(*this, std::move(callback))};  // NOLINT new because of private constructor
-
-        typename Policy::Lock lock{etd.mutex};
-        listeners.push_back(hnd.get());
-
+    [[nodiscard]] ListenerHnd<EventType> makeListener(Callback<EventType>&& cb) {
+        ListenerHnd<EventType> hnd{new Listener<EventType>(*this, std::move(cb))};  // The constructor is private
+        list<EventType>().items.push_back(hnd.get());
         return hnd;
     }
 
-    /**
-     * @brief Dispatches an event immediately to all registered listeners.
-     *
-     * @tparam EventType The type of the event to dispatch.
-     * @tparam MustBeHandled If true, asserts if no listener is registered.
-     * @param event The event to dispatch.
-     */
-    template <typename EventType, bool MustBeHandled = false>
+    /// Calls the listeners in the order they were created. Those created by a callback hear the next event, not this one.
+    template <typename EventType>
     void dispatch(const EventType& event) {
-        auto& etd = std::get<EventTypeData<EventType>>(event_type_data_);
-        typename Policy::Lock lock{etd.mutex};
-        auto listeners = etd.listeners;
-
-        if (listeners.empty()) {
-            if constexpr (MustBeHandled) {
-                assert(false && "Event must be handled!");
+        auto& l = list<EventType>();
+        ++l.depth;
+        const usize count = l.items.size();
+        for (usize i = 0; i < count; ++i) {
+            if (l.items[i] != nullptr) {
+                const auto cb = l.items[i]->cb_;
+                (*cb)(event);
             }
+        }
+        --l.depth;
+        if (l.depth == 0) {
+            std::erase(l.items, nullptr);
+        }
+    }
+
+  private:
+    template <typename EventType>
+    struct List {
+        std::vector<Listener<EventType>*> items;  // nullptr: destroyed while dispatching
+        u32 depth{};                              // Callbacks can dispatch again
+    };
+
+    template <typename EventType>
+    List<EventType>& list() {
+        return std::get<List<EventType>>(lists_);
+    }
+
+    template <typename EventType>
+    void remove(Listener<EventType>* listener) {
+        auto& l = list<EventType>();
+        const auto it = std::ranges::find(l.items, listener);
+        if (it == l.items.end()) {
             return;
         }
-
-        for (auto* listener : listeners) {
-            listener->call(event);
+        if (l.depth > 0) {
+            *it = nullptr;
+        } else {
+            l.items.erase(it);
         }
     }
 
-    /**
-     * @brief Queues an event for deferred dispatch during `poll()`.
-     * @tparam EventType The type of the event to queue.
-     * @param event The event to queue.
-     */
-    template <typename EventType>
-    void queue(const EventType& event) {
-        typename Policy::QLock ql{queue_mtx_};
-        queued_events_.emplace_back(event);
-    }
-
-    /// Dispatches all queued events in FIFO order.
-    void poll() {
-        std::vector<std::variant<EventTypes...>> local;
-        {
-            typename Policy::QLock ql{queue_mtx_};
-            local.swap(queued_events_);
-        }
-        for (auto& event : local) {
-            std::visit([this](auto&& ev) { this->dispatch(ev); }, event);
-        }
-    }
-
-  private:
-    /**
-     * @brief Registers a listener. (private)
-     *
-     * Cant be called directly, use `EventListener::sign()` instead.
-     *
-     * @tparam EventType The event type.
-     * @param listener The listener to register.
-     *
-     * @see EventListener::sign
-     */
-    template <typename EventType>
-    void listen(ListenerRef<EventType> listener) {
-        auto& etd = std::get<EventTypeData<EventType>>(event_type_data_);
-        typename Policy::Lock lock{etd.mutex};
-
-        if (std::ranges::find(etd.listeners, listener) == etd.listeners.end()) {
-            etd.listeners.push_back(listener);
-        }
-    }
-
-    /**
-     * @brief Unregisters a listener. (private)
-     *
-     * Cant be called directly, use `EventListener::unsign()` instead.
-     *
-     * @tparam EventType The event type.
-     * @param listener The listener to remove.
-     *
-     * @see EventListener::unsign
-     */
-    template <typename EventType>
-    void unlisten(ListenerRef<EventType> listener) {
-        auto& etd = std::get<EventTypeData<EventType>>(event_type_data_);
-        typename Policy::Lock lock{etd.mutex};
-        if (auto it = std::ranges::find(etd.listeners, listener); it != etd.listeners.end()) {
-            etd.listeners.erase(it);
-        }
-    }
-
-    template <typename EventType>
-    usize listenersSize() {
-        auto& etd = std::get<EventTypeData<EventType>>(event_type_data_);
-        typename Policy::Lock lock{etd.mutex};
-        return etd.listeners.size();
-    }
-
-  private:
-    std::tuple<EventTypeData<EventTypes>...> event_type_data_;  ///< Listener data per event type.
-    std::vector<std::variant<EventTypes...>> queued_events_;    ///< Events queued for polling.
-    typename Policy::QMutex queue_mtx_;                         ///< Mutex for thread-safe queue access.
+    std::tuple<List<EventTypes>...> lists_;
 };
-
-template <typename Variant>
-struct EDFromVariant;
-template <typename... Ts>
-struct EDFromVariant<std::variant<Ts...>> {
-    using Type = EventDispatcher<Ts...>;
-};
-
-template <typename... EventTypes>
-using EventDispatcherST = EventDispatcher<ed_policies::SingleThreaded, EventTypes...>;
-
-template <typename... EventTypes>
-using EventDispatcherTS = EventDispatcher<ed_policies::ThreadSafe, EventTypes...>;
 }  // namespace mle

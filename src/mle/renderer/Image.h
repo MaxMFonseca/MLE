@@ -131,7 +131,7 @@ class Image final {
 
     [[nodiscard]] vk::DescriptorImageInfo getDescriptorInfo(vk::Sampler sampler = nullptr, vk::ImageView view = nullptr) const;
 
-    static Expected<RawData> readFile(const std::string& path, int desired_channels = 0);
+    static Expected<RawData> readFile(const Path& path, int desired_channels = 0);
     static Expected<CubemapRawData> readCubemapFolder(const std::string& folder, int desired_channels = 4, bool srgb = true);
 
     void saveToPng(const std::string& path);
@@ -179,35 +179,6 @@ class Image final {
 
 namespace fmt {
 template <>
-struct formatter<mle::Image::State> : formatter<std::string> {
-    template <typename FormatContext>
-    constexpr auto format(mle::Image::State v, FormatContext& ctx) const {
-        using mle::Image;
-        switch (v) {
-            case Image::State::INITIAL:
-                return format_to(ctx.out(), "INITIAL");
-            case Image::State::PRESENT:
-                return format_to(ctx.out(), "PRESENT");
-            case Image::State::TRANSFER_SRC:
-                return format_to(ctx.out(), "TRANSFER_SRC");
-            case Image::State::TRANSFER_DST:
-                return format_to(ctx.out(), "TRANSFER_DST");
-            case Image::State::COLOR_ATT:
-                return format_to(ctx.out(), "COLOR_ATT");
-            case Image::State::DEPTH_ATT:
-                return format_to(ctx.out(), "DEPTH_ATT");
-            case Image::State::COMPUTE_RW:
-                return format_to(ctx.out(), "COMPUTE_RW");
-            case Image::State::COMPUTE_R:
-                return format_to(ctx.out(), "COMPUTE_R");
-            case Image::State::FS_READ:
-                return format_to(ctx.out(), "FS_READ");
-        }
-        MLE_TODO;
-    }
-};
-
-template <>
 struct formatter<mle::Image> : formatter<std::string> {
     template <typename FormatContext>
     constexpr auto format(const mle::Image& v, FormatContext& ctx) const {
@@ -215,5 +186,4 @@ struct formatter<mle::Image> : formatter<std::string> {
                               vk::to_string(v.getUsage()), v.getExtent());
     }
 };
-
 }  // namespace fmt

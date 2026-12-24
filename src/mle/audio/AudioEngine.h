@@ -13,19 +13,15 @@
 #include "mle/audio/StreamState.h"
 #include "mle/audio/Utils.h"
 #include "mle/audio/VoiceAllocator.h"
+#include "mle/core/ConCmd.h"
+#include "mle/core/Service.h"
 #include "mle/utils/ECS.h"
 #include "mle/utils/Utils.h"
 #include "mle/utils/containers/TSQueue.h"
 
 namespace mle {
-class VolumeMixer {
-  public:
-  public:
-  private:
-};
-
 class AudioEngine {
-    MLE_SINGLETON(AudioEngine)
+    MLE_SERVICE(AudioEngine)
   private:
     struct OneShotSource {
         ALuint source{};
@@ -65,7 +61,8 @@ class AudioEngine {
     static constexpr usize BUS_COUNT = 8;
 
   public:
-    Result init();
+    /// Never fails: without a sound device every command is ignored.
+    void init();
     void shutdown();
 
     Expected<std::vector<std::string>> getAvailableDevices();
@@ -77,7 +74,9 @@ class AudioEngine {
     static void addLuaBinding();
 
   private:
-    void initRTCLs();
+    Result openDevice();
+    void closeDevice();
+    void addConsoleCommands();
 
     void runLoop(std::stop_token st);
     Result genSources(usize target = max<usize>());
@@ -102,8 +101,8 @@ class AudioEngine {
     void processCmdPause(const audio::cmd::PauseStream& cmd);
     void processCmdResume(const audio::cmd::ResumeStream& cmd);
     void processCmdSetVolume(const audio::cmd::SetVolume& cmd);
-    void processCmdSetListener(const audio::cmd::SetListener& cmd);
-    void processCmdSetDistanceParams(const audio::cmd::SetDistanceParams& cmd);
+    static void processCmdSetListener(const audio::cmd::SetListener& cmd);
+    static void processCmdSetDistanceParams(const audio::cmd::SetDistanceParams& cmd);
     void processCmdStopAll(const audio::cmd::StopAll& cmd);
     void processCmdSetBusVoicePolicy(const audio::cmd::SetBusVoicePolicy& cmd);
 
@@ -139,8 +138,6 @@ class AudioEngine {
     audio::CommandMailbox cmd_mailbox_{CMD_QUEUE_SIZE};
     audio::AudioThreadStartup thread_startup_{};
 
-    enum class RTCLs : u8 { PLAY_ONE_SHOT, START_STREAM, STOP_STREAM, PAUSE_STREAM, RESUME_STREAM, SET_VOLUME, STOP_ALL, COUNT };
-
-    std::array<RuntimeConfigListener, as<usize>(RTCLs::COUNT)> rtcls_;
+    std::vector<std::unique_ptr<ConCmd>> console_cmds_;
 };
 }  // namespace mle

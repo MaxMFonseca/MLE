@@ -3,11 +3,10 @@
 #include "Renderer.h"
 #include "mle/core/Assert.h"
 #include "mle/core/Logger.h"
-#include "mle/core/Unwrap.h"
 
 namespace mle {
 CommandBuffer& CommandBuffer::operator=(CommandBuffer&& other) {
-    MLE_ASSERT_LOG(o_ == nullptr, "Trying to move to a CommandBuffer that already owns a Vulkan command buffer. Submit/Reclaim it first.");
+    MLE_ASSERT(o_ == nullptr, "Trying to move to a CommandBuffer that already owns a Vulkan command buffer. Submit/Reclaim it first.");
     if (this != &other) {
         o_ = other.o_;
         tid_ = other.tid_;
@@ -22,13 +21,13 @@ CommandBuffer::CommandBuffer(CommandBuffer&& other) :
     tid_(other.tid_),
     queue_data_idx_(other.queue_data_idx_),
     primary_(other.primary_) {
-    MLE_ASSERT_LOG(o_ == nullptr, "Trying to move to a CommandBuffer that already owns a Vulkan command buffer. Submit/Reclaim it first.");
+    MLE_ASSERT(o_ == nullptr, "Trying to move to a CommandBuffer that already owns a Vulkan command buffer. Submit/Reclaim it first.");
     o_ = other.o_;
     other.o_ = nullptr;
 }
 
 ResetCommandPool& ResetCommandPool::operator=(ResetCommandPool&& other) {
-    MLE_ASSERT_LOG(o_ == nullptr, "Trying to move to a ResetCommandPool that already owns a Vulkan command pool. Shutdown it first.");
+    MLE_ASSERT(o_ == nullptr, "Trying to move to a ResetCommandPool that already owns a Vulkan command pool. Shutdown it first.");
     if (this != &other) {
         o_ = other.o_;
         other.o_ = nullptr;
@@ -43,7 +42,7 @@ ResetCommandPool::ResetCommandPool(ResetCommandPool&& other) :
     queue_data_idx_(other.queue_data_idx_),
     primary_buffers_(std::move(other.primary_buffers_)),
     secondary_buffers_(std::move(other.secondary_buffers_)) {
-    MLE_ASSERT_LOG(o_ == nullptr, "Trying to move to a ResetCommandPool that already owns a Vulkan command pool. Shutdown it first.");
+    MLE_ASSERT(o_ == nullptr, "Trying to move to a ResetCommandPool that already owns a Vulkan command pool. Shutdown it first.");
     o_ = other.o_;
     other.o_ = nullptr;
 }
@@ -65,7 +64,7 @@ CommandBuffer ResetCommandPool::getPrimary() {
         alloc_info.commandBufferCount = 1;
 
         auto cmds = unwrap(Renderer::i().vk().getDevice().allocateCommandBuffers(alloc_info));
-        MLE_ASSERT_LOG(cmds.size() == 1, "Expected to allocate exactly one command buffer, got: {}", cmds.size());
+        MLE_ASSERT(cmds.size() == 1, "Expected to allocate exactly one command buffer, got: {}", cmds.size());
         primary_buffers_.push_back(cmds[0]);
     }
     cmd = primary_buffers_[primary_index_];
@@ -83,7 +82,7 @@ CommandBuffer ResetCommandPool::getSecondary() {
         alloc_info.commandBufferCount = 1;
 
         auto cmds = unwrap(Renderer::i().vk().getDevice().allocateCommandBuffers(alloc_info));
-        MLE_ASSERT_LOG(cmds.size() == 1, "Expected to allocate exactly one command buffer, got: {}", cmds.size());
+        MLE_ASSERT(cmds.size() == 1, "Expected to allocate exactly one command buffer, got: {}", cmds.size());
         secondary_buffers_.push_back(cmds[0]);
     }
     cmd = secondary_buffers_[secondary_index_];
@@ -98,7 +97,7 @@ CommandBuffer ResetCommandPool::getSecondary() {
 
 // NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved) intentional
 void ResetCommandPool::submitWait(CommandBuffer&& cmd, vk::SubmitInfo2 submit_info) const {
-    MLE_ASSERT_LOG(submit_info.commandBufferInfoCount == 1, "One, and only one, command buffer can be submitted here.");
+    MLE_ASSERT(submit_info.commandBufferInfoCount == 1, "One, and only one, command buffer can be submitted here.");
     MLE_ASSERT(cmd.isPrimary());
 
     check(Renderer::i().cmdMgr().submit(queue_data_idx_, submit_info).wait());
@@ -108,7 +107,7 @@ void ResetCommandPool::submitWait(CommandBuffer&& cmd, vk::SubmitInfo2 submit_in
 
 // NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved) intentional
 void ResetCommandPool::submit(CommandBuffer&& cmd, vk::SubmitInfo2 submit_info, vk::Fence fence) const {
-    MLE_ASSERT_LOG(submit_info.commandBufferInfoCount == 1, "One, and only one, command buffer can be submitted here.");
+    MLE_ASSERT(submit_info.commandBufferInfoCount == 1, "One, and only one, command buffer can be submitted here.");
     MLE_ASSERT(cmd.isPrimary());
 
     Renderer::i().cmdMgr().submit(queue_data_idx_, submit_info, fence);
@@ -206,7 +205,7 @@ CommandBuffer RendererCommandManager::getOTS(QueueDataIdx queue_data_idx) {
             alloc_info.commandBufferCount = 1;
 
             auto cmds = unwrap(Renderer::i().vk().getDevice().allocateCommandBuffers(alloc_info));
-            MLE_ASSERT_LOG(cmds.size() == 1, "Expected to allocate exactly one command buffer, got: {}", cmds.size());
+            MLE_ASSERT(cmds.size() == 1, "Expected to allocate exactly one command buffer, got: {}", cmds.size());
             cmd = cmds[0];
         }
     }
@@ -219,7 +218,7 @@ CommandBuffer RendererCommandManager::getOTS(QueueDataIdx queue_data_idx) {
 }
 
 void RendererCommandManager::submit(QueueDataIdx queue_data_idx, vk::SubmitInfo2 submit_info, vk::Fence fence) {
-    MLE_ASSERT_LOG(submit_info.commandBufferInfoCount == 1, "One, and only one, command buffer can be submitted here.");
+    MLE_ASSERT(submit_info.commandBufferInfoCount == 1, "One, and only one, command buffer can be submitted here.");
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic) safe
     auto cmd = submit_info.pCommandBufferInfos[0].commandBuffer;
 
@@ -248,9 +247,9 @@ void RendererCommandManager::submitOTSWait(CommandBuffer&& cmd, vk::SubmitInfo2 
     Fence fence = submit(cmd.queue_data_idx_, submit_info);
 
     auto tid = cmd.tid();
-    MLE_ASSERT_LOG(tid == std::this_thread::get_id(), "Submitting thread must be the same as eeclaiming thread.");
+    MLE_ASSERT(tid == std::this_thread::get_id(), "Submitting thread must be the same as eeclaiming thread.");
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic) safe
-    MLE_ASSERT_LOG(submit_info.pCommandBufferInfos[0].commandBuffer == cmd.get(), "Submitted command buffer must be the same as the one provided.");
+    MLE_ASSERT(submit_info.pCommandBufferInfos[0].commandBuffer == cmd.get(), "Submitted command buffer must be the same as the one provided.");
 
     check(fence.wait());
     reclaimOTS(std::move(cmd));
@@ -265,9 +264,9 @@ void RendererCommandManager::submitOTSAsync(CommandBuffer&& cmd, vk::SubmitInfo2
     Fence fence = submit(cmd.queue_data_idx_, submit_info);
 
     auto tid = cmd.tid();
-    MLE_ASSERT_LOG(tid == std::this_thread::get_id(), "Submitting thread must be the same as reclaiming thread.");
+    MLE_ASSERT(tid == std::this_thread::get_id(), "Submitting thread must be the same as reclaiming thread.");
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic) safe
-    MLE_ASSERT_LOG(submit_info.pCommandBufferInfos[0].commandBuffer == cmd.get(), "Submitted command buffer must be the same as the one provided.");
+    MLE_ASSERT(submit_info.pCommandBufferInfos[0].commandBuffer == cmd.get(), "Submitted command buffer must be the same as the one provided.");
 
     if (callback) {
         Renderer::i().syncMgr().trackFence(std::move(fence), [this, cmd = std::move(cmd), cb = std::move(callback)]() mutable {

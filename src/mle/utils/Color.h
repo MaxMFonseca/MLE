@@ -1,152 +1,105 @@
-/**
- * @file Color.h
- * @brief Defines the mle::Color struct for color manipulation.
- */
-
 #pragma once
 
 #include <sol/forward.hpp>
-#include <unordered_map>
+#include <string_view>
+#include <vector>
 
-#include "mle/math/Types.h"
-#include "mle/utils/Types.h"
+#include "mle/core/Result.h"
+#include "mle/utils/Utils.h"
 
 namespace mle {
-/**
- * Represents an RGBA color in **sRGB** color space with float components.
- *
- * Stored values are gamma-encoded and suitable for display. For lighting or blending,
- * use `toLinear()` to convert to linear space.
- */
+/// An RGBA color as it is picked and shown: gamma-encoded (sRGB), from 0 to 1.
+/// Call toLinear() before calculating with light.
 struct Color : vec4f {
-    Color(const Color&) = default;
-    Color& operator=(const Color&) = default;
-    Color(Color&&) = default;
-    Color& operator=(Color&&) = default;
+    static constexpr u32 MAX_U8 = 255U;
 
-    /// Constructs a ZERO color.
-    Color() = default;
-
-    /// Constructs a color from an RGB vector and optional alpha.
-    explicit Color(vec3f rgb, f32 alpha = 1.0F) :
-        vec4f{rgb, alpha} {}
-
-    /// Constructs a color from an 8-bit RGB vector and optional alpha.
-    explicit Color(vec3u rgb, f32 alpha = 1.0F) :
-        vec4f{vec3f{rgb} / MAX_U8_F, alpha} {}
-
-    /// Constructs a color from an RGBA vector.
-    explicit Color(vec4f rgba) :
+    constexpr Color() :
+        vec4f{0.0F} {}
+    constexpr explicit Color(vec4f rgba) :
         vec4f{rgba} {}
-
-    /// Constructs a color from an 8-bit RGBA vector.
-    explicit Color(vec4u rgba) :
-        vec4f{vec4f(rgba) / MAX_U8_F} {}
-
-    /// Constructs a color from individual float components.
-    explicit Color(f32 r, f32 g, f32 b, f32 alpha = 1.0F) :
+    constexpr explicit Color(vec3f rgb, f32 alpha = 1.0F) :
+        vec4f{rgb, alpha} {}
+    constexpr explicit Color(f32 r, f32 g, f32 b, f32 alpha = 1.0F) :
         vec4f{r, g, b, alpha} {}
 
-    /// Constructs a color from individual 8-bit components.
-    explicit Color(u32 r, u32 g, u32 b, u32 alpha = MAX_U8) noexcept :
-        vec4f{vec4f{r, g, b, alpha} / MAX_U8_F} {}
+    // Whole numbers go from 0 to 255.
+    constexpr explicit Color(u32 r, u32 g, u32 b, u32 alpha = MAX_U8) :
+        vec4f{fromU8(r), fromU8(g), fromU8(b), fromU8(alpha)} {}
+    constexpr explicit Color(vec4u rgba) :
+        Color{rgba.r, rgba.g, rgba.b, rgba.a} {}
+    constexpr explicit Color(vec3u rgb, f32 alpha = 1.0F) :
+        vec4f{fromU8(rgb.r), fromU8(rgb.g), fromU8(rgb.b), alpha} {}
+    /// 0xRRGGBBAA
+    constexpr explicit Color(u32 hex) :
+        Color{(hex >> 24U) & MAX_U8, (hex >> 16U) & MAX_U8, (hex >> 8U) & MAX_U8, hex & MAX_U8} {}
 
-    /// Constructs a color from a hexadecimal RGBA value (e.g., 0xRRGGBBAA).
-    explicit Color(u32 hex) noexcept :
-        Color{fromHex(hex)} {}
-
-    /// Constructs a color from a string (e.g., hex string or named color).
-    explicit Color(const std::string& str) :
+    explicit Color(std::string_view str) :
         Color{fromString(str)} {}
-
-    /// Constructs a color from a Lua object (string, table, or integer).
     explicit Color(const sol::object& object) :
         Color{fromLua(object)} {}
 
-    ~Color() = default;
-
-    /// Returns the color encoded as 0xRRGGBBAA.
-    [[nodiscard]] u32 asRGBA() const;
-
-    /// Returns the RGB components as a vec3f.
-    [[nodiscard]] vec3f asRGB() const { return {r, g, b}; }
-
-    /// Returns the color encoded as 0xAARRGGBB.
-    [[nodiscard]] u32 asARGB() const;
-
-    /// Returns the color encoded as 0xAABBGGRR.
-    [[nodiscard]] u32 asABGR() const;
-
-    /// Converts the color to linear RGB space.
-    [[nodiscard]] Color toLinear() const;
-
-    /// Coverts the color to sRGB space.
-    [[nodiscard]] Color toSRGB() const;
-
-    /// Returns a lighter version of the color by scaling its value in HSV space.
-    [[nodiscard]] Color lighten(f32 factor) const;
-
-    /// Returns a copy of this color with the given alpha value.
-    [[nodiscard]] Color withA(f32 new_a) const { return Color{r, g, b, new_a}; };
-
-    /// Returns a copy of this color with the alpha scaled by the given factor.
-    [[nodiscard]] Color withAScaled(f32 factor) const { return Color{r, g, b, a * factor}; };
-
-    /// Parses a color from a string (e.g., hex string or named color).
-    static Color fromString(const std::string& str);
-
-    /// Parses a color from a Lua object (string, table, or integer).
+    /// "#RGB", "#RRGGBB", "#RRGGBBAA" or "0xRRGGBBAA"
+    static Expected<Color> parse(std::string_view str);
+    // These two warn about a wrong color and return MAGENTA, so it is easy to see.
+    static Color fromString(std::string_view str);
+    /// A string, a number 0xRRGGBBAA, a list or a table with r, g, b or h, s, v.
     static Color fromLua(const sol::object& object);
 
-    /// Converts a hexadecimal RGBA value to a color.
-    static Color fromHex(u32 hex) noexcept;
+    /// Hue from 0 to 360, saturation, value and alpha from 0 to 1.
+    static Color fromHSVA(vec4f hsva);
+    [[nodiscard]] vec4f toHSVA() const;
+    [[nodiscard]] vec3f toHSV() const { return vec3f{toHSVA()}; }
 
-    /// Converts a color to HSV.
-    static vec4f toHSVA(Color c);
-
-    /// Converts the color to HSV.
-    [[nodiscard]] vec4f toHSVA() const { return toHSVA(*this); };
-
-    [[nodiscard]] vec3f toHSV() const {
-        auto hsva = toHSVA();
-        return vec3f{hsva.x, hsva.y, hsva.z};
-    }
-
-    /// Creates a color from HSV values.
-    static Color fromHSVA(vec4f hsv);
-
-    /// Returns a random color.
     static Color random();
+    /// a when factor is 0, b when it is 1.
+    static Color mix(const Color& a, const Color& b, f32 factor) { return Color{glm::mix<4, f32>(a, b, factor)}; }
+    /// count colors from a to b in equal steps.
+    static std::vector<Color> lerpCount(const Color& a, const Color& b, usize count);
 
-    /// Mixes two colors linearly based on the given factor.
-    static Color mix(const Color& a, const Color& b, f32 factor);
+    [[nodiscard]] Color toLinear() const;
+    [[nodiscard]] Color toSRGB() const;
+    /// Scales the brightness. A factor below 1 makes it darker.
+    [[nodiscard]] Color lighten(f32 factor) const;
+    [[nodiscard]] constexpr Color withA(f32 new_a) const { return Color{r, g, b, new_a}; }
 
-    static std::vector<Color> lerpCount(Color a, Color b, usize count);
+    [[nodiscard]] u32 asRGBA() const;  ///< 0xRRGGBBAA
+    [[nodiscard]] u32 asARGB() const;  ///< 0xAARRGGBB
+    [[nodiscard]] u32 asABGR() const;  ///< 0xAABBGGRR, which is R, G, B, A in memory
 
-    static const Color ZERO;        ///< Fully transparent black.
-    static const Color ONE;         ///< Opaque white.
-    static const Color BLACK;       ///< Opaque black.
-    static const Color WHITE;       ///< Opaque white.
-    static const Color RED;         ///< Opaque red.
-    static const Color GREEN;       ///< Opaque green.
-    static const Color BLUE;        ///< Opaque blue.
-    static const Color MAGENTA;     ///< Opaque magenta.
-    static const Color YELLOW;      ///< Opaque yellow.
-    static const Color CYAN;        ///< Opaque cyan.
-    static const Color GRAY;        ///< Opaque gray.
-    static const Color LIGHT_GRAY;  ///< Opaque light gray.
-    static const Color DARK_GRAY;   ///< Opaque dark gray.
+    /// Leaves alpha alone.
+    constexpr Color operator*(f32 scalar) const { return Color{r * scalar, g * scalar, b * scalar, a}; }
+    constexpr Color operator+(const Color& other) const { return Color{r + other.r, g + other.g, b + other.b, a + other.a}; }
 
-    static constexpr u32 MAX_U8 = 255U;     ///< Maximum 8-bit unsigned value.
-    static constexpr f32 MAX_U8_F = 255.F;  ///< Maximum 8-bit value as float.
+    static const Color ZERO;  ///< Transparent black.
+    static const Color BLACK;
+    static const Color WHITE;
+    static const Color RED;
+    static const Color GREEN;
+    static const Color BLUE;
+    static const Color MAGENTA;
+    static const Color YELLOW;
+    static const Color CYAN;
+    static const Color GRAY;
+    static const Color LIGHT_GRAY;
+    static const Color DARK_GRAY;
 
-    /// Scales the RGB channels by a scalar (alpha is preserved).
-    Color operator*(f32 scalar) const { return Color{r * scalar, g * scalar, b * scalar, a}; };
-
-    /// Adds two colors together (component-wise).
-    Color operator+(const Color& other) const { return Color{r + other.r, g + other.g, b + other.b, a + other.a}; };
+  private:
+    static constexpr f32 fromU8(u32 v) { return as<f32>(v) / 255.0F; }
 };
 
+// Known at compile time, so they are safe to use before main().
+inline constexpr Color Color::ZERO{};
+inline constexpr Color Color::BLACK{0.0F, 0.0F, 0.0F};
+inline constexpr Color Color::WHITE{1.0F, 1.0F, 1.0F};
+inline constexpr Color Color::RED{1.0F, 0.0F, 0.0F};
+inline constexpr Color Color::GREEN{0.0F, 1.0F, 0.0F};
+inline constexpr Color Color::BLUE{0.0F, 0.0F, 1.0F};
+inline constexpr Color Color::MAGENTA{1.0F, 0.0F, 1.0F};
+inline constexpr Color Color::YELLOW{1.0F, 1.0F, 0.0F};
+inline constexpr Color Color::CYAN{0.0F, 1.0F, 1.0F};
+inline constexpr Color Color::GRAY{0.4F, 0.4F, 0.4F};
+inline constexpr Color Color::LIGHT_GRAY{0.75F, 0.75F, 0.75F};
+inline constexpr Color Color::DARK_GRAY{0.1F, 0.1F, 0.1F};
 }  // namespace mle
 
 namespace fmt {

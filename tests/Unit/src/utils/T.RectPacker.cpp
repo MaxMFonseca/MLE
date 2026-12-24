@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "mle/utils/RNG.h"
 #include "mle/utils/RectPacker.h"
 
 using namespace mle;  //  NOLINT
@@ -90,4 +91,32 @@ TEST(RectPacker, ManySmallRectsFillFirstRowThenNextWithPadding) {
     EXPECT_EQ(packed[0], (vec2u{0, 0}));
     EXPECT_EQ(packed[1], (vec2u{10, 0}));
     EXPECT_EQ(packed[2], (vec2u{20, 0}));
+}
+
+TEST(RectPacker, NeverPutsTwoThingsInOnePlace) {
+    RNG rng{1};
+    for (int run = 0; run < 100; ++run) {
+        const vec2u extent{as<u32>(rng.rngu(16, 256)), as<u32>(rng.rngu(16, 256))};
+        RectPacker rp{extent, {2, 2}, 4};
+        std::vector<Rectu> placed;
+        for (int i = 0; i < 50; ++i) {
+            const vec2u size{as<u32>(rng.rngu(1, 40)), as<u32>(rng.rngu(1, 40))};
+            const auto pos = rp.tryPackOne(size);
+            if (!pos.has_value()) {
+                continue;
+            }
+            const Rectu rect{*pos, size};
+            EXPECT_TRUE(rect.right() <= extent.x && rect.bottom() <= extent.y);
+            for (const auto& other : placed) {
+                EXPECT_FALSE(rect.intersects(other));
+            }
+            placed.push_back(rect);
+        }
+    }
+}
+
+TEST(RectPacker, RefusesWhatIsTooLarge) {
+    RectPacker rp{{64, 64}};
+    EXPECT_FALSE(rp.tryPackOne({65, 1}).has_value());
+    EXPECT_FALSE(rp.tryPackOne({max<u32>(), max<u32>()}).has_value());
 }

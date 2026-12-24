@@ -3,12 +3,13 @@
 #include "SDL3/SDL_video.h"
 #include "SDL3/SDL_vulkan.h"
 #include "Types.h"
+#include "mle/core/Service.h"
 #include "mle/utils/Utils.h"
 #include "mle/window/Events.h"
 
 namespace mle {
 class Window final {
-    MLE_SINGLETON(Window)
+    MLE_SERVICE(Window)
   public:
     struct Config {};
 

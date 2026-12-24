@@ -16,7 +16,7 @@ struct Focus {
 };
 
 /// Dispatcher type for window-related events.
-using Dispatcher = EventDispatcherST<Close, Resize, Iconify, Focus>;
+using Dispatcher = EventDispatcher<Close, Resize, Iconify, Focus>;
 
 /// Listener handle for `WindowClose` events.
 using CloseL = Dispatcher::ListenerHnd<Close>;

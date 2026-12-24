@@ -59,7 +59,7 @@ void Hover::update() {
         if (!contains(inside_stack, e)) {
             Entt ew{ui_, e};
             // NOLINTNEXTLINE(bugprone-lambda-function-name) to remove
-            MLE_ASSERT(ew.has<comp::Hoverable>());
+            MLE_CHECK(ew.has<comp::Hoverable>());
             auto& hov = ew.get<comp::Hoverable>();
             h.state = HoverState::OUT;
             hov.onHoverOut(ew);

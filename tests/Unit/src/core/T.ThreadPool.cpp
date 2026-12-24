@@ -1,5 +1,3 @@
-#include <gtest/gtest.h>
-
 #include <atomic>
 #include <chrono>
 #include <future>
@@ -8,19 +6,15 @@
 #include <thread>
 #include <vector>
 
-#include "../utils/Utils.h"
+#include "TestUtils.h"
 #include "mle/core/ThreadPool.h"
 
-using mle::ThreadPool;
-
 namespace {
-/// Starts the pool for these tests only. MLE_SINGLETON services keep their state between tests.
 class ThreadPoolTest : public ::testing::Test {
   protected:
     static constexpr usize THREADS = 4;
 
-    void SetUp() override { ThreadPool::i().init(THREADS); }
-    void TearDown() override { ThreadPool::i().shutdown(); }
+    ServiceScope<ThreadPool> pool_{THREADS};
 };
 }  // namespace
 

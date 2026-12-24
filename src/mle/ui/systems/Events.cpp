@@ -41,9 +41,9 @@ void EventListener::unlisten() {
 };
 
 void Events::listen(EventListener* listener) {
-    MLE_ASSERT_LOG(listener != nullptr, "Cannot listen null EventListener");
-    MLE_ASSERT_LOG(!listener->event_name_.empty(), "Cannot listen EventListener with empty event_name");
-    MLE_ASSERT_LOG(listener->cb_ != nullptr, "Cannot listen EventListener with null callback");
+    MLE_CHECK(listener != nullptr, "Cannot listen null EventListener");
+    MLE_CHECK(!listener->event_name_.empty(), "Cannot listen EventListener with empty event_name");
+    MLE_CHECK(listener->cb_ != nullptr, "Cannot listen EventListener with null callback");
 
     auto& vec = listeners_[listener->event_name_];
 
@@ -55,7 +55,7 @@ void Events::listen(EventListener* listener) {
 }
 
 void Events::unlisten(EventListener* listener) {
-    MLE_ASSERT_LOG(listener != nullptr, "Cannot unlisten null EventListener");
+    MLE_CHECK(listener != nullptr, "Cannot unlisten null EventListener");
 
     auto it = listeners_.find(listener->event_name_);
     if (it != listeners_.end()) {

@@ -12,7 +12,7 @@
 namespace mle {
 namespace {
 void collectMeshNodes(const tinygltf::Model& model, int node_index, std::vector<int>& out_mesh_nodes) {
-    MLE_ASSERT_LOG(node_index >= 0 && node_index < as<int>(model.nodes.size()), "Invalid GLTF node index");
+    MLE_CHECK(node_index >= 0 && node_index < as<int>(model.nodes.size()), "Invalid GLTF node index");
 
     const auto& node = model.nodes[as<usize>(node_index)];
     if (node.mesh >= 0) {
@@ -90,7 +90,7 @@ std::vector<GLTF::MeshNode> GLTF::getSceneMeshNodes(int scene_index) const {
         return {};
     }
 
-    MLE_ASSERT_LOG(scene_index < as<int>(model_.scenes.size()), "GLTF scene index out of range");
+    MLE_CHECK(scene_index < as<int>(model_.scenes.size()), "GLTF scene index out of range");
 
     std::vector<int> node_indices;
     const auto& scene = model_.scenes[as<usize>(scene_index)];
@@ -121,17 +121,17 @@ std::vector<GLTF::MeshNode> GLTF::getDefaultSceneMeshNodes() const {
 }
 
 const tinygltf::Accessor& GLTF::getAccessor(int idx) const {
-    MLE_ASSERT_LOG(idx >= 0 && idx < as<int>(model_.accessors.size()), "Accessor index out of range");
+    MLE_CHECK(idx >= 0 && idx < as<int>(model_.accessors.size()), "Accessor index out of range");
     return model_.accessors[as<usize>(idx)];
 }
 
 const tinygltf::BufferView& GLTF::getBufferView(const tinygltf::Accessor& acc) const {
-    MLE_ASSERT_LOG(acc.bufferView >= 0 && acc.bufferView < as<int>(model_.bufferViews.size()), "Accessor without valid bufferView");
+    MLE_CHECK(acc.bufferView >= 0 && acc.bufferView < as<int>(model_.bufferViews.size()), "Accessor without valid bufferView");
     return model_.bufferViews[as<usize>(acc.bufferView)];
 }
 
 const tinygltf::Buffer& GLTF::getBuffer(const tinygltf::BufferView& view) const {
-    MLE_ASSERT_LOG(view.buffer >= 0 && view.buffer < as<int>(model_.buffers.size()), "BufferView without valid buffer");
+    MLE_CHECK(view.buffer >= 0 && view.buffer < as<int>(model_.buffers.size()), "BufferView without valid buffer");
     return model_.buffers[as<usize>(view.buffer)];
 }
 
@@ -141,15 +141,15 @@ std::vector<vec2f> GLTF::readAccessorVec2f(const tinygltf::Accessor& accessor) c
     const auto& view = getBufferView(accessor);
     const auto& buffer = getBuffer(view);
 
-    MLE_ASSERT_LOG(accessor.type == TINYGLTF_TYPE_VEC2, "Expected VEC2 accessor");
-    MLE_ASSERT_LOG(accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT, "Expected FLOAT component type for VEC2 accessor");
+    MLE_CHECK(accessor.type == TINYGLTF_TYPE_VEC2, "Expected VEC2 accessor");
+    MLE_CHECK(accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT, "Expected FLOAT component type for VEC2 accessor");
 
     const usize count = accessor.count;
     const usize stride = accessor.ByteStride(view);
     const usize elem_size = sizeof(float) * 2;
     const usize byte_start = as<usize>(view.byteOffset) + as<usize>(accessor.byteOffset);
 
-    MLE_ASSERT_LOG(stride == 0 || stride >= elem_size, "Invalid stride for VEC2 accessor");
+    MLE_CHECK(stride == 0 || stride >= elem_size, "Invalid stride for VEC2 accessor");
 
     out.resize(count);
 
@@ -170,15 +170,15 @@ std::vector<vec4f> GLTF::readAccessorVec4f(const tinygltf::Accessor& accessor) c
     const auto& view = getBufferView(accessor);
     const auto& buffer = getBuffer(view);
 
-    MLE_ASSERT_LOG(accessor.type == TINYGLTF_TYPE_VEC4, "Expected VEC4 accessor");
-    MLE_ASSERT_LOG(accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT, "Expected FLOAT component type for VEC4 accessor");
+    MLE_CHECK(accessor.type == TINYGLTF_TYPE_VEC4, "Expected VEC4 accessor");
+    MLE_CHECK(accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT, "Expected FLOAT component type for VEC4 accessor");
 
     const usize count = accessor.count;
     const usize stride = accessor.ByteStride(view);
     const usize elem_size = sizeof(float) * 4;
     const usize byte_start = as<usize>(view.byteOffset) + as<usize>(accessor.byteOffset);
 
-    MLE_ASSERT_LOG(stride == 0 || stride >= elem_size, "Invalid stride for VEC4 accessor");
+    MLE_CHECK(stride == 0 || stride >= elem_size, "Invalid stride for VEC4 accessor");
 
     out.resize(count);
 
@@ -199,15 +199,15 @@ std::vector<vec3f> GLTF::readAccessorVec3f(const tinygltf::Accessor& accessor) c
     const auto& view = getBufferView(accessor);
     const auto& buffer = getBuffer(view);
 
-    MLE_ASSERT_LOG(accessor.type == TINYGLTF_TYPE_VEC3, "Expected VEC3 accessor");
-    MLE_ASSERT_LOG(accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT, "Expected FLOAT component type for VEC3 accessor");
+    MLE_CHECK(accessor.type == TINYGLTF_TYPE_VEC3, "Expected VEC3 accessor");
+    MLE_CHECK(accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT, "Expected FLOAT component type for VEC3 accessor");
 
     const usize count = accessor.count;
     const usize stride = accessor.ByteStride(view);
     const usize elem_size = sizeof(float) * 3;
     const usize byte_start = as<usize>(view.byteOffset) + as<usize>(accessor.byteOffset);
 
-    MLE_ASSERT_LOG(stride == 0 || stride >= elem_size, "Invalid stride for VEC3 accessor");
+    MLE_CHECK(stride == 0 || stride >= elem_size, "Invalid stride for VEC3 accessor");
 
     out.resize(count);
 
@@ -226,12 +226,12 @@ std::vector<vec3f> GLTF::readAccessorVec3f(const tinygltf::Accessor& accessor) c
 }
 
 Image::RawData GLTF::readImageRawData(usize image_index, bool srgb) const {
-    MLE_ASSERT_LOG(image_index < model_.images.size(), "Image index out of range");
+    MLE_CHECK(image_index < model_.images.size(), "Image index out of range");
 
     const auto& image = model_.images.at(image_index);
-    MLE_ASSERT_LOG(image.width > 0 && image.height > 0, "Invalid GLTF image extent");
-    MLE_ASSERT_LOG(image.component > 0, "Invalid GLTF image channel count");
-    MLE_ASSERT_LOG(image.bits == 8 || image.bits == -1, "Only 8-bit GLTF images are supported");
+    MLE_CHECK(image.width > 0 && image.height > 0, "Invalid GLTF image extent");
+    MLE_CHECK(image.component > 0, "Invalid GLTF image channel count");
+    MLE_CHECK(image.bits == 8 || image.bits == -1, "Only 8-bit GLTF images are supported");
 
     Image::RawData out{};
     out.extent = vec2u{as<u32>(image.width), as<u32>(image.height)};
@@ -241,7 +241,7 @@ Image::RawData GLTF::readImageRawData(usize image_index, bool srgb) const {
 
     const usize src_channels = as<usize>(image.component);
     const usize pixel_count = as<usize>(out.extent.x) * out.extent.y;
-    MLE_ASSERT_LOG(image.image.size() >= pixel_count * src_channels, "GLTF image data is smaller than expected");
+    MLE_CHECK(image.image.size() >= pixel_count * src_channels, "GLTF image data is smaller than expected");
 
     for (usize i = 0; i < pixel_count; ++i) {
         const usize src = i * src_channels;
@@ -261,10 +261,10 @@ std::vector<vec3f> GLTF::readAccessorColor3f(const tinygltf::Accessor& accessor)
     const auto& view = getBufferView(accessor);
     const auto& buffer = getBuffer(view);
 
-    MLE_ASSERT_LOG(accessor.type == TINYGLTF_TYPE_VEC3 || accessor.type == TINYGLTF_TYPE_VEC4, "COLOR_0 accessor must be VEC3 or VEC4");
-    MLE_ASSERT_LOG(accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT || accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE ||
-                       accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT,
-                   "Unsupported COLOR_0 component type");
+    MLE_CHECK(accessor.type == TINYGLTF_TYPE_VEC3 || accessor.type == TINYGLTF_TYPE_VEC4, "COLOR_0 accessor must be VEC3 or VEC4");
+    MLE_CHECK(accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT || accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE ||
+                  accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT,
+              "Unsupported COLOR_0 component type");
 
     const usize component_count = accessor.type == TINYGLTF_TYPE_VEC4 ? 4UL : 3UL;
     const usize component_size = [&]() {
@@ -285,7 +285,7 @@ std::vector<vec3f> GLTF::readAccessorColor3f(const tinygltf::Accessor& accessor)
     const usize elem_size = component_size * component_count;
     const usize byte_start = as<usize>(view.byteOffset) + as<usize>(accessor.byteOffset);
 
-    MLE_ASSERT_LOG(stride == 0 || stride >= elem_size, "Invalid stride for COLOR_0 accessor");
+    MLE_CHECK(stride == 0 || stride >= elem_size, "Invalid stride for COLOR_0 accessor");
 
     out.resize(count);
 
@@ -333,15 +333,15 @@ std::vector<quat> GLTF::readAccessorQuat(const tinygltf::Accessor& accessor) con
     const auto& view = getBufferView(accessor);
     const auto& buffer = getBuffer(view);
 
-    MLE_ASSERT_LOG(accessor.type == TINYGLTF_TYPE_VEC4, "Expected VEC4 accessor");
-    MLE_ASSERT_LOG(accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT, "Expected FLOAT component type for VEC4 accessor");
+    MLE_CHECK(accessor.type == TINYGLTF_TYPE_VEC4, "Expected VEC4 accessor");
+    MLE_CHECK(accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT, "Expected FLOAT component type for VEC4 accessor");
 
     const usize count = accessor.count;
     const usize stride = accessor.ByteStride(view);
     const usize elem_size = sizeof(float) * 4;
     const usize byte_start = as<usize>(view.byteOffset) + as<usize>(accessor.byteOffset);
 
-    MLE_ASSERT_LOG(stride == 0 || stride >= elem_size, "Invalid stride for VEC4 accessor");
+    MLE_CHECK(stride == 0 || stride >= elem_size, "Invalid stride for VEC4 accessor");
 
     out.resize(count);
 
@@ -365,15 +365,15 @@ std::vector<mat4f> GLTF::readAccessorMat4f(const tinygltf::Accessor& accessor) c
     const auto& view = getBufferView(accessor);
     const auto& buffer = getBuffer(view);
 
-    MLE_ASSERT_LOG(accessor.type == TINYGLTF_TYPE_MAT4, "Expected MAT4 accessor");
-    MLE_ASSERT_LOG(accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT, "Expected FLOAT component type for MAT4 accessor");
+    MLE_CHECK(accessor.type == TINYGLTF_TYPE_MAT4, "Expected MAT4 accessor");
+    MLE_CHECK(accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT, "Expected FLOAT component type for MAT4 accessor");
 
     const usize count = accessor.count;
     const usize stride = accessor.ByteStride(view);
     const usize elem_size = sizeof(float) * 16;
     const usize byte_start = as<usize>(view.byteOffset) + as<usize>(accessor.byteOffset);
 
-    MLE_ASSERT_LOG(stride == 0 || stride >= elem_size, "Invalid stride for MAT4 accessor");
+    MLE_CHECK(stride == 0 || stride >= elem_size, "Invalid stride for MAT4 accessor");
 
     out.resize(count);
 
@@ -401,15 +401,15 @@ std::vector<f32> GLTF::readAccessorFloat(const tinygltf::Accessor& accessor) con
     const auto& view = getBufferView(accessor);
     const auto& buffer = getBuffer(view);
 
-    MLE_ASSERT_LOG(accessor.type == TINYGLTF_TYPE_SCALAR, "Expected SCALAR accessor");
-    MLE_ASSERT_LOG(accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT, "Expected FLOAT component type for SCALAR accessor");
+    MLE_CHECK(accessor.type == TINYGLTF_TYPE_SCALAR, "Expected SCALAR accessor");
+    MLE_CHECK(accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT, "Expected FLOAT component type for SCALAR accessor");
 
     const usize count = accessor.count;
     const usize stride = accessor.ByteStride(view);
     const usize elem_size = sizeof(float);
     const usize byte_start = as<usize>(view.byteOffset) + as<usize>(accessor.byteOffset);
 
-    MLE_ASSERT_LOG(stride == 0 || stride >= elem_size, "Invalid stride for SCALAR accessor");
+    MLE_CHECK(stride == 0 || stride >= elem_size, "Invalid stride for SCALAR accessor");
 
     out.resize(count);
 
@@ -432,10 +432,10 @@ std::vector<vec4u> GLTF::readAccessorJoints4u(const tinygltf::Accessor& accessor
     const auto& view = getBufferView(accessor);
     const auto& buffer = getBuffer(view);
 
-    MLE_ASSERT_LOG(accessor.type == TINYGLTF_TYPE_VEC4, "JOINTS_0 accessor must be VEC4");
-    MLE_ASSERT_LOG(accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE || accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT ||
-                       accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT,
-                   "Unsupported JOINTS_0 component type");
+    MLE_CHECK(accessor.type == TINYGLTF_TYPE_VEC4, "JOINTS_0 accessor must be VEC4");
+    MLE_CHECK(accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE || accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT ||
+                  accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT,
+              "Unsupported JOINTS_0 component type");
 
     const usize count = accessor.count;
     const usize stride = accessor.ByteStride(view);
@@ -455,7 +455,7 @@ std::vector<vec4u> GLTF::readAccessorJoints4u(const tinygltf::Accessor& accessor
 
     const usize byte_start = as<usize>(view.byteOffset) + as<usize>(accessor.byteOffset);
 
-    MLE_ASSERT_LOG(stride == 0 || stride >= elem_size, "Invalid stride for JOINTS_0 accessor");
+    MLE_CHECK(stride == 0 || stride >= elem_size, "Invalid stride for JOINTS_0 accessor");
 
     out.resize(count);
 
@@ -501,7 +501,7 @@ std::vector<vec4f> GLTF::readAccessorWeights4f(const tinygltf::Accessor& accesso
     const auto& view = getBufferView(accessor);
     const auto& buffer = getBuffer(view);
 
-    MLE_ASSERT_LOG(accessor.type == TINYGLTF_TYPE_VEC4, "WEIGHTS_0 accessor must be VEC4");
+    MLE_CHECK(accessor.type == TINYGLTF_TYPE_VEC4, "WEIGHTS_0 accessor must be VEC4");
 
     const usize count = accessor.count;
     const usize stride = accessor.ByteStride(view);
@@ -519,11 +519,11 @@ std::vector<vec4f> GLTF::readAccessorWeights4f(const tinygltf::Accessor& accesso
         }
     }();
 
-    MLE_ASSERT_LOG(elem_size != 0, "Unsupported WEIGHTS_0 component type");
+    MLE_CHECK(elem_size != 0, "Unsupported WEIGHTS_0 component type");
 
     const usize byte_start = as<usize>(view.byteOffset) + as<usize>(accessor.byteOffset);
 
-    MLE_ASSERT_LOG(stride == 0 || stride >= elem_size, "Invalid stride for WEIGHTS_0 accessor");
+    MLE_CHECK(stride == 0 || stride >= elem_size, "Invalid stride for WEIGHTS_0 accessor");
 
     out.resize(count);
 
@@ -567,7 +567,7 @@ std::vector<u32> GLTF::readIndicesU32(const tinygltf::Accessor& accessor, u32 ba
     const auto& view = getBufferView(accessor);
     const auto& buffer = getBuffer(view);
 
-    MLE_ASSERT_LOG(accessor.type == TINYGLTF_TYPE_SCALAR, "Index accessor must be SCALAR");
+    MLE_CHECK(accessor.type == TINYGLTF_TYPE_SCALAR, "Index accessor must be SCALAR");
 
     const usize count = accessor.count;
     const usize stride = accessor.ByteStride(view);
@@ -601,7 +601,7 @@ std::vector<u32> GLTF::readIndicesU32(const tinygltf::Accessor& accessor, u32 ba
             read_loop(as<u32>(0));
             break;
         default:
-            MLE_ASSERT_LOG(false, "Unsupported index component type");
+            MLE_CHECK(false, "Unsupported index component type");
             break;
     }
 

@@ -23,7 +23,7 @@ Expected<vk::DescriptorSet> tryAllocate(vk::DescriptorSetLayout layout, GrowDesc
         return std::unexpected(Result::ALLOCATION_FAILED);
     }
 
-    Core::i().unrecoverable("Failed to allocate descriptor set: {}", as<vk::Result>(alloc_r.result));
+    MLE_CRASH("Failed to allocate descriptor set: {}", as<vk::Result>(alloc_r.result));
     MLE_UNREACHABLE;
 }
 }  // namespace
@@ -43,13 +43,13 @@ vk::DescriptorSet GrowDescriptorPool::allocate(vk::DescriptorSetLayout layout) {
         return ds.value();
     }
 
-    Core::i().unrecoverable("Failed to allocate descriptor set even after adding a new pool.");
+    MLE_CRASH("Failed to allocate descriptor set even after adding a new pool.");
     MLE_UNREACHABLE;
 }
 
 void GrowDescriptorPool::init(CreateInfo ci) {
     if (ci.set_ci.bindingCount > 0) {
-        MLE_ASSERT_LOG(ci.sizes.empty(), "Either provide sizes or a set create info with bindings, not both.");
+        MLE_ASSERT(ci.sizes.empty(), "Either provide sizes or a set create info with bindings, not both.");
         for (const auto& b : std::span(ci.set_ci.pBindings, ci.set_ci.bindingCount)) {
             bool found = false;
             for (auto& s : ci.sizes) {
@@ -64,7 +64,7 @@ void GrowDescriptorPool::init(CreateInfo ci) {
             }
         }
     }
-    MLE_ASSERT_LOG(!ci.sizes.empty(), "Descriptor pool sizes cannot be empty.");
+    MLE_ASSERT(!ci.sizes.empty(), "Descriptor pool sizes cannot be empty.");
 
     pool_ci_.setMaxSets(ci.max_set_per_pool);
     pool_ci_.setPoolSizes(ci.sizes);

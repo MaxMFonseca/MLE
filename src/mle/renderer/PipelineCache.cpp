@@ -12,7 +12,7 @@ void PipelineCache::shutdown() {
 }
 
 const Pipeline& PipelineCache::setPipeline(const std::string& name, const Pipeline::CI& pipeline_ci) {
-    MLE_ASSERT_LOG(!name.empty(), "Pipeline name cannot be empty");
+    MLE_CHECK(!name.empty(), "Pipeline name cannot be empty");
     MLE_I("Setting pipeline: {}", name);
     auto hnd = Pipeline::createHnd(pipeline_ci);
     std::scoped_lock lock(mutex_);
@@ -21,19 +21,17 @@ const Pipeline& PipelineCache::setPipeline(const std::string& name, const Pipeli
 }
 
 const Pipeline& PipelineCache::getPipeline(const std::string& name) const {
-    MLE_ASSERT_LOG(!name.empty(), "Pipeline name cannot be empty");
-    MLE_T("Getting pipeline: {}", name);
+    MLE_CHECK(!name.empty(), "Pipeline name cannot be empty");
     std::scoped_lock lock(mutex_);
     auto it = pipelines_.find(name);
     if (it != pipelines_.end()) {
         return *it->second;
     }
-    MLE_UNREACHABLE_LOG("Pipeline not found: {}", name);
+    MLE_CRASH("Pipeline not found: {}", name);
 }
 
 const Pipeline* PipelineCache::tryGetPipeline(const std::string& name) const {
-    MLE_ASSERT_LOG(!name.empty(), "Pipeline name cannot be empty");
-    MLE_T("Trying to get pipeline: {}", name);
+    MLE_CHECK(!name.empty(), "Pipeline name cannot be empty");
     std::scoped_lock lock(mutex_);
     auto it = pipelines_.find(name);
     if (it != pipelines_.end()) {

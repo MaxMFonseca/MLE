@@ -167,7 +167,7 @@ void Buffer::write(const void* data, usize data_size, usize offset) {
     if (data_size == max<u64>()) {
         data_size = size_ - offset;
     }
-    MLE_ASSERT_LOG(data_size + offset <= size_, "Invalid buffer update. offset_({}) + size_({}) > m_size({})", offset, data_size, size_);
+    MLE_ASSERT(data_size + offset <= size_, "Invalid buffer update. offset_({}) + size_({}) > m_size({})", offset, data_size, size_);
 
     map();
     std::memcpy(getMappedOffset(offset), data, data_size);
@@ -180,11 +180,11 @@ void Buffer::copy(CommandBuffer& cmd, BufferRef src, usize size, usize src_offse
     }
 
     MLE_ASSERT(queue_data_idx_ != INVALID_QUEUE && src->queue_data_idx_ != INVALID_QUEUE);
-    MLE_ASSERT_LOG(dst_offset + size <= size_, "Invalid buffer copy. dst_offset({}) + size({}) > m_size({})", dst_offset, size, size_);
-    MLE_ASSERT_LOG(src_offset + size <= src->getSize(), "Invalid buffer copy. src_offset({}) + size({}) > src.m_size({})", src_offset, size, src->getSize());
-    MLE_ASSERT_LOG(queue_data_idx_ == NO_QUEUE || queue_data_idx_ == cmd.queueDataIdx(),
-                   "Buffer copy across different queue families is not supported, transfer the ownerships. buffer: {}, cmd: {}", queue_data_idx_,
-                   cmd.queueDataIdx());
+    MLE_ASSERT(dst_offset + size <= size_, "Invalid buffer copy. dst_offset({}) + size({}) > m_size({})", dst_offset, size, size_);
+    MLE_ASSERT(src_offset + size <= src->getSize(), "Invalid buffer copy. src_offset({}) + size({}) > src.m_size({})", src_offset, size, src->getSize());
+    MLE_ASSERT(queue_data_idx_ == NO_QUEUE || queue_data_idx_ == cmd.queueDataIdx(),
+               "Buffer copy across different queue families is not supported, transfer the ownerships. buffer: {}, cmd: {}", queue_data_idx_,
+               cmd.queueDataIdx());
 
     vk::BufferCopy copy_region{};
     copy_region.srcOffset = src_offset;
@@ -201,8 +201,8 @@ BufferHnd Buffer::writeStaged(CommandBuffer& cmd, const void* data, usize size, 
         size = size_ - dst_offset;
     }
 
-    MLE_ASSERT_LOG(dst_offset + size <= size_, "Invalid buffer staged write. dst_offset({}) + size({}) > m_size({})", dst_offset, size, size_);
-    MLE_ASSERT_LOG(src_offset + size <= size, "Invalid buffer staged write. src_offset({}) + size({}) > size({})", src_offset, size, size);
+    MLE_ASSERT(dst_offset + size <= size_, "Invalid buffer staged write. dst_offset({}) + size({}) > m_size({})", dst_offset, size, size_);
+    MLE_ASSERT(src_offset + size <= size, "Invalid buffer staged write. src_offset({}) + size({}) > size({})", src_offset, size, size);
 
     CI staging_ci;
     staging_ci.size = size;
@@ -223,15 +223,15 @@ vk::DescriptorBufferInfo Buffer::makeDescriptorInfo(const CommandBuffer& cmd, us
     if (size == max<usize>()) {
         size = size_ - offset;
     }
-    MLE_ASSERT_LOG(size + offset <= size_, "Invalid buffer update. offset_({}) + size_({}) > m_size({})", offset, size, size_);
+    MLE_ASSERT(size + offset <= size_, "Invalid buffer update. offset_({}) + size_({}) > m_size({})", offset, size, size_);
 
     if (queue_data_idx_ == NO_QUEUE) {
         queue_data_idx_ = cmd.queueDataIdx();
     }
 
-    MLE_ASSERT_LOG(queue_data_idx_ == cmd.queueDataIdx(),
-                   "Buffer used in descriptor across different queue families is not supported, transfer the ownerships. buffer: {}, cmd: {}", queue_data_idx_,
-                   cmd.queueDataIdx());
+    MLE_ASSERT(queue_data_idx_ == cmd.queueDataIdx(),
+               "Buffer used in descriptor across different queue families is not supported, transfer the ownerships. buffer: {}, cmd: {}", queue_data_idx_,
+               cmd.queueDataIdx());
 
     vk::DescriptorBufferInfo buffer_info{};
     buffer_info.buffer = o_;
@@ -282,7 +282,7 @@ void Buffer::ownershipAcquire(CommandBuffer& cmd, vk::PipelineStageFlags2 dst_st
     // Releasing to the current queue is a no-op, so there is no transfer to complete, only earlier writes to synchronize with.
     const bool same_queue = queue_data_idx_ == next_queue_data_idx;
     if (!same_queue) {
-        MLE_ASSERT_LOG(queue_data_idx_ == INVALID_QUEUE, "Release wasnt called.");
+        MLE_ASSERT(queue_data_idx_ == INVALID_QUEUE, "Release wasnt called.");
         MLE_ASSERT(prev_queue_data_idx_ != INVALID_QUEUE && prev_queue_data_idx_ != NO_QUEUE);
     }
 
@@ -319,7 +319,7 @@ std::optional<Semaphore> Buffer::ownershipReleaseOTS(QueueDataIdx dst_queue_data
         return {};
     }
 
-    MLE_ASSERT_LOG(queue_data_idx_ != INVALID_QUEUE, "Release wasnt called.");
+    MLE_ASSERT(queue_data_idx_ != INVALID_QUEUE, "Release wasnt called.");
 
     auto cmd = Renderer::i().cmdMgr().getOTS(queue_data_idx_);
 
@@ -401,7 +401,7 @@ void Buffer::ownershipAcquireOTSWait(QueueDataIdx dst_queue_data_idx) {
     if (queue_data_idx_ == dst_queue_data_idx) {
         return;
     }
-    MLE_ASSERT_LOG(queue_data_idx_ == INVALID_QUEUE, "Release wasnt called.");
+    MLE_ASSERT(queue_data_idx_ == INVALID_QUEUE, "Release wasnt called.");
 
     auto cmd = Renderer::i().cmdMgr().getOTS(dst_queue_data_idx);
 

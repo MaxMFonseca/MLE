@@ -1,5 +1,7 @@
 #include "TextureCache.h"
 
+#include "mle/core/Logger.h"
+#include "mle/core/Paths.h"
 #include "mle/renderer/Buffer.h"
 #include "mle/renderer/Image.h"
 #include "mle/renderer/Renderer.h"
@@ -257,7 +259,7 @@ Expected<ImageRef> TextureCache::loadTexture(const std::string& src, bool srgb) 
         }
     }
 
-    auto raw_data_r = Image::readFile("res/textures/" + src, 4);
+    auto raw_data_r = Image::readFile(Paths::i().res() / ResPath::TEXTURES / src, 4);
 
     if (!raw_data_r.has_value()) {
         MLE_E("Failed to load texture {}: {}", src, raw_data_r.error());
@@ -286,7 +288,7 @@ void TextureCache::loadTextures(std::span<const std::string> names) {
             }
         }
 
-        auto raw_data_r = Image::readFile("res/textures/" + name);
+        auto raw_data_r = Image::readFile(Paths::i().res() / ResPath::TEXTURES / name);
 
         if (!raw_data_r.has_value()) {
             MLE_E("Failed to load texture {}: {}", name, raw_data_r.error());

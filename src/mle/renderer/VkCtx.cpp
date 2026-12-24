@@ -12,7 +12,6 @@
 #include "Utils.h"
 #include "mle/core/Assert.h"
 #include "mle/core/Logger.h"
-#include "mle/core/Unwrap.h"
 #include "mle/renderer/Types.h"
 #include "mle/utils/ECS.h"
 #include "mle/utils/String.h"
@@ -192,15 +191,13 @@ void VkCtx::initInstance() {
     auto app_info = vk::ApplicationInfo{};
     app_info.pApplicationName = "Unnamed MLE application!";
     app_info.pEngineName = ENGINE_NAME;
-    app_info.engineVersion = VK_MAKE_VERSION(ENGINE_VERSION_MAJOR, ENGINE_VERSION_MINOR, ENGINE_VERSION_PATCH);
+    app_info.engineVersion = VK_MAKE_VERSION(0, 1, 0);
     app_info.apiVersion = VK_API_VERSION_1_3;
 
     std::vector<const char*> instance_extensions;
 
-    if constexpr (IS_CLIENT) {
-        for (const auto* window_extension : Window::getRequiredInstanceExtensions()) {
-            instance_extensions.push_back(window_extension);  // NOLINT
-        }
+    for (const auto* window_extension : Window::getRequiredInstanceExtensions()) {
+        instance_extensions.push_back(window_extension);  // NOLINT
     }
 
     std::vector<const char*> instance_layers;
@@ -261,10 +258,6 @@ void VkCtx::initDebugMessenger() {
 }
 
 void VkCtx::initSurface() {
-    if constexpr (!IS_CLIENT) {
-        return;
-    }
-
     MLE_D("Creating Vulkan surface");
     surface_ = Window::i().createSurface(vk_instance_);
 }
@@ -340,7 +333,6 @@ void VkCtx::pickQueueIndices() {
             continue;
         }
 
-#ifdef MLE_IS_CLIENT
         const bool supports_graphics = !!(flags & vk::QueueFlagBits::eGraphics);
         if (supports_graphics) {
             const auto rv = p_device_.o.getSurfaceSupportKHR(as<u32>(i), surface_);
@@ -353,7 +345,6 @@ void VkCtx::pickQueueIndices() {
                 }
             }
         }
-#endif
 
         const bool supports_compute = !!(flags & vk::QueueFlagBits::eCompute);
         const bool supports_transfer = !!(flags & vk::QueueFlagBits::eTransfer);
@@ -394,9 +385,7 @@ void VkCtx::pickQueueIndices() {
         }
     }
 
-#ifdef MLE_IS_CLIENT
     queue_data_.g_fam_idx = as<int>(g_idx);
-#endif
     queue_data_.c_fam_idx = as<int>(c_idx);
     queue_data_.t_fam_idx = as<int>(t_idx);
 
@@ -545,12 +534,10 @@ void VkCtx::initDevice() {
     std::vector<vk::DeviceQueueCreateInfo> queue_cis;
     std::array queue_priorities = {1.0F};
 
-#ifdef MLE_IS_CLIENT
     auto& g_queue_ci = queue_cis.emplace_back();
     g_queue_ci.queueFamilyIndex = as<u32>(queue_data_.g_fam_idx);
     g_queue_ci.queueCount = 1;
     g_queue_ci.pQueuePriorities = queue_priorities.data();
-#endif
 
     if (queue_data_.separate_compute) {
         auto& c_queue_ci = queue_cis.emplace_back();
@@ -570,45 +557,35 @@ void VkCtx::initDevice() {
     vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT extended_dynamic_state_features{};
     extended_dynamic_state_features.pNext = nullptr;
 
-#ifdef MLE_IS_CLIENT
     extended_dynamic_state_features.extendedDynamicState = vk::True;
-#endif
 
     vk::PhysicalDeviceVulkan12Features vulkan12_features{};
     vulkan12_features.pNext = &extended_dynamic_state_features;
     vulkan12_features.hostQueryReset = vk::True;
     vulkan12_features.bufferDeviceAddress = vk::True;
 
-#ifdef MLE_IS_CLIENT
     vulkan12_features.descriptorIndexing = vk::True;
     vulkan12_features.runtimeDescriptorArray = vk::True;
     vulkan12_features.descriptorBindingVariableDescriptorCount = vk::True;
     vulkan12_features.descriptorBindingSampledImageUpdateAfterBind = vk::True;
     vulkan12_features.descriptorBindingUpdateUnusedWhilePending = vk::True;
     vulkan12_features.descriptorBindingPartiallyBound = vk::True;
-#endif
 
     vk::PhysicalDeviceVulkan13Features vulkan13_features{};
     vulkan13_features.pNext = &vulkan12_features;
     vulkan13_features.synchronization2 = vk::True;
 
-#ifdef MLE_IS_CLIENT
     vulkan13_features.dynamicRendering = vk::True;
-#endif
 
     vk::PhysicalDeviceFeatures2 required_features{};
     required_features.pNext = &vulkan13_features;
 
-#ifdef MLE_IS_CLIENT
     required_features.features.fillModeNonSolid = vk::True;
     required_features.features.wideLines = vk::True;
-#endif
 
     std::vector<const char*> required_extensions;
     required_extensions.push_back(vk::KHRPushDescriptorExtensionName);
-#ifdef MLE_IS_CLIENT
     required_extensions.push_back(vk::KHRSwapchainExtensionName);
-#endif
 
     vk::DeviceCreateInfo device_ci{};
     device_ci.pNext = &required_features;
@@ -617,9 +594,7 @@ void VkCtx::initDevice() {
 
     device_ = unwrap(p_device_.o.createDevice(device_ci));
 
-#ifdef MLE_IS_CLIENT
     queue_data_.g_queue = device_.getQueue(as<u32>(queue_data_.g_fam_idx), 0);
-#endif
     if (queue_data_.separate_compute) {
         queue_data_.c_queue = device_.getQueue(as<u32>(queue_data_.c_fam_idx), 0);
     }
@@ -714,10 +689,10 @@ std::string VkCtx::makePerfString() {
     lines.emplace_back(fmt::format("Driver {}", ver_str(props.driverVersion)));
     lines.emplace_back(fmt::format("Vulkan {}", ver_str(props.apiVersion)));
     lines.emplace_back(fmt::format("VMA allocs {} in {} blocks", s.allocationCount, s.blockCount));
-    lines.emplace_back(fmt::format("Allocated {}", bitsToString(s.allocationBytes)));
-    lines.emplace_back(fmt::format("VRAM {}/{}", bitsToString(vram_used), bitsToString(vram_budget)));
+    lines.emplace_back(fmt::format("Allocated {}", bytesToString(s.allocationBytes)));
+    lines.emplace_back(fmt::format("VRAM {}/{}", bytesToString(vram_used), bytesToString(vram_budget)));
     if (sys_budget > 0) {
-        lines.emplace_back(fmt::format("SysRAM {}/{}", bitsToString(sys_used), bitsToString(sys_budget)));
+        lines.emplace_back(fmt::format("SysRAM {}/{}", bytesToString(sys_used), bytesToString(sys_budget)));
     }
 
     return fmt::format("{}", fmt::join(lines, "\n"));

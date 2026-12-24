@@ -9,7 +9,7 @@ struct RenderImagePacket : public RenderablePacketI {
 
     MLE_NO_COPY_MOVE(RenderImagePacket);
 
-    Color color = Color::ONE;
+    Color color = Color::WHITE;
     bool flip_x = false;
     bool flip_y = false;
 
@@ -17,7 +17,7 @@ struct RenderImagePacket : public RenderablePacketI {
 };
 
 struct RenderImage : public RenderableI {
-    Color color = Color::ONE;
+    Color color = Color::WHITE;
     bool flip_x = false;
     bool flip_y = false;
 

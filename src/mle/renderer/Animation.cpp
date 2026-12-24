@@ -13,7 +13,7 @@
 namespace mle {
 namespace {
 usize findAnimationIndexByName(const GLTF& gltf, std::string_view animation_name) {
-    MLE_ASSERT_LOG(!animation_name.empty(), "Animation name cannot be empty.");
+    MLE_CHECK(!animation_name.empty(), "Animation name cannot be empty.");
 
     const auto& animations = gltf.model().animations;
     usize found = max<usize>();
@@ -23,11 +23,11 @@ usize findAnimationIndexByName(const GLTF& gltf, std::string_view animation_name
             continue;
         }
 
-        MLE_ASSERT_LOG(found == max<usize>(), "GLTF contains duplicate animation name '{}'. Animation clip names must be unique per file.", animation_name);
+        MLE_CHECK(found == max<usize>(), "GLTF contains duplicate animation name '{}'. Animation clip names must be unique per file.", animation_name);
         found = i;
     }
 
-    MLE_ASSERT_LOG(found != max<usize>(), "Animation '{}' was not found in GLTF.", animation_name);
+    MLE_CHECK(found != max<usize>(), "Animation '{}' was not found in GLTF.", animation_name);
     return found;
 }
 
@@ -96,7 +96,7 @@ void evaluateImpl(const AnimationClip& clip, const Mesh& mesh, const AnimationBi
     const auto& model_nodes = mesh.getNodes();
     const usize node_count = model_nodes.size();
 
-    MLE_ASSERT_LOG(out_node_globals.size() >= node_count, "out_node_globals span too small");
+    MLE_CHECK(out_node_globals.size() >= node_count, "out_node_globals span too small");
 
     thread_local std::vector<mat4f> tls_local_mats;
     if (tls_local_mats.size() < node_count) {
@@ -112,7 +112,7 @@ void evaluateImpl(const AnimationClip& clip, const Mesh& mesh, const AnimationBi
 
     const auto& anim_nodes = clip.getNodes();
     const auto& node_map = binding.channel_to_node_map;
-    MLE_ASSERT_LOG(anim_nodes.size() == node_map.size(), "Binding map size mismatch");
+    MLE_CHECK(anim_nodes.size() == node_map.size(), "Binding map size mismatch");
 
     for (usize i = 0; i < anim_nodes.size(); ++i) {
         const usize nid = node_map[i];
@@ -156,7 +156,7 @@ void AnimationClip::loadFromGLTF(const GLTF& gltf, std::string_view animation_na
 
 void AnimationClip::loadFromGLTF(const GLTF& gltf, usize animation_index) {
     const auto& model = gltf.model();
-    MLE_ASSERT_LOG(animation_index < model.animations.size(), "animation_index out of range");
+    MLE_CHECK(animation_index < model.animations.size(), "animation_index out of range");
 
     const auto& anim_src = model.animations[animation_index];
 
@@ -168,10 +168,10 @@ void AnimationClip::loadFromGLTF(const GLTF& gltf, usize animation_index) {
 
     for (const auto& channel : anim_src.channels) {
         const int sampler_idx = channel.sampler;
-        MLE_ASSERT_LOG(sampler_idx >= 0 && sampler_idx < as<int>(anim_src.samplers.size()), "Invalid sampler index");
+        MLE_CHECK(sampler_idx >= 0 && sampler_idx < as<int>(anim_src.samplers.size()), "Invalid sampler index");
 
         const auto& sampler = anim_src.samplers[as<usize>(sampler_idx)];
-        MLE_ASSERT_LOG(sampler.interpolation == "LINEAR" || sampler.interpolation == "STEP", "Only LINEAR/STEP interpolation supported for node animations");
+        MLE_CHECK(sampler.interpolation == "LINEAR" || sampler.interpolation == "STEP", "Only LINEAR/STEP interpolation supported for node animations");
 
         const int target_node = channel.target_node;
         if (target_node < 0 || target_node >= as<int>(model.nodes.size())) {
@@ -200,7 +200,7 @@ void AnimationClip::loadFromGLTF(const GLTF& gltf, usize animation_index) {
         if (path == "translation") {
             const auto& out_acc = gltf.getAccessor(sampler.output);
             std::vector<vec3f> values = gltf.readAccessorVec3f(out_acc);
-            MLE_ASSERT_LOG(values.size() == times.size(), "translation: times/values size mismatch");
+            MLE_CHECK(values.size() == times.size(), "translation: times/values size mismatch");
 
             node_anim.translations.reserve(node_anim.translations.size() + times.size());
             for (usize i = 0; i < times.size(); ++i) {
@@ -209,7 +209,7 @@ void AnimationClip::loadFromGLTF(const GLTF& gltf, usize animation_index) {
         } else if (path == "rotation") {
             const auto& out_acc = gltf.getAccessor(sampler.output);
             std::vector<quat> values = gltf.readAccessorQuat(out_acc);
-            MLE_ASSERT_LOG(values.size() == times.size(), "rotation: times/values size mismatch");
+            MLE_CHECK(values.size() == times.size(), "rotation: times/values size mismatch");
 
             node_anim.rotations.reserve(node_anim.rotations.size() + times.size());
             for (usize i = 0; i < times.size(); ++i) {
@@ -218,7 +218,7 @@ void AnimationClip::loadFromGLTF(const GLTF& gltf, usize animation_index) {
         } else if (path == "scale") {
             const auto& out_acc = gltf.getAccessor(sampler.output);
             std::vector<vec3f> values = gltf.readAccessorVec3f(out_acc);
-            MLE_ASSERT_LOG(values.size() == times.size(), "scale: times/values size mismatch");
+            MLE_CHECK(values.size() == times.size(), "scale: times/values size mismatch");
 
             node_anim.scales.reserve(node_anim.scales.size() + times.size());
             for (usize i = 0; i < times.size(); ++i) {

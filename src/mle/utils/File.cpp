@@ -1,85 +1,174 @@
 #include "File.h"
 
+#include <cerrno>
+#include <chrono>
+#include <cstdio>
+#include <memory>
+#include <thread>
+
+#include "mle/core/Logger.h"
+#include "mle/utils/Utils.h"
+
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
 namespace mle {
-Expected<Bytes> readFileBytes(const Path& path) {
-    Bytes ret;
+namespace {
+struct FileCloser {
+    void operator()(std::FILE* f) const { std::fclose(f); }
+};
+using FileHnd = std::unique_ptr<std::FILE, FileCloser>;
 
-    std::ifstream file;
-    file.exceptions(std::ios::goodbit);  // Disable exceptions
+FileHnd openFile(const Path& path, bool write) {
+#ifdef _WIN32
+    return FileHnd{_wfopen(path.c_str(), write ? L"wb" : L"rb")};
+#else
+    return FileHnd{std::fopen(path.c_str(), write ? "wb" : "rb")};
+#endif
+}
 
-    file.open(path, std::ios::binary);
-    if (!file.is_open()) {
-        MLE_E("Failed to open file: {}", path.generic_string());
+/// Why the last call of the C library failed, for example "No space left on device".
+std::string lastError() {
+    return std::generic_category().message(errno);
+}
+
+/// Waits until the disk has the file, not just the system's cache.
+bool flushToDisk(std::FILE* f) {
+    if (std::fflush(f) != 0) {
+        return false;
+    }
+#ifdef _WIN32
+    return _commit(_fileno(f)) == 0;
+#else
+    return fsync(fileno(f)) == 0;
+#endif
+}
+
+/// The new name of a renamed file is only safe once its folder is on the disk too. Windows does this by itself.
+void flushDirToDisk([[maybe_unused]] const Path& dir) {
+#ifndef _WIN32
+    const int fd = open(dir.empty() ? "." : dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd >= 0) {
+        fsync(fd);
+        close(fd);
+    }
+#endif
+}
+
+/// Windows does not replace a file that another program has open, and virus scanners open new files for a moment.
+std::error_code replaceFile(const Path& from, const Path& to) {
+    std::error_code ec;
+    std::filesystem::rename(from, to, ec);
+#ifdef _WIN32
+    for (int i = 0; ec && i < 20; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        std::filesystem::rename(from, to, ec);
+    }
+#endif
+    return ec;
+}
+
+template <typename T>
+Expected<T> readFile(const Path& path) {
+    std::error_code ec;
+    if (std::filesystem::is_directory(path, ec)) {
+        MLE_E("Not a file but a folder: {}", path);
         return std::unexpected(Result::FAILED_TO_OPEN);
     }
 
-    usize size = 0;
-    file.seekg(0, std::ios::end);
-    size = as<usize>(file.tellg());
-    file.seekg(0, std::ios::beg);
-    ret.resize(size);
-
-    file.read(rAs<char*>(ret.data()), as<std::streamsize>(size));
+    const auto file = openFile(path, false);
     if (!file) {
-        MLE_E("Failed to read file: {}", path.generic_string());
+        MLE_E("Failed to open file: {}: {}", path, lastError());
         return std::unexpected(Result::FAILED_TO_OPEN);
     }
 
+    // The size is only a first guess: some files, like the ones in /proc, report 0.
+    const auto size = std::filesystem::file_size(path, ec);
+    T ret;
+    usize used = 0;
+    for (usize room = ec ? 4096 : as<usize>(size) + 1; std::feof(file.get()) == 0 && std::ferror(file.get()) == 0; room *= 2) {
+        ret.resize(room);
+        used += std::fread(ret.data() + used, 1, room - used, file.get());
+    }
+    if (std::ferror(file.get()) != 0) {
+        MLE_E("Failed to read file: {}: {}", path, lastError());
+        return std::unexpected(Result::FAILED_TO_OPEN);
+    }
+    ret.resize(used);
     return ret;
+}
+}  // namespace
+
+Expected<Bytes> readFileBytes(const Path& path) {
+    return readFile<Bytes>(path);
 }
 
 Expected<std::string> readFileString(const Path& path) {
-    std::string ret;
+    return readFile<std::string>(path);
+}
 
-    std::ifstream file;
-    file.exceptions(std::ios::goodbit);  // Disable exceptions
+Result writeFileAtomic(const Path& path, std::span<const u8> bytes, const Path& backup) {
+    Path temp = path;
+    temp += ".tmp";
+    std::error_code ec;
 
-    file.open(path, std::ios::in);
-    if (!file.is_open()) {
-        MLE_E("Failed to open file: {}", path.generic_string());
-        return std::unexpected(Result::FAILED_TO_OPEN);
-    }
-
-    usize size = 0;
-    file.seekg(0, std::ios::end);
-    size = as<usize>(file.tellg());
-    file.seekg(0, std::ios::beg);
-    ret.resize(size);
-
-    file.read(ret.data(), as<std::streamsize>(size));
+    auto file = openFile(temp, true);
     if (!file) {
-        MLE_E("Failed to read file: {}", path.generic_string());
-        return std::unexpected(Result::FAILED_TO_OPEN);
+        MLE_E("Failed to create file: {}: {}", temp, lastError());
+        return Result::FAILED_TO_OPEN;
+    }
+    const bool written = std::fwrite(bytes.data(), 1, bytes.size(), file.get()) == bytes.size() && flushToDisk(file.get());
+    const bool closed = std::fclose(file.release()) == 0;  // The result matters
+    if (!written || !closed) {
+        MLE_E("Failed to write file: {}: {}", temp, lastError());
+        std::filesystem::remove(temp, ec);
+        return Result::FAILED_TO_WRITE;
     }
 
-    return ret;
+    if (!backup.empty() && std::filesystem::exists(path, ec)) {
+        // Not renamed but copied, so path is a whole file at every moment.
+        std::filesystem::remove(backup, ec);
+        std::filesystem::copy_file(path, backup, ec);
+        if (ec) {
+            MLE_W("No backup of {}: {}", path, ec.message());
+        }
+    }
+    ec = replaceFile(temp, path);
+    if (ec) {
+        MLE_E("Failed to replace file: {}: {}", path, ec.message());
+        std::filesystem::remove(temp, ec);
+        return Result::FAILED_TO_WRITE;
+    }
+    flushDirToDisk(path.parent_path());
+    return Result::OK;
+}
+
+Result writeFileAtomic(const Path& path, std::string_view text, const Path& backup) {
+    return writeFileAtomic(path, std::span{rAs<const u8*>(text.data()), text.size()}, backup);
 }
 
 Expected<std::vector<Path>> getEntriesInDirectory(const Path& path, bool recursive) {
     std::vector<Path> entries;
     std::error_code ec;
 
-    if (!std::filesystem::exists(path, ec) || !std::filesystem::is_directory(path, ec)) {
-        MLE_E("Path is not a directory: {}", path.generic_string());
-        return std::unexpected(Result::FAILED_TO_OPEN);
-    }
-
+    // Not a range-for: its ++ throws on an error, and MLE has no exceptions.
+    const auto collect = [&](auto it) {
+        for (; !ec && it != decltype(it){}; it.increment(ec)) {
+            entries.push_back(it->path());
+        }
+    };
     if (recursive) {
-        for (const auto& entry : std::filesystem::recursive_directory_iterator(path, ec)) {
-            if (ec) {
-                MLE_E("Error while iterating directory: {}", ec.message());
-                return std::unexpected(Result::FAILED_TO_OPEN);
-            }
-            entries.push_back(entry.path());
-        }
+        collect(std::filesystem::recursive_directory_iterator(path, ec));
     } else {
-        for (const auto& entry : std::filesystem::directory_iterator(path, ec)) {
-            if (ec) {
-                MLE_E("Error while iterating directory: {}", ec.message());
-                return std::unexpected(Result::FAILED_TO_OPEN);
-            }
-            entries.push_back(entry.path());
-        }
+        collect(std::filesystem::directory_iterator(path, ec));
+    }
+    if (ec) {
+        MLE_E("Failed to list folder {}: {}", path, ec.message());
+        return std::unexpected(Result::FAILED_TO_OPEN);
     }
     return entries;
 }

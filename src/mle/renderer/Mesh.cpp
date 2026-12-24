@@ -20,7 +20,7 @@ void buildNodeParents(const tinygltf::Model& model, std::vector<int>& out_node_p
     for (int nid = 0; nid < as<int>(model.nodes.size()); ++nid) {
         const auto& node = model.nodes[as<usize>(nid)];
         for (int child : node.children) {
-            MLE_ASSERT_LOG(child >= 0 && child < as<int>(model.nodes.size()), "Invalid child node index");
+            MLE_CHECK(child >= 0 && child < as<int>(model.nodes.size()), "Invalid child node index");
             out_node_parent[as<usize>(child)] = nid;
         }
     }
@@ -46,7 +46,7 @@ void buildEvaluationOrder(const std::vector<Mesh::Node>& nodes, std::vector<usiz
                 changed = true;
             }
         }
-        MLE_ASSERT_LOG(changed, "Circular dependency detected in node hierarchy or disconnected nodes");
+        MLE_CHECK(changed, "Circular dependency detected in node hierarchy or disconnected nodes");
     }
 }
 
@@ -66,7 +66,7 @@ std::tuple<vec3f, quat, vec3f> getNodeLocalTRS(const tinygltf::Node& node) {
         vec4f perspective;
 
         bool ok = glm::decompose(m, s, r, t, skew, perspective);
-        MLE_ASSERT_LOG(ok, "Failed to decompose node.matrix");
+        MLE_CHECK(ok, "Failed to decompose node.matrix");
         r = glm::normalize(r);
     }
 
@@ -114,7 +114,7 @@ mat4f makeTRS(const vec3f& t, const quat& r, const vec3f& s) {
 
 // NOLINTNEXTLINE(misc-no-recursion) cool recursion
 void markNodeSubtree(const tinygltf::Model& model, usize node_index, std::vector<bool>& out_included) {
-    MLE_ASSERT_LOG(node_index < model.nodes.size(), "Root node index out of range");
+    MLE_CHECK(node_index < model.nodes.size(), "Root node index out of range");
     if (out_included[node_index]) {
         return;
     }
@@ -122,19 +122,19 @@ void markNodeSubtree(const tinygltf::Model& model, usize node_index, std::vector
     out_included[node_index] = true;
     const auto& node = model.nodes[node_index];
     for (int child : node.children) {
-        MLE_ASSERT_LOG(child >= 0 && child < as<int>(model.nodes.size()), "Invalid child node index");
+        MLE_CHECK(child >= 0 && child < as<int>(model.nodes.size()), "Invalid child node index");
         markNodeSubtree(model, as<usize>(child), out_included);
     }
 }
 
 void markNodeAndAncestors(const std::vector<int>& node_parent, usize node_index, std::vector<bool>& out_included) {
-    MLE_ASSERT_LOG(node_index < out_included.size(), "Node index out of range");
+    MLE_CHECK(node_index < out_included.size(), "Node index out of range");
     out_included[node_index] = true;
 
     int parent = node_parent[node_index];
     while (parent >= 0) {
         const auto parent_index = as<usize>(parent);
-        MLE_ASSERT_LOG(parent_index < out_included.size(), "Invalid parent node index");
+        MLE_CHECK(parent_index < out_included.size(), "Invalid parent node index");
         out_included[parent_index] = true;
         parent = node_parent[parent_index];
     }
@@ -145,10 +145,10 @@ void markSkinJointAncestors(const tinygltf::Model& model, const std::vector<int>
         return;
     }
 
-    MLE_ASSERT_LOG(skin_index < as<int>(model.skins.size()), "Invalid skin index in node");
+    MLE_CHECK(skin_index < as<int>(model.skins.size()), "Invalid skin index in node");
     const auto& skin = model.skins[as<usize>(skin_index)];
     for (int joint_node : skin.joints) {
-        MLE_ASSERT_LOG(joint_node >= 0 && joint_node < as<int>(model.nodes.size()), "Invalid skin joint node index");
+        MLE_CHECK(joint_node >= 0 && joint_node < as<int>(model.nodes.size()), "Invalid skin joint node index");
         markNodeAndAncestors(node_parent, as<usize>(joint_node), out_included);
     }
 }
@@ -231,7 +231,7 @@ void Mesh::init(const GLTF& gltf, usize root_node) {
     buildNodeParents(model, node_parent);
 
     const bool has_root_node = root_node != max<usize>();
-    MLE_ASSERT_LOG(!has_root_node || root_node < node_count, "Root node index out of range");
+    MLE_CHECK(!has_root_node || root_node < node_count, "Root node index out of range");
     const bool single_mesh_root = has_root_node && model.nodes[root_node].mesh >= 0;
 
     std::vector<bool> included(node_count, true);
@@ -263,7 +263,7 @@ void Mesh::init(const GLTF& gltf, usize root_node) {
 
         const bool load_node_primitives = included[nid] && src_node.mesh >= 0 && (!single_mesh_root || nid == root_node);
         if (load_node_primitives) {
-            MLE_ASSERT_LOG(src_node.mesh < as<int>(model.meshes.size()), "Invalid mesh index in node");
+            MLE_CHECK(src_node.mesh < as<int>(model.meshes.size()), "Invalid mesh index in node");
             const auto& mesh = model.meshes[as<usize>(src_node.mesh)];
             for (usize primitive_idx = 0; primitive_idx < mesh.primitives.size(); ++primitive_idx) {
                 NodePrimitive np{};
@@ -285,7 +285,7 @@ void Mesh::init(const GLTF& gltf, usize root_node) {
 
 void Mesh::evaluateBase(std::span<mat4f> out_node_globals) const {
     const usize node_count = nodes_.size();
-    MLE_ASSERT_LOG(out_node_globals.size() >= node_count, "out_node_globals span too small");
+    MLE_CHECK(out_node_globals.size() >= node_count, "out_node_globals span too small");
 
     for (usize nid : evaluation_order_) {
         const Node& node = nodes_[nid];

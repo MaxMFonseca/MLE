@@ -31,7 +31,7 @@ Expected<SampleWindow> computeSampleWindow(u32 sample_rate, u16 channels, usize 
     const u64 samples_per_second = static_cast<u64>(sample_rate) * channels;
     const usize first_sample = samplesAtMs(samples_per_second, offset_ms, total_samples);
     if (first_sample >= total_samples) {
-        return std::unexpected(Result::OUT_OR_RANGE);
+        return std::unexpected(Result::OUT_OF_RANGE);
     }
 
     if (duration_ms == 0) {
@@ -41,7 +41,7 @@ Expected<SampleWindow> computeSampleWindow(u32 sample_rate, u16 channels, usize 
     const usize remaining = total_samples - first_sample;
     const usize duration_samples = samplesAtMs(samples_per_second, duration_ms, remaining);
     if (duration_samples == 0) {
-        return std::unexpected(Result::OUT_OR_RANGE);
+        return std::unexpected(Result::OUT_OF_RANGE);
     }
     return SampleWindow{.first_sample = first_sample, .last_sample = first_sample + duration_samples};
 }
@@ -56,18 +56,18 @@ std::optional<f32> normalizeStreamPitch(f32 pitch) {
 Expected<ValidatedStreamStart> validateStreamStart(u32 sample_rate, u16 channels, usize total_samples, u8 bus, f32 volume, f32 pitch, u32 offset_ms,
                                                    u32 duration_ms, usize samples_per_buffer) {
     if (bus >= BUS_COUNT || !std::isfinite(volume)) {
-        return std::unexpected(Result::OUT_OR_RANGE);
+        return std::unexpected(Result::OUT_OF_RANGE);
     }
     const auto normalized_pitch = normalizeStreamPitch(pitch);
     if (!normalized_pitch) {
-        return std::unexpected(Result::OUT_OR_RANGE);
+        return std::unexpected(Result::OUT_OF_RANGE);
     }
     const auto window = computeSampleWindow(sample_rate, channels, total_samples, offset_ms, duration_ms);
     if (!window) {
         return std::unexpected(window.error());
     }
     if (total_samples <= samples_per_buffer) {
-        return std::unexpected(Result::OUT_OR_RANGE);
+        return std::unexpected(Result::OUT_OF_RANGE);
     }
     return ValidatedStreamStart{.window = *window, .pitch = *normalized_pitch, .volume = std::clamp(volume, 0.0F, 4.0F)};
 }

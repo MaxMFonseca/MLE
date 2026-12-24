@@ -9,7 +9,7 @@ void buildNodeParents(const tinygltf::Model& model, std::vector<int>& out_node_p
     for (int nid = 0; nid < as<int>(model.nodes.size()); ++nid) {
         const auto& node = model.nodes[as<usize>(nid)];
         for (int child : node.children) {
-            MLE_ASSERT_LOG(child >= 0 && child < as<int>(model.nodes.size()), "Invalid child node index");
+            MLE_CHECK(child >= 0 && child < as<int>(model.nodes.size()), "Invalid child node index");
             out_node_parent[as<usize>(child)] = nid;
         }
     }
@@ -21,17 +21,17 @@ void Skeleton::loadFromGLTF(const GLTF& gltf) {
 
     joints_.clear();
 
-    MLE_ASSERT_LOG(model.skins.size() == 1, "Only single skin supported");
+    MLE_CHECK(model.skins.size() == 1, "Only single skin supported");
 
     const auto& skin = model.skins.front();
-    MLE_ASSERT_LOG(!skin.joints.empty(), "Skin has no joints");
+    MLE_CHECK(!skin.joints.empty(), "Skin has no joints");
 
     joints_.resize(skin.joints.size());
 
     std::vector<int> node_to_joint(model.nodes.size(), -1);
     for (usize j = 0; j < skin.joints.size(); ++j) {
         const int node_index = skin.joints[j];
-        MLE_ASSERT_LOG(node_index >= 0 && node_index < as<int>(model.nodes.size()), "Invalid joint node index");
+        MLE_CHECK(node_index >= 0 && node_index < as<int>(model.nodes.size()), "Invalid joint node index");
         node_to_joint[as<usize>(node_index)] = as<int>(j);
     }
 

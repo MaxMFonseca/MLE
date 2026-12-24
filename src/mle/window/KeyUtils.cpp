@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "mle/core/Logger.h"
 #include "mle/utils/String.h"
 
 namespace mle {

@@ -7,6 +7,8 @@
 
 #include <stb_image_write.h>
 
+#include "mle/core/Consts.h"
+#include "mle/core/Paths.h"
 #include "mle/renderer/Buffer.h"
 #include "mle/renderer/CommandManager.h"
 #include "mle/renderer/Image.h"
@@ -273,7 +275,7 @@ void loadAndCompareTest120Aux(Image::RawData& loaded) {
 }  // namespace
 
 TEST(Image, LoadAndCompare120) {
-    auto loaded = Image::readFile("res/textures/i/test120.png");
+    auto loaded = Image::readFile(Paths::i().res() / "textures/i/test120.png");
     EXPECT_TRUE(loaded.has_value());
     if (!loaded.has_value()) {
         return;
@@ -282,7 +284,7 @@ TEST(Image, LoadAndCompare120) {
 }
 
 TEST(Image, LoadAndCompare120c3c) {
-    auto loaded = Image::readFile("res/textures/i/test120c3c.png", 4);
+    auto loaded = Image::readFile(Paths::i().res() / "textures/i/test120c3c.png", 4);
     EXPECT_TRUE(loaded.has_value());
     if (!loaded.has_value()) {
         return;

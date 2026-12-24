@@ -1,67 +1,90 @@
 #include "String.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 
 #include "mle/utils/Utils.h"
 
 namespace mle {
+namespace {
+constexpr char32 BROKEN_CHAR = 0xFFFD;
+
+/// Decodes the character at i and moves i behind it.
+char32 nextChar(std::string_view s, usize& i) {
+    const auto first = as<u8>(s[i++]);
+    if (first < 0x80) {
+        return first;
+    }
+
+    // The first byte tells how many follow. It also limits the second one, which excludes everything Unicode forbids:
+    // characters written longer than needed, halves of a UTF-16 pair, and numbers above 0x10FFFF.
+    u32 more = 0;
+    char32 cp = 0;
+    u8 low = 0x80;
+    u8 high = 0xBF;
+    if (first >= 0xC2 && first <= 0xDF) {
+        more = 1;
+        cp = first & 0x1FU;
+    } else if (first >= 0xE0 && first <= 0xEF) {
+        more = 2;
+        cp = first & 0x0FU;
+        low = first == 0xE0 ? 0xA0 : low;
+        high = first == 0xED ? 0x9F : high;
+    } else if (first >= 0xF0 && first <= 0xF4) {
+        more = 3;
+        cp = first & 0x07U;
+        low = first == 0xF0 ? 0x90 : low;
+        high = first == 0xF4 ? 0x8F : high;
+    } else {
+        return BROKEN_CHAR;
+    }
+
+    for (; more > 0; --more) {
+        if (i == s.size() || as<u8>(s[i]) < low || as<u8>(s[i]) > high) {
+            return BROKEN_CHAR;
+        }
+        cp = (cp << 6U) | (as<u8>(s[i]) & 0x3FU);
+        ++i;
+        low = 0x80;
+        high = 0xBF;
+    }
+    return cp;
+}
+
+// std::tolower() depends on the language settings of the process and can break UTF-8.
+char lower(char c) {
+    return c >= 'A' && c <= 'Z' ? as<char>(c + ('a' - 'A')) : c;
+}
+}  // namespace
+
 std::vector<std::string_view> split(std::string_view s, char delim, bool keep_empty) {
     std::vector<std::string_view> ret;
-
-    usize start = 0;
-    while (start <= s.size()) {
-        const usize pos = s.find(delim, start);
-        const bool found = pos != std::string_view::npos;
-        const usize end = found ? pos : s.size();
-
-        if (keep_empty || end > start) {
-            ret.emplace_back(s.substr(start, end - start));
+    while (true) {
+        const usize end = std::min(s.find(delim), s.size());
+        if (keep_empty || end > 0) {
+            ret.push_back(s.substr(0, end));
         }
-        if (!found) {
-            break;
+        if (end == s.size()) {
+            return ret;
         }
-        start = pos + 1;
+        s.remove_prefix(end + 1);
     }
-    return ret;
 }
 
 std::string toLower(std::string_view s) {
-    std::string result;
-    result.reserve(s.size());
-    for (char c : s) {
-        result += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return result;
-}
-
-std::string toUpper(std::string_view s) {
-    std::string result;
-    result.reserve(s.size());
-    for (char c : s) {
-        result += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    }
+    std::string result{s};
+    std::ranges::transform(result, result.begin(), lower);
     return result;
 }
 
 bool partialWordMatch(std::string_view text, std::string_view query) {
-    if (query.empty()) {
-        return true;
-    }
-
-    usize query_index = 0;
-    for (const unsigned char text_char : text) {
-        const auto normalized_text_char = static_cast<unsigned char>(std::tolower(text_char));
-        const auto normalized_query_char = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(query[query_index])));
-
-        if (normalized_text_char == normalized_query_char) {
-            ++query_index;
-            if (query_index == query.size()) {
-                return true;
-            }
+    for (const char c : text) {
+        if (!query.empty() && lower(c) == lower(query.front())) {
+            query.remove_prefix(1);
         }
     }
-
-    return false;
+    return query.empty();
 }
 
 std::vector<std::string> searchPartialWords(const std::vector<std::string>& items, std::string_view query) {
@@ -77,82 +100,65 @@ std::vector<std::string> searchPartialWords(const std::vector<std::string>& item
 std::string toUtf8(std::u32string_view s) {
     std::string result;
     result.reserve(s.size());
-    utf8::unchecked::utf32to8(s.begin(), s.end(), std::back_inserter(result));
+    for (char32 cp : s) {
+        if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
+            cp = BROKEN_CHAR;
+        }
+        const auto tail = [cp](u32 shift) { return as<char>(0x80U | ((cp >> shift) & 0x3FU)); };
+        if (cp < 0x80) {
+            result += as<char>(cp);
+        } else if (cp < 0x800) {
+            result += {as<char>(0xC0U | (cp >> 6U)), tail(0)};
+        } else if (cp < 0x10000) {
+            result += {as<char>(0xE0U | (cp >> 12U)), tail(6), tail(0)};
+        } else {
+            result += {as<char>(0xF0U | (cp >> 18U)), tail(12), tail(6), tail(0)};
+        }
+    }
     return result;
 }
 
 std::u32string toUtf32(std::string_view s) {
     std::u32string result;
     result.reserve(s.size());
-    const char* it = s.data();
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic) safe
-    const char* end = it + s.size();
-    utf8::unchecked::utf8to32(it, end, std::back_inserter(result));
+    for (usize i = 0; i < s.size();) {
+        result += nextChar(s, i);
+    }
     return result;
 }
 
 bool isSpace(char c) {
-    return std::isspace(as<unsigned char>(c)) != 0;
+    return c == ' ' || (c >= '\t' && c <= '\r');
 }
 
 std::string_view trim(std::string_view s) {
-    // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic) safe
-    const char* begin = s.data();
-    const char* end = begin + s.size();
-
-    while (begin < end && isSpace(*begin)) {
-        ++begin;
+    while (!s.empty() && isSpace(s.front())) {
+        s.remove_prefix(1);
     }
-    while (end > begin && isSpace(*(end - 1))) {
-        --end;
+    while (!s.empty() && isSpace(s.back())) {
+        s.remove_suffix(1);
     }
-
-    return {begin, as<usize>(end - begin)};
-    // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    return s;
 }
 
 std::pair<f32, std::string_view> splitNumSuffix(std::string_view s) {
     s = trim(s);
-
-    if (s.size() > 0 && s[0] == '+') {
-        s.remove_prefix(1);
-    }
-
-    const char* begin = s.data();
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic) safe
-    const char* end = begin + s.size();
-
+    const auto number = s.starts_with('+') ? s.substr(1) : s;
     f32 value = 0.0F;
-    const char* num_end = begin;
-
-    auto [ptr, ec] = std::from_chars(begin, end, value);
-    if (ec == std::errc()) {
-        num_end = ptr;
-    } else {
+    const auto [end, ec] = std::from_chars(number.data(), number.data() + number.size(), value);
+    if (ec != std::errc{} || !std::isfinite(value)) {  // "info" starts with infinity
         return {0.0F, s};
     }
-
-    std::string_view suffix(num_end, end - num_end);
-
-    while (!suffix.empty() && isSpace(suffix.front())) {
-        suffix.remove_prefix(1);
-    }
-
-    return {value, suffix};
+    return {value, trim(number.substr(as<usize>(end - number.data())))};
 }
 
-std::string bitsToString(u64 b) {
-    constexpr std::array<std::string_view, 5> u = {"B", "KB", "MB", "GB", "TB"};
-    int i = 0;
-    auto v = as<f64>(b);
-    while (v >= 1024.0 && i < 4) {
+std::string bytesToString(u64 bytes) {
+    constexpr std::array UNITS{"B", "KB", "MB", "GB", "TB"};
+    auto v = as<f64>(bytes);
+    usize unit = 0;
+    for (; v >= 1024.0 && unit + 1 < UNITS.size(); ++unit) {
         v /= 1024.0;
-        ++i;
     }
-
-    if (i <= 1) {
-        return fmt::format("{:.0f} {}", v, u.at(i));
-    }
-    return fmt::format("{:.1f} {}", v, u.at(i));
+    return fmt::format("{:.{}f} {}", v, unit < 2 ? 0 : 1, UNITS.at(unit));
 }
 }  // namespace mle

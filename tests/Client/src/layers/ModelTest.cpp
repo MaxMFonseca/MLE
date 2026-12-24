@@ -12,6 +12,8 @@
 #include "Init.h"
 #include "mle/client/Client.h"
 #include "mle/core/Assert.h"
+#include "mle/core/Logger.h"
+#include "mle/core/Paths.h"
 #include "mle/math/Types2D.h"
 #include "mle/renderer/Animation.h"
 #include "mle/renderer/Buffer.h"
@@ -1020,7 +1022,7 @@ void ModelTestLayer::renderModel(ImageRef target, const ModelTestViewportLayout&
 }
 
 void ModelTestLayer::initializeScene() {
-    const Path models_root = Path{ResPath::RES} / ResPath::MODELS;
+    const Path models_root = Paths::i().res() / ResPath::MODELS;
     ModelTestAssets assets{models_root};
     scene_ = std::make_unique<ModelTestScene>(
         std::move(assets),
@@ -1095,7 +1097,7 @@ bool ModelTestLayer::refreshCubemapPaths() {
     cubemap_completion_index_ = 0;
     cubemap_completion_started_ = false;
 
-    const Path cubemaps_root = Path{ResPath::RES} / ResPath::TEXTURES / ResPath::USER_SUBDIR / "cubemaps";
+    const Path cubemaps_root = Paths::i().res() / ResPath::TEXTURES / ResPath::USER_SUBDIR / "cubemaps";
     std::error_code ec;
     if (!std::filesystem::exists(cubemaps_root, ec)) {
         background_status_ = ec ? "Could not inspect cubemap directory: " + ec.message() : "No cubemap directory found";
@@ -1256,7 +1258,7 @@ bool ModelTestLayer::submitCubemap(const std::string& name) {
 
     const auto data = Image::readCubemapFolder(name);
     if (!data.has_value()) {
-        background_status_ = "Failed to load cubemap '" + name + "': " + toString(data.error());
+        background_status_ = fmt::format("Failed to load cubemap '{}': {}", name, data.error());
         MLE_W("ModelTestLayer cubemap submit failed: {}", background_status_);
         return false;
     }

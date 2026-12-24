@@ -8,7 +8,7 @@
 #include "Image.h"
 #include "Types.h"
 #include "Utils.h"
-#include "mle/core/RuntimeConfig.h"
+#include "mle/core/CVar.h"
 #include "mle/utils/Color.h"
 #include "mle/window/Events.h"
 #include "vulkan/vulkan.hpp"
@@ -18,6 +18,8 @@ class FrameRenderer final {
   public:
     static constexpr usize NO_FRAME = max<usize>();
     using PresentPassFn = std::function<void(CommandBuffer& cmd, Image& src, Image& swapchain)>;
+
+    enum class PresentMode : u8 { FIFO, MAILBOX, IMMEDIATE };
 
   private:
     struct FrameData {
@@ -43,8 +45,8 @@ class FrameRenderer final {
     ~FrameRenderer();
 
     [[nodiscard]] bool inFrame() const { return current_frame_ != NO_FRAME; }
-    void assertInFrame() const { MLE_ASSERT_LOG(inFrame(), "Not in frame!"); }
-    void assertNotInFrame() const { MLE_ASSERT_LOG(!inFrame(), "In frame!"); }
+    void assertInFrame() const { MLE_ASSERT(inFrame(), "Not in frame!"); }
+    void assertNotInFrame() const { MLE_ASSERT(!inFrame(), "In frame!"); }
 
     void waitStoped();
     void pause();
@@ -143,17 +145,15 @@ class FrameRenderer final {
     PresentPassFn present_pass_;
 
     std::jthread run_thread_{};
-    std::atomic<u32> target_fps_ = max<u32>();
     std::atomic<bool> running_{false};
     std::atomic<bool> pause_requested_{false};
     std::atomic<bool> paused_{false};
     std::mutex pause_mutex_;
     std::condition_variable pause_cv_;
 
-    RuntimeConfigListener swapchain_rtcl0_;
-    RuntimeConfigListener swapchain_rtcl1_;
-    RuntimeConfigListener swapchain_default_clear_color_rtcl_{};
-    RuntimeConfigListener target_fps_rtcl_{};
+    CVar<PresentMode> present_mode_cvar_{"renderer.present_mode", PresentMode::FIFO, "fifo (vsync), mailbox or immediate", {.saved = true}};
+    CVar<bool> triple_buffer_cvar_{"renderer.triple_buffer", true, "Three swapchain images instead of two", {.saved = true}};
+    CVar<u32> target_fps_{"renderer.target_fps", 0, "0 is unlimited", {.saved = true}};
 
     window::ev::ResizeL window_resize_listener_;
     window::ev::CloseL window_close_listener_;

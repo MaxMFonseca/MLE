@@ -43,21 +43,4 @@ void ColorCache::fillTable(sol::table& table) const {
         table[name] = color;
     }
 }
-
-Color ColorCache::get(const std::string& name) const {
-    if (name.empty()) {
-        MLE_W("Empty color name, returning WHITE");
-        return Color::WHITE;
-    }
-    if (name[0] == '#') {
-        return Color::fromString(name);
-    }
-
-    auto it = colors_.find(name);
-    if (it != colors_.end()) {
-        return it->second;
-    }
-    MLE_W("Color '{}' not found in cache, returning WHITE", name);
-    return Color::WHITE;
-}
 }  // namespace mle

@@ -4,6 +4,7 @@
 
 #include "mle/math/Types.h"
 #include "mle/utils/Flags.h"
+#include "mle/utils/Utils.h"
 
 namespace mle {
 class Window;
@@ -69,6 +70,8 @@ enum class Key : u8 {  // NOLINT
     LAST_PRINTABLE_CHAR = BACKSLASH
 };
 // clang-format on
+template <>
+inline constexpr usize ENUM_LIMIT<Key> = 128;
 
 struct Keybinding {
     Key key{Key::UNKNOWN};
@@ -81,38 +84,10 @@ struct Keybinding {
 
 namespace fmt {
 template <>
-struct formatter<mle::KeyState> : formatter<std::string> {
-    template <typename FormatContext>
-    constexpr auto format(mle::KeyState s, FormatContext& ctx) const {
-        switch (s) {
-            case mle::KeyState::UP:
-                return format_to(ctx.out(), "UP");
-            case mle::KeyState::PRESSED:
-                return format_to(ctx.out(), "PRESSED");
-            case mle::KeyState::DOWN:
-                return format_to(ctx.out(), "DOWN");
-            case mle::KeyState::RELEASED:
-                return format_to(ctx.out(), "RELEASED");
-            default:
-                return format_to(ctx.out(), "UNKNOWN");
-        }
-    }
-};
-
-template <>
 struct formatter<mle::Keybinding> : formatter<std::string> {
     template <typename FormatContext>
     constexpr auto format(const mle::Keybinding& kb, FormatContext& ctx) const {
         return format_to(ctx.out(), "(key: {}, state: {}, mods: {})", as<mle::u32>(kb.key), kb.state, kb.mods);
     }
 };
-
 }  // namespace fmt
-
-MLE_FLAGS_FMT_BEGIN(mle::KeyMod)
-MLE_FLAGS_FMT_CASE(mle::KeyMod, SHIFT)
-MLE_FLAGS_FMT_CASE(mle::KeyMod, CTRL)
-MLE_FLAGS_FMT_CASE(mle::KeyMod, ALT)
-MLE_FLAGS_FMT_CASE(mle::KeyMod, NONE)
-MLE_FLAGS_FMT_CASE(mle::KeyMod, ANY)
-MLE_FLAGS_FMT_END(mle::KeyMod);

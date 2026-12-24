@@ -1,337 +1,144 @@
 #include "Types3D.h"
 
 #include <algorithm>
-#include <numeric>
+#include <utility>
 
 namespace mle {
-std::optional<NearFar> Ray3f::intersect(const AABB& box) const {
-    f32 tmin = -inf<f32>();
-    f32 tmax = inf<f32>();
-
-    for (int i = 0; i < 3; ++i) {
-        f32 inv_d = inv_direction_[i];
-        f32 t0 = (box.min()[i] - origin_[i]) * inv_d;
-        f32 t1 = (box.max()[i] - origin_[i]) * inv_d;
-
-        if (inv_d < 0.0F) {
-            std::swap(t0, t1);
-        }
-
-        tmin = glm::max(tmin, t0);
-        tmax = glm::min(tmax, t1);
-
-        if (tmax < tmin) {
-            return std::nullopt;
-        }
-    }
-
-    return NearFar{.near = tmin, .far = tmax};
-}
-
-std::optional<f32> Plane::intersect(const Ray3f& ray) const {
-    const f32 denom = glm::dot(normal_, ray.direction());
-    if (feq(denom, 0.0F, 1e-6F)) {
-        return std::nullopt;
-    }
-
-    const f32 t = glm::dot(origin_ - ray.origin(), normal_) / denom;
-    if (t < 0.0F) {
-        return std::nullopt;
-    }
-
-    return t;
-}
-
-std::optional<f32> RectPlane::intersect(const Ray3f& ray) const {
-    Plane infinite_plane(center_, normal_);
-    auto t = infinite_plane.intersect(ray);
-    if (!t) {
-        return std::nullopt;
-    }
-
-    vec3f hit_pos = ray.pointAt(t.value());
-
-    vec3f to_hit = hit_pos - center_;
-    f32 u = glm::dot(to_hit, tangent_);
-    f32 v = glm::dot(to_hit, bitangent_);
-
-    if (std::abs(u) > width_ * 0.5F || std::abs(v) > height_ * 0.5F) {
-        return std::nullopt;
-    }
-
-    return t;
-}
-
-void RectPlane::recomputeBasis() {
-    vec3f up = (std::abs(normal_.y) < 0.99F) ? vec3f{0, 1, 0} : vec3f{1, 0, 0};
-    tangent_ = glm::normalize(glm::cross(up, normal_));
-    bitangent_ = glm::normalize(glm::cross(normal_, tangent_));
-}
-
-std::array<vec3f, 4> RectPlane::getEdges() const {
-    const vec3f half_tangent = tangent_ * (width_ * 0.5F);
-    const vec3f half_bitangent = bitangent_ * (height_ * 0.5F);
-
-    const vec3f top_left = center_ - half_tangent + half_bitangent;
-    const vec3f top_right = center_ + half_tangent + half_bitangent;
-    const vec3f bottom_right = center_ + half_tangent - half_bitangent;
-    const vec3f bottom_left = center_ - half_tangent - half_bitangent;
-
-    return {top_left, top_right, bottom_right, bottom_left};
-}
-
-RectPlane RectPlane::fromSquareLBCorner(vec3f corner, vec3f normal, f32 size) {
-    RectPlane plane;
-    plane.normal_ = glm::normalize(normal);
-    plane.width_ = size;
-    plane.height_ = size;
-
-    plane.recomputeBasis();
-
-    plane.center_ = corner + 0.5F * size * (plane.tangent_ + plane.bitangent_);
-
-    return plane;
-}
-
-void Frustum::ABCDPlane::normalize() {
-    f32 len = glm::length(vec3f(a, b, c));
-    if (len > 0.0F) {
-        a /= len;
-        b /= len;
-        c /= len;
-        d /= len;
-    }
-}
-
-Frustum::Frustum(const mat4f& m) :
-    l_(m[0][3] + m[0][0], m[1][3] + m[1][0], m[2][3] + m[2][0], m[3][3] + m[3][0]),
-    r_(m[0][3] - m[0][0], m[1][3] - m[1][0], m[2][3] - m[2][0], m[3][3] - m[3][0]),
-    t_(m[0][3] - m[0][1], m[1][3] - m[1][1], m[2][3] - m[2][1], m[3][3] - m[3][1]),
-    b_(m[0][3] + m[0][1], m[1][3] + m[1][1], m[2][3] + m[2][1], m[3][3] + m[3][1]),
-    n_(m[0][3] + m[0][2], m[1][3] + m[1][2], m[2][3] + m[2][2], m[3][3] + m[3][2]),
-    f_(m[0][3] - m[0][2], m[1][3] - m[1][2], m[2][3] - m[2][2], m[3][3] - m[3][2]) {
-    l_.normalize();
-    r_.normalize();
-    t_.normalize();
-    b_.normalize();
-    n_.normalize();
-    f_.normalize();
-}
-
-f32 Frustum::signedDist(const vec3f& p) const {
-    return std::max({l_.signedDist(p), r_.signedDist(p), b_.signedDist(p), t_.signedDist(p), n_.signedDist(p), f_.signedDist(p)});
-}
-
-bool Frustum::contains(const vec3f& p) const {
-    return l_.signedDist(p) >= 0 && r_.signedDist(p) >= 0 && b_.signedDist(p) >= 0 && t_.signedDist(p) >= 0 && n_.signedDist(p) >= 0 && f_.signedDist(p) >= 0;
-}
-bool Frustum::contains(const RectPlane& plane) const {
-    auto corners = plane.getEdges();
-    for (const ABCDPlane& p : {l_, r_, b_, t_, n_, f_}) {
-        bool all_outside = true;
-        for (const auto& c : corners) {
-            if (p.signedDist(c) >= 0) {
-                all_outside = false;
-                break;
-            }
-        }
-        if (all_outside) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool Frustum::contains(const Sphere& s) const {
-    const vec3f& c = s.center();
-    const f32 r = s.radius();
-
-    return std::ranges::all_of(std::array{l_, r_, b_, t_, n_, f_}, [&](const ABCDPlane& p) { return p.signedDist(c) >= -r; });
-}
-
-std::array<vec3f, 8> Frustum::getCorners() const {
-    return {ABCDPlane::intersect(n_, l_, t_), ABCDPlane::intersect(n_, r_, t_), ABCDPlane::intersect(n_, r_, b_), ABCDPlane::intersect(n_, l_, b_),
-            ABCDPlane::intersect(f_, l_, t_), ABCDPlane::intersect(f_, r_, t_), ABCDPlane::intersect(f_, r_, b_), ABCDPlane::intersect(f_, l_, b_)};
-}
-
-vec3f Frustum::calcCenter(const std::array<vec3f, 8>& corners) {
-    return std::accumulate(corners.begin(), corners.end(), vec3f{0.0F}) / 8.F;  // NOLINT
-}
-
-Polygon3D Frustum::intersectWithY0() const {
-    auto c = getCorners();
-
-    Polygon3D ret;
-
-    auto try_intersect_edge = [](const vec3f& a, const vec3f& b, Polygon3D& out) {
-        if ((a.y > 0.0F && b.y < 0.0F) || (a.y < 0.0F && b.y > 0.0F)) {
-            f32 t = a.y / (a.y - b.y);
-            out.addVert(a + t * (b - a));
-        }
-    };
-
-    auto edge = [&](int i, int j) { try_intersect_edge(c.at(i), c.at(j), ret); };
-    edge(0, 1);
-    edge(1, 2);
-    edge(2, 3);
-    edge(3, 0);
-    edge(4, 5);
-    edge(5, 6);
-    edge(6, 7);
-    edge(7, 4);
-    edge(0, 4);
-    edge(1, 5);
-    edge(2, 6);
-    edge(3, 7);
-
-    if (ret.vertCount() < 3) {
-        return {};
-    }
-
-    ret.sortCCW();
-    return ret;
-}
-
-vec3f Frustum::ABCDPlane::intersect(const Frustum::ABCDPlane& p1, const Frustum::ABCDPlane& p2, const Frustum::ABCDPlane& p3) {
-    vec3f n1{p1.a, p1.b, p1.c};
-    vec3f n2{p2.a, p2.b, p2.c};
-    vec3f n3{p3.a, p3.b, p3.c};
-
-    f32 det = dot(n1, cross(n2, n3));
-    MLE_ASSERT_LOG(std::abs(det) > 1e-6F, "Planes do not intersect at a point");
-
-    vec3f c1 = cross(n2, n3) * -p1.d;
-    vec3f c2 = cross(n3, n1) * -p2.d;
-    vec3f c3 = cross(n1, n2) * -p3.d;
-
-    return (c1 + c2 + c3) / det;
-}
-
-Polygon3D::Polygon3D(std::vector<vec3f> verts) :
-    verts_(std::move(verts)) {
-}
-
-vec3f Polygon3D::center() const {
-    vec3f sum{0.0F};
-    for (const auto& v : verts_) {
-        sum += v;
-    }
-    return verts_.empty() ? vec3f{0.0F} : sum / static_cast<f32>(verts_.size());
-}
-
-vec3f Polygon3D::normal() const {
-    if (verts_.size() < 3) {
-        return vec3f{0.0F};
-    }
-
-    vec3f ret{0.0F};
-    for (usize i = 0; i < verts_.size(); ++i) {
-        const vec3f& cur = verts_[i];
-        const vec3f& next = verts_[(i + 1) % verts_.size()];
-        ret.x += (cur.y - next.y) * (cur.z + next.z);
-        ret.y += (cur.z - next.z) * (cur.x + next.x);
-        ret.z += (cur.x - next.x) * (cur.y + next.y);
-    }
-
-    return normalize(ret);
-}
-
-void Polygon3D::sortCCW() {
-    if (verts_.size() < 3) {
-        return;
-    }
-
-    vec3f c = center();
-    vec3f n = normal();
-
-    vec3f u = normalize(anyPerpendicular(n));
-    vec3f v = normalize(cross(n, u));
-
-    std::ranges::sort(verts_, [&](const vec3f& a, const vec3f& b) {
-        vec2f da(dot(a - c, u), dot(a - c, v));
-        vec2f db(dot(b - c, u), dot(b - c, v));
-        return std::atan2(da.y, da.x) < std::atan2(db.y, db.x);
-    });
-}
-
-vec3f Polygon3D::anyPerpendicular(vec3f v) {
-    if (std::abs(v.x) < 0.9F) {
-        return normalize(cross(v, vec3f(1, 0, 0)));
-    }
-    return normalize(cross(v, vec3f(0, 1, 0)));
-}
-
-std::vector<vec2f> Polygon3D::xz() {
-    std::vector<vec2f> ret;
-    ret.reserve(verts_.size());
-    for (const auto& v : verts_) {
-        ret.emplace_back(v.x, v.z);
+AABB AABB::fromPoints(std::span<const vec3f> points) {
+    AABB ret = empty();
+    for (const auto& p : points) {
+        ret.expand(p);
     }
     return ret;
 }
 
 std::array<vec3f, 8> AABB::corners() const {
-    return {{
-        {min_.x, min_.y, min_.z},
-        {max_.x, min_.y, min_.z},
-        {min_.x, max_.y, min_.z},
-        {max_.x, max_.y, min_.z},
-        {min_.x, min_.y, max_.z},
-        {max_.x, min_.y, max_.z},
-        {min_.x, max_.y, max_.z},
-        {max_.x, max_.y, max_.z},
-    }};
-}
-
-bool Ray3f::intersects(const Sphere& sphere) const {
-    vec3f oc = origin_ - sphere.center();
-    f32 b = glm::dot(oc, direction_);
-    f32 c = glm::dot(oc, oc) - (sphere.radius() * sphere.radius());
-    f32 disc = (b * b) - c;
-    return disc >= 0.0F;
-}
-
-bool AABB::intersects(const Sphere& sphere) const {
-    vec3f closest = glm::clamp(sphere.center(), min_, max_);
-    f32 dist_sq = glm::distance2(closest, sphere.center());
-    return dist_sq <= sphere.radius() * sphere.radius();
-}
-
-bool Frustum::contains(const AABB& box) const {
-    const auto corners = box.corners();
-
-    for (const auto& plane : {l_, r_, b_, t_, n_, f_}) {
-        bool all_outside = true;
-        for (const auto& corner : corners) {
-            if (plane.signedDist(corner) >= 0.0F) {
-                all_outside = false;
-                break;
-            }
-        }
-        if (all_outside) {
-            return false;
-        }
+    std::array<vec3f, 8> ret{};
+    for (u32 i = 0; i < 8; ++i) {
+        ret.at(i) = {(i & 1U) != 0 ? max_.x : min_.x, (i & 2U) != 0 ? max_.y : min_.y, (i & 4U) != 0 ? max_.z : min_.z};
     }
-
-    return true;
-}
-
-Rectf AABB::translateToXZ(vec3f v) const {
-    const vec3f t_min = min_ + v;
-    const vec3f t_max = max_ + v;
-
-    const f32 min_x = std::min(t_min.x, t_max.x);
-    const f32 min_z = std::min(t_min.z, t_max.z);
-    const f32 max_x = std::max(t_min.x, t_max.x);
-    const f32 max_z = std::max(t_min.z, t_max.z);
-
-    Rectf ret;
-    ret.expand({min_x, min_z});
-    ret.expand({max_x, max_z});
     return ret;
 }
 
-Rectf AABB::translateToXZ(const mat4f& mat) const {
-    return translateToXZ(vec3f{mat[3][0], mat[3][1], mat[3][2]});
+AABB AABB::transformed(const mat4f& m) const {
+    if (min_.x > max_.x) {
+        return *this;  // Still empty. Infinity * 0 would make it NaN.
+    }
+    // Each new axis takes the smaller or larger product of every old one (Arvo), so no corner is needed.
+    vec3f new_min{m[3]};
+    vec3f new_max{m[3]};
+    for (int column = 0; column < 3; ++column) {
+        const vec3f a = vec3f{m[column]} * min_[column];
+        const vec3f b = vec3f{m[column]} * max_[column];
+        new_min += glm::min(a, b);
+        new_max += glm::max(a, b);
+    }
+    return {new_min, new_max};
+}
+
+bool AABB::intersects(const Sphere& sphere) const {
+    return sphere.contains(glm::clamp(sphere.center(), min_, max_));
+}
+
+void Plane::normalize() {
+    const f32 len = glm::length(normal_);
+    // An endless far plane has no normal: everything is on its positive side, and that stays so.
+    if (len > 0.0F) {
+        normal_ /= len;
+        distance_ /= len;
+    }
+}
+
+std::optional<vec3f> Plane::intersection(const Plane& a, const Plane& b, const Plane& c) {
+    const vec3f bc = glm::cross(b.normal_, c.normal_);
+    const f32 det = glm::dot(a.normal_, bc);
+    if (std::abs(det) < 1e-6F) {
+        return std::nullopt;
+    }
+    return ((bc * a.distance_) + (glm::cross(c.normal_, a.normal_) * b.distance_) + (glm::cross(a.normal_, b.normal_) * c.distance_)) / det;
+}
+
+std::optional<NearFar> Ray3f::intersect(const AABB& box) const {
+    NearFar ret{.near = 0.0F, .far = inf<f32>()};
+    for (int i = 0; i < 3; ++i) {
+        // Parallel to these two sides: the division below would make a NaN when the origin is exactly on one.
+        if (direction_[i] == 0.0F) {
+            if (origin_[i] < box.min()[i] || origin_[i] > box.max()[i]) {
+                return std::nullopt;
+            }
+            continue;
+        }
+
+        f32 t0 = (box.min()[i] - origin_[i]) / direction_[i];
+        f32 t1 = (box.max()[i] - origin_[i]) / direction_[i];
+        if (direction_[i] < 0.0F) {  // Not t0 > t1, or a ray would hit an empty box
+            std::swap(t0, t1);
+        }
+        ret.near = std::max(ret.near, t0);
+        ret.far = std::min(ret.far, t1);
+        if (ret.far < ret.near) {
+            return std::nullopt;
+        }
+    }
+    return ret;
+}
+
+std::optional<NearFar> Ray3f::intersect(const Sphere& sphere) const {
+    const vec3f oc = origin_ - sphere.center();
+    const f32 b = glm::dot(oc, direction_);
+    // Not b * b - c: the difference of two large squares is only noise for a small sphere far away.
+    const f32 disc = (sphere.radius() * sphere.radius()) - glm::distance2(oc, b * direction_);
+    if (disc < 0.0F) {
+        return std::nullopt;
+    }
+    const f32 root = std::sqrt(disc);
+    if (root - b < 0.0F) {
+        return std::nullopt;
+    }
+    return NearFar{.near = std::max(0.0F, -b - root), .far = root - b};
+}
+
+std::optional<f32> Ray3f::intersect(const Plane& plane) const {
+    const f32 slope = glm::dot(plane.normal(), direction_);
+    if (std::abs(slope) < 1e-6F) {
+        return std::nullopt;
+    }
+    const f32 t = -plane.signedDistance(origin_) / slope;
+    return t < 0.0F ? std::nullopt : std::optional{t};
+}
+
+std::optional<vec3f> Ray3f::closestPointOnLine(const Ray3f& line) const {
+    const vec3f between = line.origin_ - origin_;
+    const f32 b = glm::dot(line.direction_, direction_);
+    const f32 denom = 1.0F - (b * b);
+    const f32 along_ray = glm::dot(direction_, between);
+    const f32 along_line = glm::dot(line.direction_, between);
+    if (denom < 1e-6F || along_ray < b * along_line) {
+        return std::nullopt;
+    }
+    return line.at(((b * along_ray) - along_line) / denom);
+}
+
+Frustum::Frustum(const mat4f& view_proj) {
+    const mat4f rows = glm::transpose(view_proj);
+    // Inside means -w <= x <= w, -w <= y <= w and 0 <= z <= w.
+    const std::array<vec4f, 6> inside{rows[3] + rows[0], rows[3] - rows[0], rows[3] + rows[1], rows[3] - rows[1], rows[2], rows[3] - rows[2]};
+    for (usize i = 0; i < inside.size(); ++i) {
+        planes_.at(i) = Plane{vec3f{inside.at(i)}, -inside.at(i).w};
+    }
+}
+
+bool Frustum::contains(vec3f point) const {
+    return std::ranges::all_of(planes_, [&](const Plane& p) { return p.signedDistance(point) >= 0.0F; });
+}
+
+bool Frustum::intersects(const Sphere& sphere) const {
+    return std::ranges::all_of(planes_, [&](const Plane& p) { return p.signedDistance(sphere.center()) >= -sphere.radius(); });
+}
+
+bool Frustum::intersects(const AABB& box) const {
+    const vec3f center = box.center();
+    const vec3f half = box.halfSize();
+    return std::ranges::all_of(planes_, [&](const Plane& p) { return p.signedDistance(center) >= -glm::dot(glm::abs(p.normal()), half); });
 }
 }  // namespace mle

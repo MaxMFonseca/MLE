@@ -15,7 +15,7 @@ namespace mle::ui::renderable {
 namespace {
 
 auto getPipeline() {
-    static const Pipeline* pipeline = nullptr;
+    const auto* pipeline = Renderer::i().pipelineCache().tryGetPipeline("mle_ui_text");
     if (pipeline == nullptr) {
         Pipeline::CI pipeline_ci{};
         pipeline_ci.vertex_shader = &Renderer::i().shaderCache().get("mle/ui/text.vert");
@@ -41,7 +41,7 @@ Expected<std::reference_wrapper<Text>> Text::getFromEntt(const Entt& ew) {
     if (!renderable) {
         return std::unexpected(Result::NOT_FOUND);
     }
-    MLE_ASSERT(renderable->impl);
+    MLE_CHECK(renderable->impl);
     if (renderable->impl->getType() != Text::type()) {
         return std::unexpected(Result::INVALID_TYPE);
     }
@@ -63,7 +63,7 @@ void Text::apply(const Entt& e, const sol::object& obj) {
         renderable->packet_buffers_.at(1) = std::make_shared<TextPacket>();
         renderable->packet_buffers_.at(2) = std::make_shared<TextPacket>();
     } else {
-        MLE_ASSERT(renderable->impl);
+        MLE_CHECK(renderable->impl);
         if (renderable->impl->getType() != Text::type()) {
             MLE_E("Renderable::apply called on entt {} with incompatible Renderable type. {}x{}", e.fullName(), renderable->impl->getType(), Text::type());
             return;
@@ -229,7 +229,7 @@ void Text::setVisibleChars(const Entt& /*ew*/, usize count) {
 }
 
 void Text::set(const Entt& ew, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
 
     if (obj.is<std::string>()) {
         auto text_src = obj.as<std::string>();
@@ -425,7 +425,7 @@ void Text::doUpdatePacket(const Entt& ew, RenderablePacketI* packet) {
 };
 
 void Text::makeInputBox(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(!input_tb);
+    MLE_CHECK(!input_tb);
 
     input_tb = std::make_unique<TextBox>();
     input_tb->setChangedCallback([e]() { e.requestInternalBoundsUpdate(); });

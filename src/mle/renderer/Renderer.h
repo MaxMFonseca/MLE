@@ -6,6 +6,7 @@
 #include "ShaderCache.h"
 #include "SyncManager.h"
 #include "VkCtx.h"
+#include "mle/core/Service.h"
 #include "mle/renderer/AnimationCache.h"
 #include "mle/renderer/FontCache.h"
 #include "mle/renderer/MeshCache.h"
@@ -15,7 +16,7 @@
 
 namespace mle {
 class Renderer {
-    MLE_SINGLETON(Renderer)
+    MLE_SERVICE(Renderer)
 
   public:
     void init();

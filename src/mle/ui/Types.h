@@ -50,22 +50,3 @@ using EventListenerHnd = std::unique_ptr<EventListener>;
 
 }  // namespace ui
 }  // namespace mle
-
-namespace fmt {
-template <>
-struct formatter<mle::ui::HoverState> : formatter<std::string> {
-    template <typename FormatContext>
-    constexpr auto format(const mle::ui::HoverState v, FormatContext& ctx) const {
-        switch (v) {
-            case mle::ui::HoverState::NO:
-                return format_to(ctx.out(), "NO");
-            case mle::ui::HoverState::IN:
-                return format_to(ctx.out(), "IN");
-            case mle::ui::HoverState::HOVER:
-                return format_to(ctx.out(), "HOVER");
-            case mle::ui::HoverState::OUT:
-                return format_to(ctx.out(), "OUT");
-        }
-    }
-};
-}  // namespace fmt

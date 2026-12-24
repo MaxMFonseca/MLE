@@ -56,8 +56,8 @@ void RenderingThread::setDepthAttachment(const AttachmentInfo& attachment) {
 }
 
 void RenderingThread::setPipeline(const Pipeline* p) {
-    MLE_ASSERT_LOG(!(p->isCompute() && in_rendering_), "Compute pipeline can not be set inside rendering.");
-    MLE_ASSERT_LOG(p != nullptr, "Cannot set a null pipeline.");
+    MLE_ASSERT(!(p->isCompute() && in_rendering_), "Compute pipeline can not be set inside rendering.");
+    MLE_ASSERT(p != nullptr, "Cannot set a null pipeline.");
 
     if (p == pipeline_) {
         return;
@@ -71,7 +71,7 @@ void RenderingThread::setPipeline(const std::string& name) {
 }
 
 void RenderingThread::setViewport(Rectf viewport) {
-    MLE_ASSERT_LOG(in_rendering_, "Viewport can only be set inside rendering.");
+    MLE_ASSERT(in_rendering_, "Viewport can only be set inside rendering.");
 
     if (viewport.width() == 0.0F) {
         viewport.setWidth(as<f32>(render_area_.width()) - viewport.left());
@@ -93,7 +93,7 @@ void RenderingThread::setViewport(Rectf viewport) {
 }
 
 void RenderingThread::setScissor(Recti scissor) {
-    MLE_ASSERT_LOG(in_rendering_, "Scissor can only be set inside rendering.");
+    MLE_ASSERT(in_rendering_, "Scissor can only be set inside rendering.");
 
     if (scissor.width() <= 0) {
         scissor.setWidth(render_area_.width());
@@ -102,7 +102,7 @@ void RenderingThread::setScissor(Recti scissor) {
         scissor.setHeight(render_area_.height());
     }
 
-    scissor = scissor.clamp(as<Recti>(render_area_));
+    scissor = scissor.clampedTo(as<Recti>(render_area_));
 
     vk::Rect2D ss{};
     ss.offset.x = scissor.left();
@@ -127,7 +127,7 @@ void RenderingThread::setViewportAndScissor(Rectf viewport) {
 }
 
 void RenderingThread::setLineWidth(f32 v) const {
-    MLE_ASSERT_LOG(in_rendering_, "Line width can only be set inside rendering.");
+    MLE_ASSERT(in_rendering_, "Line width can only be set inside rendering.");
     if (v <= 0.0F) {
         MLE_W("Line width must be greater than 0.0F, got: {}. Using 1.0F instead.", v);
         v = 1.0F;
@@ -136,47 +136,47 @@ void RenderingThread::setLineWidth(f32 v) const {
 }
 
 void RenderingThread::setDepthBias(f32 constant_factor, f32 slope_factor, f32 clamp) const {
-    MLE_ASSERT_LOG(in_rendering_, "Depth bias can only be set inside rendering.");
+    MLE_ASSERT(in_rendering_, "Depth bias can only be set inside rendering.");
     cmd_().setDepthBias(constant_factor, clamp, slope_factor);
 }
 
 void RenderingThread::bindVertexBuffer(BufferRef buffer, usize offset) const {
-    MLE_ASSERT_LOG(in_rendering_, "Vertex buffer can only be bound inside rendering.");
-    MLE_ASSERT_LOG(buffer, "Cannot bind a null vertex buffer.");
+    MLE_ASSERT(in_rendering_, "Vertex buffer can only be bound inside rendering.");
+    MLE_ASSERT(buffer, "Cannot bind a null vertex buffer.");
 
     cmd_().bindVertexBuffers(0, buffer->get(), offset);
 }
 
 void RenderingThread::bindInstanceBuffer(BufferRef buffer, usize offset) const {
-    MLE_ASSERT_LOG(buffer, "Cannot bind a null instance buffer.");
-    MLE_ASSERT_LOG(pipeline_, "Pipeline must be set before binding instance buffer.");
-    MLE_ASSERT_LOG(pipeline_->hasInstance(), "Pipeline does not support instancing.");
-    MLE_ASSERT_LOG(in_rendering_, "Instance buffer can only be bound inside rendering.");
+    MLE_ASSERT(buffer, "Cannot bind a null instance buffer.");
+    MLE_ASSERT(pipeline_, "Pipeline must be set before binding instance buffer.");
+    MLE_ASSERT(pipeline_->hasInstance(), "Pipeline does not support instancing.");
+    MLE_ASSERT(in_rendering_, "Instance buffer can only be bound inside rendering.");
 
     int binding = pipeline_->getFirstInstanceBinding() == 0 ? 0 : 1;
     cmd_().bindVertexBuffers(binding, buffer->get(), offset);
 }
 
 void RenderingThread::bindIndexBuffer(BufferRef buffer, usize offset) const {
-    MLE_ASSERT_LOG(buffer, "Cannot bind a null index buffer.");
-    MLE_ASSERT_LOG(in_rendering_, "Index buffer can only be bound inside rendering.");
+    MLE_ASSERT(buffer, "Cannot bind a null index buffer.");
+    MLE_ASSERT(in_rendering_, "Index buffer can only be bound inside rendering.");
 
     cmd_().bindIndexBuffer(buffer->get(), offset, vk::IndexType::eUint32);
 }
 
 void RenderingThread::bindDescriptorSet(vk::DescriptorSet set, u32 binding) const {
-    MLE_ASSERT_LOG(set, "Cannot bind a null descriptor set.");
-    MLE_ASSERT_LOG(pipeline_, "Pipeline must be set before binding descriptor set.");
-    MLE_ASSERT_LOG(pipeline_->isCompute() || in_rendering_, "Descriptor set must be bound inside rendering.");
+    MLE_ASSERT(set, "Cannot bind a null descriptor set.");
+    MLE_ASSERT(pipeline_, "Pipeline must be set before binding descriptor set.");
+    MLE_ASSERT(pipeline_->isCompute() || in_rendering_, "Descriptor set must be bound inside rendering.");
 
     cmd_().bindDescriptorSets(pipeline_->isCompute() ? vk::PipelineBindPoint::eCompute : vk::PipelineBindPoint::eGraphics, pipeline_->getPipelineLayout(),
                               binding, {set}, {});
 }
 
 void RenderingThread::pushConstants(const void* push_constants) const {
-    MLE_ASSERT_LOG(pipeline_, "Pipeline must be set before pushing constants.");
-    MLE_ASSERT_LOG(pipeline_->isCompute() || in_rendering_, "Push constants must be done inside rendering.");
-    MLE_ASSERT_LOG(pipeline_->hasPushConstants(), "Pipeline does not have push constants.");
+    MLE_ASSERT(pipeline_, "Pipeline must be set before pushing constants.");
+    MLE_ASSERT(pipeline_->isCompute() || in_rendering_, "Push constants must be done inside rendering.");
+    MLE_ASSERT(pipeline_->hasPushConstants(), "Pipeline does not have push constants.");
 
     auto pipeline_layout = pipeline_->getPipelineLayout();
     const auto& pc_ranges = pipeline_->getPushConstantRanges();
@@ -187,15 +187,15 @@ void RenderingThread::pushConstants(const void* push_constants) const {
 };
 
 void RenderingThread::pushDescriptor(u32 set, std::span<const vk::WriteDescriptorSet> writes) const {
-    MLE_ASSERT_LOG(pipeline_, "Pipeline must be set before pushing descriptor.");
-    MLE_ASSERT_LOG(pipeline_->isCompute() || in_rendering_, "Push descriptor must be done inside rendering.");
+    MLE_ASSERT(pipeline_, "Pipeline must be set before pushing descriptor.");
+    MLE_ASSERT(pipeline_->isCompute() || in_rendering_, "Push descriptor must be done inside rendering.");
 
     cmd_().pushDescriptorSetKHR(pipeline_->isCompute() ? vk::PipelineBindPoint::eCompute : vk::PipelineBindPoint::eGraphics, pipeline_->getPipelineLayout(),
                                 set, writes);
 }
 
 void RenderingThread::beginRendering(Recti render_area) {
-    MLE_ASSERT_LOG(!in_rendering_, "Already in rendering.");
+    MLE_ASSERT(!in_rendering_, "Already in rendering.");
 
     vec2i max_render_area{0};
     for (const auto& attachment : color_attachments_) {
@@ -207,7 +207,7 @@ void RenderingThread::beginRendering(Recti render_area) {
     if (max_render_area == vec2i{0} && depth_attachment_.image) {
         max_render_area = depth_attachment_.image->getExtent();
     }
-    MLE_ASSERT_LOG(max_render_area != vec2i{0}, "No color or depth attachment set.");
+    MLE_ASSERT(max_render_area != vec2i{0}, "No color or depth attachment set.");
 
     if (render_area.width() == 0) {
         render_area.setWidth(max_render_area.x - render_area.left());
@@ -216,10 +216,10 @@ void RenderingThread::beginRendering(Recti render_area) {
         render_area.setHeight(max_render_area.y - render_area.top());
     }
 
-    MLE_ASSERT_LOG(render_area.left() >= 0 && render_area.top() >= 0, "Render area position must be non-negative.");
-    MLE_ASSERT_LOG(render_area.right() <= max_render_area.x && render_area.bottom() <= max_render_area.y,
-                   "Render area exceeds maximum extent: {}x{}, got right: {}, bottom: {}", max_render_area.x, max_render_area.y, render_area.right(),
-                   render_area.bottom());
+    MLE_ASSERT(render_area.left() >= 0 && render_area.top() >= 0, "Render area position must be non-negative.");
+    MLE_ASSERT(render_area.right() <= max_render_area.x && render_area.bottom() <= max_render_area.y,
+               "Render area exceeds maximum extent: {}x{}, got right: {}, bottom: {}", max_render_area.x, max_render_area.y, render_area.right(),
+               render_area.bottom());
 
     render_area_ = render_area;
 
@@ -279,7 +279,7 @@ void RenderingThread::beginRendering(Recti render_area) {
 }
 
 void RenderingThread::draw(u32 vertex_count, u32 instance_count, u32 first_vertex, u32 first_instance) {
-    MLE_ASSERT_LOG(in_rendering_ && pipeline_, "Draw can only be called inside rendering with a valid pipeline.");
+    MLE_ASSERT(in_rendering_ && pipeline_, "Draw can only be called inside rendering with a valid pipeline.");
 
     if (scissor_.left() > render_area_.width() || scissor_.top() > render_area_.height()) {
         return;
@@ -296,7 +296,7 @@ void RenderingThread::draw(u32 vertex_count, u32 instance_count, u32 first_verte
 }
 
 void RenderingThread::drawIndexed(u32 index_count, u32 instance_count, u32 first_index, int vertex_offset, u32 first_instance) {
-    MLE_ASSERT_LOG(in_rendering_ && pipeline_, "DrawIndexed can only be called inside rendering with a valid pipeline.");
+    MLE_ASSERT(in_rendering_ && pipeline_, "DrawIndexed can only be called inside rendering with a valid pipeline.");
 
     if (scissor_.left() > render_area_.width() || scissor_.top() > render_area_.height()) {
         return;
@@ -313,14 +313,13 @@ void RenderingThread::drawIndexed(u32 index_count, u32 instance_count, u32 first
 }
 
 void RenderingThread::dispatchCompute(int group_count_x, int group_count_y, int group_count_z) const {
-    MLE_ASSERT_LOG(!in_rendering_ && pipeline_ && pipeline_->isCompute(),
-                   "DispatchCompute can only be called outside rendering with a valid compute pipeline.");
+    MLE_ASSERT(!in_rendering_ && pipeline_ && pipeline_->isCompute(), "DispatchCompute can only be called outside rendering with a valid compute pipeline.");
 
     cmd_().dispatch(group_count_x, group_count_y, group_count_z);
 }
 
 void RenderingThread::executeCommands() {
-    MLE_ASSERT_LOG(cmd_.tid() == std::this_thread::get_id(), "RenderingThread::executeCommands() must be called from the FrameRenderer main thread.");
+    MLE_ASSERT(cmd_.tid() == std::this_thread::get_id(), "RenderingThread::executeCommands() must be called from the FrameRenderer main thread.");
 
     endRendering();
     check(cmd_().end());

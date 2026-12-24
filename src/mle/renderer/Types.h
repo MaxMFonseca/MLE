@@ -1,9 +1,11 @@
 #pragma once
 
 #include "mle/core/Assert.h"
+#include "mle/core/Logger.h"
 #include "mle/math/Types.h"
 #include "mle/renderer/VulkanHpp.h"
 #include "mle/utils/Types.h"
+#include "mle/utils/Utils.h"
 
 namespace mle {
 class Renderer;
@@ -139,64 +141,6 @@ struct formatter<vk::Format> : formatter<std::string> {
 };
 
 template <>
-struct formatter<mle::GCmdType> : formatter<std::string> {
-    template <typename FormatContext>
-    constexpr auto format(mle::GCmdType type, FormatContext& ctx) const {
-        switch (type) {
-            case mle::GCmdType::GRAPHICS:
-                return format_to(ctx.out(), "GRAPHICS");
-            case mle::GCmdType::COMPUTE:
-                return format_to(ctx.out(), "COMPUTE");
-            case mle::GCmdType::TRANSFER:
-                return format_to(ctx.out(), "TRANSFER");
-            default:
-                return format_to(ctx.out(), "UNKNOWN");
-        }
-    }
-};
-
-template <>
-struct formatter<mle::ImageFormat> : formatter<std::string> {
-    template <typename FormatContext>
-    constexpr auto format(mle::ImageFormat format, FormatContext& ctx) const {
-        switch (format) {
-            case mle::ImageFormat::DEPTH:
-                return format_to(ctx.out(), "DEPTH");
-            case mle::ImageFormat::TEXTURE_4U:
-                return format_to(ctx.out(), "TEXTURE_4U");
-            case mle::ImageFormat::TEXTURE_4SRGB:
-                return format_to(ctx.out(), "TEXTURE_4SRGB");
-            case mle::ImageFormat::TEXTURE_2U:
-                return format_to(ctx.out(), "TEXTURE_2U");
-            case mle::ImageFormat::TEXTURE_1U:
-                return format_to(ctx.out(), "TEXTURE_1U");
-            case mle::ImageFormat::GBUF_PARAMS:
-                return format_to(ctx.out(), "GBUF_PARAMS");
-            case mle::ImageFormat::NORMALS:
-                return format_to(ctx.out(), "NORMALS");
-            case mle::ImageFormat::COLOR:
-                return format_to(ctx.out(), "COLOR");
-            case mle::ImageFormat::HDR_COLOR:
-                return format_to(ctx.out(), "HDR_COLOR");
-            case mle::ImageFormat::OBJECT_ID:
-                return format_to(ctx.out(), "OBJECT_ID");
-            case mle::ImageFormat::STORAGE_4U8:
-                return format_to(ctx.out(), "STORAGE_4U8");
-            case mle::ImageFormat::STORAGE_F32:
-                return format_to(ctx.out(), "STORAGE_F32");
-            case mle::ImageFormat::STORAGE_U32:
-                return format_to(ctx.out(), "STORAGE_U32");
-            case mle::ImageFormat::SWAPCHAIN:
-                return format_to(ctx.out(), "SWAPCHAIN");
-            case mle::ImageFormat::COUNT:
-                return format_to(ctx.out(), "COUNT");
-            default:
-                MLE_UNREACHABLE_LOG("Unknown ImageFormat: {}", as<mle::u8>(format));
-        }
-    }
-};
-
-template <>
 
 struct formatter<vk::DescriptorPoolSize> : formatter<std::string> {
     template <typename FormatContext>
@@ -204,5 +148,4 @@ struct formatter<vk::DescriptorPoolSize> : formatter<std::string> {
         return format_to(ctx.out(), "{{type: {}, count: {}}}", vk::to_string(size.type), size.descriptorCount);
     }
 };
-
 }  // namespace fmt

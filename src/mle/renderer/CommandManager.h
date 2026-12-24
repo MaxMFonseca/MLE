@@ -22,7 +22,7 @@ class CommandBuffer {
 
     CommandBuffer() = default;
     ~CommandBuffer() {
-        MLE_ASSERT_LOG(!o_, "Destroying a CommandBuffer that still owns a Vulkan command buffer. Did you forget to submit/reclaim/invalidate(resetpool) it?");
+        MLE_ASSERT(!o_, "Destroying a CommandBuffer that still owns a Vulkan command buffer. Did you forget to submit/reclaim/invalidate(resetpool) it?");
     }
 
     [[nodiscard]] vk::CommandBuffer get() const { return o_; }
@@ -32,7 +32,7 @@ class CommandBuffer {
     void invalidate() { o_ = nullptr; }  // TODO: idk man
 
     vk::CommandBuffer operator()() const {
-        MLE_ASSERT_LOG(o_, "Attempting to use a null command buffer.");
+        MLE_ASSERT(o_, "Attempting to use a null command buffer.");
         return o_;
     }
 

@@ -12,7 +12,7 @@ struct RectPacker {
         bins_.emplace_back(Rectu{{0, 0}, extent_});
     }
 
-    // This will pock in order, and if not all fit, will return as many as possible. So it's up to the caller to check if all fit.
+    // This will pack in order, and if not all fit, will return as many as possible. So it's up to the caller to check if all fit.
     [[nodiscard]] std::vector<vec2u> pack(std::span<const vec2u> rect_sizes);
     [[nodiscard]] std::optional<vec2u> tryPackOne(vec2u packing_size);
 

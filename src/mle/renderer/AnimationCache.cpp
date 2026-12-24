@@ -3,6 +3,8 @@
 #include <unordered_set>
 
 #include "mle/core/Assert.h"
+#include "mle/core/Logger.h"
+#include "mle/core/Paths.h"
 #include "mle/renderer/Mesh.h"
 
 namespace mle {
@@ -40,8 +42,7 @@ std::vector<AnimationClipRef> AnimationCache::addAnimations(std::string_view sou
 }
 
 std::vector<AnimationClipRef> AnimationCache::addAnimations(const std::string& animation_file, const std::string& resource_dir) {
-    Path path = ResPath::RES;
-    path /= resource_dir;
+    Path path = Paths::i().res() / resource_dir;
     path /= animation_file;
 
     GLTF gltf;
@@ -133,11 +134,10 @@ void AnimationCache::validateAnimationNames([[maybe_unused]] std::string_view so
 
     for (u32 i = 0; i < gltf.model().animations.size(); ++i) { const auto& animation = gltf.model().animations[i];
         const auto& name = animation.name;
-        MLE_ASSERT_LOG(!name.empty(), "GLTF animation at source:{} index:{} has an empty name. Animation clips must use non-empty unique names.", source_name,
-                       i);
+        MLE_CHECK(!name.empty(), "GLTF animation at source:{} index:{} has an empty name. Animation clips must use non-empty unique names.", source_name, i);
         const auto [_, inserted] = names.emplace(name);
-        MLE_ASSERT_LOG(inserted, "GLTF animation source:{} contains duplicate animation name '{}'. Animation clip names must be unique per file.", source_name,
-                       name);
+        MLE_CHECK(inserted, "GLTF animation source:{} contains duplicate animation name '{}'. Animation clip names must be unique per file.", source_name,
+                  name);
     }
 }
 }  // namespace mle

@@ -2,6 +2,7 @@
 
 #include <future>
 
+#include "mle/core/Service.h"
 #include "mle/utils/Types.h"
 #include "mle/utils/Utils.h"
 #include "mle/utils/containers/TSQueue.h"
@@ -9,7 +10,7 @@
 // Very simple thread pool implementation. Should be ok for now, but I want to add more features, like prio.
 namespace mle {
 class ThreadPool {
-    MLE_SINGLETON(ThreadPool)
+    MLE_SERVICE(ThreadPool)
   public:
     void init(usize thread_count = std::thread::hardware_concurrency());
     void shutdown();

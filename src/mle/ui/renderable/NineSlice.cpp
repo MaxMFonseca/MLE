@@ -90,7 +90,7 @@ void NineSlice::apply(const Entt& e, const sol::object& obj) {
         renderable->packet_buffers_.at(1) = std::make_shared<NineSlicePacket>();
         renderable->packet_buffers_.at(2) = std::make_shared<NineSlicePacket>();
     } else {
-        MLE_ASSERT(renderable->impl);
+        MLE_CHECK(renderable->impl);
         if (renderable->impl->getType() != NineSlice::type()) {
             MLE_E("Renderable::apply called on entt {} with incompatible Renderable type. {}x{}", e.fullName(), renderable->impl->getType(), NineSlice::type());
             return;
@@ -204,7 +204,7 @@ void NineSlice::setSlice(const Entt& ew, const sol::object& obj) {
 }
 
 void NineSlice::set(const Entt& ew, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
 
     if (obj.is<std::string>()) {
         setTexture(ew, obj.as<std::string>());
@@ -249,7 +249,7 @@ void NineSlice::set(const Entt& ew, const sol::object& obj) {
 };
 
 const Pipeline* getNineSlicePipeline() {
-    static const Pipeline* pipeline = nullptr;
+    const auto* pipeline = Renderer::i().pipelineCache().tryGetPipeline("mle_ui_nine_slice");
     if (pipeline == nullptr) {
         Pipeline::CI pipeline_ci{};
         pipeline_ci.vertex_shader = &Renderer::i().shaderCache().get("mle/ui/nine_slice.vert");

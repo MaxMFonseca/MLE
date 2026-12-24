@@ -1,6 +1,5 @@
 #include <gtest/gtest.h>
 
-#include <string>
 #include <thread>
 #include <variant>
 #include <vector>
@@ -8,50 +7,29 @@
 #include "mle/audio/AudioThreadStartup.h"
 #include "mle/audio/CommandMailbox.h"
 #include "mle/audio/Types.h"
-#include "mle/client/ShutdownSequence.h"
 
 namespace mle {
 namespace {
-TEST(AudioShutdown, ConsumesLayerStopStreamBeforeAudioTeardown) {
+TEST(AudioShutdown, CommandsSentBeforeClosingRunBeforeTheTeardown) {
     audio::CommandMailbox mailbox{8};
     mailbox.open();
-    std::vector<std::string> events;
-    std::vector<u8> stopped_streams;
-    const auto client_thread = std::this_thread::get_id();
-    std::thread::id command_thread;
+    ASSERT_EQ(mailbox.tryPush(audio::cmd::StopStream{.id = 5}), audio::CommandSubmitResult::ACCEPTED);
+    ASSERT_EQ(mailbox.tryPush(audio::cmd::StopStream{.id = 7}), audio::CommandSubmitResult::ACCEPTED);
+    mailbox.close();
 
-    client::shutdownLayersBeforeAudio(
-        [&] {
-            events.emplace_back("game layer shutdown");
-            EXPECT_EQ(mailbox.tryPush(audio::cmd::StopStream{.id = 5}), audio::CommandSubmitResult::ACCEPTED);
-            EXPECT_EQ(mailbox.tryPush(audio::cmd::StopStream{.id = 7}), audio::CommandSubmitResult::ACCEPTED);
+    std::vector<u32> stopped;
+    bool torn_down = false;
+    audio::drainBeforeTeardown(
+        mailbox,
+        [&](const audio::Cmd& cmd) {
+            EXPECT_FALSE(torn_down);
+            ASSERT_TRUE(std::holds_alternative<audio::cmd::StopStream>(cmd));
+            stopped.push_back(std::get<audio::cmd::StopStream>(cmd).id);
         },
-        [&] { events.emplace_back("debug layers shutdown"); },
-        [&] {
-            mailbox.close();
-            std::jthread audio_thread([&] {
-                audio::drainBeforeTeardown(
-                    mailbox,
-                    [&](const audio::Cmd& cmd) {
-                        command_thread = std::this_thread::get_id();
-                        ASSERT_TRUE(std::holds_alternative<audio::cmd::StopStream>(cmd));
-                        stopped_streams.push_back(std::get<audio::cmd::StopStream>(cmd).id);
-                        events.emplace_back("stop stream consumed");
-                    },
-                    [&] { events.emplace_back("audio teardown"); });
-            });
-            audio_thread.join();
-        });
+        [&] { torn_down = true; });
 
-    EXPECT_NE(command_thread, client_thread);
-    EXPECT_EQ(events, (std::vector<std::string>{
-                          "game layer shutdown",
-                          "debug layers shutdown",
-                          "stop stream consumed",
-                          "stop stream consumed",
-                          "audio teardown",
-                      }));
-    EXPECT_EQ(stopped_streams, (std::vector<u8>{5, 7}));
+    EXPECT_TRUE(torn_down);
+    EXPECT_EQ(stopped, (std::vector<u32>{5, 7}));
 }
 
 TEST(AudioStartup, MailboxStartsClosedAndOpensExplicitly) {

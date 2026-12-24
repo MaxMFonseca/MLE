@@ -14,14 +14,12 @@
 #include "mle/ui/components/Renderable.h"
 #include "mle/ui/renderable/RenderImage.h"
 #include "mle/utils/ECS.h"
-#include "mle/utils/ID.h"
 
 namespace mle::ui::system {
 Rendering::Rendering(UI& ui) :
     ui_(ui) {
-    static bool bg_pipeline_created = false;
-    if (!bg_pipeline_created) {
-        bg_pipeline_created = true;
+    background_pipeline_ = Renderer::i().pipelineCache().tryGetPipeline("mle_ui_background");
+    if (background_pipeline_ == nullptr) {
         Pipeline::CI pipeline_ci{};
         pipeline_ci.fragment_shader = &Renderer::i().shaderCache().get("mle/ui/bg.frag");
         pipeline_ci.vertex_shader = &Renderer::i().shaderCache().get("mle/ui/bg.vert");
@@ -33,12 +31,9 @@ Rendering::Rendering(UI& ui) :
         pipeline_ci.cull_mode = vk::CullModeFlagBits::eNone;
 
         background_pipeline_ = &Renderer::i().pipelineCache().setPipeline("mle_ui_background", pipeline_ci);
-    } else {
-        background_pipeline_ = &Renderer::i().pipelineCache().getPipeline("mle_ui_background");
     }
-    static bool border_pipeline_created = false;
-    if (!border_pipeline_created) {
-        border_pipeline_created = true;
+    border_pipeline_ = Renderer::i().pipelineCache().tryGetPipeline("mle_ui_border");
+    if (border_pipeline_ == nullptr) {
         Pipeline::CI pipeline_ci{};
         pipeline_ci.vertex_shader = &Renderer::i().shaderCache().get("mle/ui/rect.vert");
         pipeline_ci.fragment_shader = &Renderer::i().shaderCache().get("mle/ui/border.frag");
@@ -50,8 +45,6 @@ Rendering::Rendering(UI& ui) :
         pipeline_ci.cull_mode = vk::CullModeFlagBits::eNone;
 
         border_pipeline_ = &Renderer::i().pipelineCache().setPipeline("mle_ui_border", pipeline_ci);
-    } else {
-        border_pipeline_ = &Renderer::i().pipelineCache().getPipeline("mle_ui_border");
     }
     lua_.init();
 }
@@ -148,7 +141,7 @@ void Rendering::update() {
 };
 
 Recti Rendering::computeNodeScissor(const Packet::Node& node, Recti bounds, const RenderingContext& ctx) {
-    return bounds.clamp(node.escape_parent_scissor ? ctx.render_target_scissor : ctx.parent_scissor);
+    return bounds.clampedTo(node.escape_parent_scissor ? ctx.render_target_scissor : ctx.parent_scissor);
 }
 
 Recti Rendering::computeNodeScissorForTest(const Packet::Node& node, Recti bounds, const RenderingContext& ctx) {
@@ -156,8 +149,8 @@ Recti Rendering::computeNodeScissorForTest(const Packet::Node& node, Recti bound
 }
 
 void Rendering::renderNodeBorder(const Rendering::Packet::Node& node, Recti ppx, RenderingContext& ctx) {
-    Recti bounds = node.scale_factor != 1.0F ? ppx.scale(node.scale_factor).asI32() : ppx;
-    bounds.expandTBLR(-node.border.t, node.border.b, -node.border.l, node.border.r);
+    Recti bounds = node.scale_factor != 1.0F ? ppx.scaled(node.scale_factor).asI32() : ppx;
+    bounds.expandTBLR(node.border.t, node.border.b, node.border.l, node.border.r);
     bounds.move(ctx.parent_viewport.pos());
     Rectf viewport = bounds.asF32();
     Recti scissor = computeNodeScissor(node, bounds, ctx);
@@ -189,7 +182,7 @@ void Rendering::renderNodeBorder(const Rendering::Packet::Node& node, Recti ppx,
 }
 
 void Rendering::renderNodeBackground(const Rendering::Packet::Node& node, Recti ppx, RenderingContext& ctx) {
-    Recti bounds = node.scale_factor != 1.0F ? ppx.scale(node.scale_factor).asI32() : ppx;
+    Recti bounds = node.scale_factor != 1.0F ? ppx.scaled(node.scale_factor).asI32() : ppx;
     bounds.move(ctx.parent_viewport.pos());
     Rectf viewport = bounds.asF32();
     Recti scissor = computeNodeScissor(node, bounds, ctx);
@@ -349,7 +342,7 @@ void Rendering::renderNode(const Rendering::Packet::Node& node, RenderingContext
     RenderingContext* ctx_r = new_ctx ? new_ctx.get() : &pctx;
     RenderingContext& ctx = *ctx_r;
 
-    Recti bounds = node.scale_factor != 1.0F ? ppx.scale(node.scale_factor).asI32() : ppx;
+    Recti bounds = node.scale_factor != 1.0F ? ppx.scaled(node.scale_factor).asI32() : ppx;
     bounds.move(ctx.parent_viewport.pos());
     Rectf viewport = bounds.asF32();
     Recti scissor = computeNodeScissor(node, bounds, ctx);

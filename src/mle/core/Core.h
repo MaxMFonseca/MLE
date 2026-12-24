@@ -1,47 +1,49 @@
 #pragma once
 
-#include <mutex>
-#include <random>
 #include <string>
 
-#include "Result.h"
+#include "CrashHandler.h"
+#include "Logger.h"
+#include "Paths.h"
+#include "PerfTracker.h"
+#include "ThreadPool.h"
 #include "mle/utils/Stopwatch.h"
-#include "mle/utils/Utils.h"
 
 namespace mle {
-
+/// Everything that needs no window: folders, log, settings, crash reports and threads.
+/// Tools and tests use it alone. The members start from top to bottom and stop in reverse.
+///
+/// mle::Core core{{.argc = argc, .argv = argv, .name = "MyTool"}};
 class Core final {
-    MLE_SINGLETON(Core)
-
   public:
-    struct InitInfo {
+    MLE_NO_COPY_MOVE(Core)
+
+    struct CreateInfo {
         int argc = 0;
         char** argv = nullptr;
+        std::string org{"MLE"};   ///< Folder of the developer in the user's data folder.
+        std::string name{"MLE"};  ///< Folder of the game in it.
+        Path user_dir{};          ///< Replaces both.
     };
+    using CI = CreateInfo;
 
-    void init(const InitInfo& ii);
-    void shutdown();
-
-    void unrecoverable(const std::string& msg);
-    template <typename... Args>
-    void unrecoverable(fmt::format_string<Args...> fmt_str, Args&&... args) {
-        unrecoverable(fmt::format(fmt_str, std::forward<Args>(args)...));
-    }
-
-    template <typename... Args>
-    static void check(bool v, fmt::format_string<Args...> fmt_str, Args&&... args) {
-        if (!v) {
-            Core::i().unrecoverable(std::forward<fmt::format_string<Args...>>(fmt_str), std::forward<Args>(args)...);
-        }
-    }
-
-    template <typename... Args>
-    void check(Result r, fmt::format_string<Args...> fmt_str, Args&&... args) {
-        check(!isError(r), std::forward<fmt::format_string<Args...>>(fmt_str), std::forward<Args>(args)...);
-    }
+    explicit Core(const CI& ci);
+    ~Core();
 
   private:
-    Stopwatch running_time_{};
-};
+    /// The console exists before and after Core. This loads settings and arguments, and saves at the end.
+    struct SettingsScope {
+        MLE_NO_COPY_MOVE(SettingsScope)
+        explicit SettingsScope(const CI& ci);
+        ~SettingsScope();
+    };
 
+    Stopwatch running_time_;
+    ServiceScope<Paths> paths_;
+    ServiceScope<Logger> logger_;
+    ServiceScope<CrashHandler> crash_handler_;
+    SettingsScope settings_;
+    ServiceScope<PerfTracker> perf_tracker_;
+    ServiceScope<ThreadPool> thread_pool_;
+};
 }  // namespace mle

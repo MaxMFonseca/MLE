@@ -16,7 +16,7 @@ struct NineSlicePacket : public RenderablePacketI {
     MLE_NO_COPY_MOVE(NineSlicePacket);
 
     ImageRef image{};
-    Color color = Color::ONE;
+    Color color = Color::WHITE;
     NineSliceSource source = NineSliceSource::TEXTURE;
     ImageRef source_image{};
     entt::id_type texture_id{};
@@ -33,7 +33,7 @@ struct NineSlice : public RenderableI {
     NineSliceSource source = NineSliceSource::TEXTURE;
     ImageRef image{};
     entt::id_type texture_id{};
-    Color color = Color::ONE;
+    Color color = Color::WHITE;
     vec2f uv = {0.0F, 0.0F};
     vec2f uv_size = {1.0F, 1.0F};
     PaddingPx slice_px{};

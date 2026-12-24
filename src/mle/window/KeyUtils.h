@@ -2,6 +2,10 @@
 
 #include <SDL3/SDL_keycode.h>
 
+#include <string>
+#include <string_view>
+
+#include "mle/core/Result.h"
 #include "mle/window/Types.h"
 
 namespace mle {

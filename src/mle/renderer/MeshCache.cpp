@@ -1,3 +1,5 @@
+#include "mle/core/Logger.h"
+#include "mle/core/Paths.h"
 #include "mle/renderer/Buffer.h"
 
 #include "MeshCache.h"
@@ -30,8 +32,7 @@ MeshRef MeshCache::addMesh(const std::string& model_name) {
         return model;
     }
 
-    Path path = ResPath::RES;
-    path /= ResPath::MODELS;
+    Path path = Paths::i().res() / ResPath::MODELS;
     path /= model_name;
 
     GLTF gltf;

@@ -9,7 +9,8 @@ struct LuaElementOps final {
     using ApplyKeyFn = void (*)(const Entt& e, const sol::object& obj);
     using GetKeyFn = sol::object (*)(const Entt& e, const sol::object& params);
 
-    static void init();
+    /// Once per Lua state of a client. Handlers of a game come after it.
+    static void init(Lua& lua);
 
     static void applyTable(const Entt& ew, const sol::table& table);
     static void applyObj(const Entt& ew, const std::string& key, const sol::object& obj);

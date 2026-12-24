@@ -1,89 +1,90 @@
-/**
- * @file Assert.h
- * @brief Assertion and unreachable code handling macros.
- *
- * This header defines macros for logging and asserting unreachable or invalid code paths,
- * customized for debug and release builds. In debug mode, assertions trigger failures with
- * informative logs. In release mode, unreachable code paths use `std::unreachable()`.
- */
-
 #pragma once
 
-#include <cassert>
-#include <cstdio>
-#include <cstdlib>
-#include <version>
+#include <spdlog/fmt/fmt.h>
 
-#include "Logger.h"
+#include <concepts>
+#include <source_location>
+#include <string>
+#include <utility>
 
-/**
- * @defgroup AssertMacros Assertion and Unreachable Macros
- * @brief Macros for asserting conditions and marking unreachable code paths.
- *
- * These macros help enforce invariants in both debug and release builds, with appropriate
- * logging and fail-fast mechanisms.
- * @{
- */
+#include "Consts.h"
+#include "Result.h"
 
-/**
- * @def MLE_UNREACHABLE_LOG(...)
- * @brief Logs a message indicating unreachable code has been executed.
- *
- * In debug builds, this macro logs the provided message and triggers an assertion failure.
- * In release builds, it invokes std::unreachable(), indicating that the code path should be unreachable.
- * SO BE CAREFUL! Use this only for UNREACHABLE code.
- *
- * @param ... The message to log.
- */
-#ifndef NDEBUG
-#define MLE_UNREACHABLE_LOG(...)     \
-    {                                \
-        MLE_C(__VA_ARGS__);          \
-        assert(!"Unreachable code"); \
-        std::abort();                 \
+namespace mle {
+/// Logs the message, writes the crash report and ends the program.
+[[noreturn]] void crash(const std::string& msg, const std::source_location& loc = std::source_location::current());
+
+namespace detail {
+template <typename T>
+constexpr bool passed(const T& v) {
+    if constexpr (std::same_as<T, Result>) {
+        return !isError(v);
+    } else {
+        return static_cast<bool>(v);
     }
+}
+
+inline std::string failMessage(const char* what) {
+    return what;
+}
+
+template <typename... Args>
+std::string failMessage(const char* what, fmt::format_string<Args...> fmt_str, Args&&... args) {
+    return fmt::format("{} ({})", fmt::format(fmt_str, std::forward<Args>(args)...), what);
+}
+}  // namespace detail
+
+/// Value of an Expected that cannot be an error here. Ends the program when it is.
+template <typename T>
+[[nodiscard]] T unwrap(Expected<T>&& e, const std::source_location& loc = std::source_location::current()) {
+    if (!e.has_value()) {
+        crash(fmt::format("Unwrapping an error: {}", e.error()), loc);
+    }
+    return std::move(e).value();
+}
+
+/// Ends the program when the result is an error.
+inline void check(Result res, const std::source_location& loc = std::source_location::current()) {
+    if (isError(res)) {
+        crash(fmt::format("Check error: {}", res), loc);
+    }
+}
+}  // namespace mle
+
+/// Ends the program with a formatted message.
+#define MLE_CRASH(...) mle::crash(fmt::format(__VA_ARGS__))
+
+/// Always checked, in release builds too: MLE_CHECK(cond) or MLE_CHECK(cond, "format", args...).
+/// cond can be anything with a bool value, or a Result.
+#define MLE_CHECK(cond, ...)                                                                         \
+    do {                                                                                             \
+        if (!mle::detail::passed(cond)) [[unlikely]] {                                               \
+            mle::crash(mle::detail::failMessage("Check failed: " #cond __VA_OPT__(, ) __VA_ARGS__)); \
+        }                                                                                            \
+    } while (false)
+
+/// Catches programmer errors in debug builds. Release builds skip it, so cond must not have side effects.
+/// Never use it for files, scripts or anything else a player or modder can change.
+#ifdef MLE_IS_DEBUG_BUILD
+#define MLE_ASSERT(cond, ...)                                                                            \
+    do {                                                                                                 \
+        if (!mle::detail::passed(cond)) [[unlikely]] {                                                   \
+            mle::crash(mle::detail::failMessage("Assertion failed: " #cond __VA_OPT__(, ) __VA_ARGS__)); \
+        }                                                                                                \
+    } while (false)
 #else
-#define MLE_UNREACHABLE_LOG(...) std::unreachable();
+#define MLE_ASSERT(cond, ...)                                            \
+    do {                                                                 \
+        if constexpr (false) {                                           \
+            (void)mle::detail::passed(cond);                             \
+            __VA_OPT__((void)mle::detail::failMessage("", __VA_ARGS__);) \
+        }                                                                \
+    } while (false)
 #endif
-// TODO: Maybe Core::i().unrecoverable(__VA_ARGS__); This is worse. But better for trace in user builds...
 
-/**
- * @def MLE_UNREACHABLE_TODO
- * @brief Marks a code section as a TODO and indicates it is currently unreachable.
- */
-#define MLE_TODO MLE_UNREACHABLE_LOG("TODO")
-
-/**
- * @def MLE_UNREACHABLE
- * @brief Indicates that a code path is unreachable.
- * BE CAREFUL! Use this only for UNREACHABLE code.
- */
-#define MLE_UNREACHABLE MLE_UNREACHABLE_LOG("Unreachable code reached.")
-
-/**
- * @def MLE_ASSERT_LOG(cond, ...)
- * @brief Asserts a condition and logs a message if the assertion fails.
- *
- * @param cond The condition to assert.
- * @param ... The message to log if the assertion fails.
- */
-#define MLE_ASSERT_LOG(cond, ...)         \
-    if (!(cond)) {                        \
-        MLE_UNREACHABLE_LOG(__VA_ARGS__); \
-    }
-
-/**
- * @def MLE_ASSERT(cond)
- * @brief Asserts a condition and logs a default message if the assertion fails.
- *
- * @param cond The condition to assert.
- */
-#define MLE_ASSERT(cond) MLE_ASSERT_LOG(cond, "Assertion failed: {}", #cond)
-
-#define MLE_ASSERT_RESULT(result)                                               \
-    {                                                                           \
-        auto aux_result = result;                                               \
-        MLE_ASSERT_LOG(!isError(aux_result), "Result is error: {}", aux_result) \
-    }
-
-/// @}
+/// For the end of a switch over all values and similar. Reaching it is undefined behaviour in release builds!
+#ifdef MLE_IS_DEBUG_BUILD
+#define MLE_UNREACHABLE mle::crash("Unreachable code reached.")
+#else
+#define MLE_UNREACHABLE std::unreachable()
+#endif

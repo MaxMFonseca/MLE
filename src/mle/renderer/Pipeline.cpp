@@ -38,7 +38,7 @@ Pipeline::~Pipeline() {
 void Pipeline::init(const CI& ci) {
     MLE_D("Building pipeline");
 
-    MLE_ASSERT(ci.vertex_shader || ci.fragment_shader || ci.compute_shader);
+    MLE_CHECK(ci.vertex_shader || ci.fragment_shader || ci.compute_shader);
 
     createPipelineLayout(ci);
 
@@ -64,8 +64,8 @@ void Pipeline::createPipelineLayout(const CI& ci) {
         for (const auto& [name, desc] : s->getDescriptors()) {
             auto [it, inserted] = descriptors_.try_emplace(name, desc);
             if (!inserted) {
-                MLE_ASSERT(it->second.set == desc.set);
-                MLE_ASSERT(it->second.binding == desc.binding);
+                MLE_CHECK(it->second.set == desc.set);
+                MLE_CHECK(it->second.binding == desc.binding);
                 it->second.members.insert(desc.members.begin(), desc.members.end());
             }
         }
@@ -110,7 +110,7 @@ void Pipeline::createPipelineLayout(const CI& ci) {
             sorted_set_layouts.emplace_back(set_layouts.at(owned_idx).second);
             owned_idx++;
         } else {
-            MLE_UNREACHABLE_LOG("Descriptor set layout missing for set {}", i);
+            MLE_CRASH("Descriptor set layout missing for set {}", i);
         }
     }
 
@@ -122,8 +122,8 @@ void Pipeline::createPipelineLayout(const CI& ci) {
     if ((ci.compute_shader != nullptr) && ci.compute_shader->getPushConstantRange().size != 0U) {
         pc_ranges_.push_back(ci.compute_shader->getPushConstantRange());
         pc_fields_ = ci.compute_shader->getPushConstantFields();
-        MLE_ASSERT_LOG(pc_ranges_.front().offset == 0,
-                       "Compute shader push constant offset must be 0, add layout(offset = 0) to the first line of your compute shader pc block.");
+        MLE_CHECK(pc_ranges_.front().offset == 0,
+                  "Compute shader push constant offset must be 0, add layout(offset = 0) to the first line of your compute shader pc block.");
     } else {
         const bool has_vertex_pc = ci.vertex_shader != nullptr && ci.vertex_shader->getPushConstantRange().size != 0U;
         const bool has_fragment_pc = ci.fragment_shader != nullptr && ci.fragment_shader->getPushConstantRange().size != 0U;
@@ -140,13 +140,13 @@ void Pipeline::createPipelineLayout(const CI& ci) {
                 pc_ranges_.back().stageFlags |= fragment_range.stageFlags;
                 pc_fields_ = vertex_fields;
             } else {
-                MLE_ASSERT_LOG(!pushConstantRangesOverlap(vertex_range, fragment_range),
-                               "Vertex and fragment push constant ranges overlap but are not an exact reflected match. Vertex offset/size: {}/{}, "
-                               "fragment offset/size: {}/{}.",
-                               vertex_range.offset, vertex_range.size, fragment_range.offset, fragment_range.size);
-                MLE_ASSERT_LOG(pushConstantRangeEnd(vertex_range) == fragment_range.offset,
-                               "Push constant offset mismatch, add layout(offset = {}) to the first line of your frag shader pc block.",
-                               pushConstantRangeEnd(vertex_range));
+                MLE_CHECK(!pushConstantRangesOverlap(vertex_range, fragment_range),
+                          "Vertex and fragment push constant ranges overlap but are not an exact reflected match. Vertex offset/size: {}/{}, "
+                          "fragment offset/size: {}/{}.",
+                          vertex_range.offset, vertex_range.size, fragment_range.offset, fragment_range.size);
+                MLE_CHECK(pushConstantRangeEnd(vertex_range) == fragment_range.offset,
+                          "Push constant offset mismatch, add layout(offset = {}) to the first line of your frag shader pc block.",
+                          pushConstantRangeEnd(vertex_range));
 
                 pc_ranges_.push_back(vertex_range);
                 pc_ranges_.push_back(fragment_range);
@@ -166,7 +166,7 @@ void Pipeline::createPipelineLayout(const CI& ci) {
     for (const auto& range : pc_ranges_) {
         pc_size = std::max(pc_size, pushConstantRangeEnd(range));
     }
-    MLE_ASSERT_LOG(pc_size <= 128, "Push constant size too large: {}", pc_size);
+    MLE_CHECK(pc_size <= 128, "Push constant size too large: {}", pc_size);
     pc_size_ = as<u8>(pc_size);
 
     pipeline_layout_ci.setPushConstantRanges(pc_ranges_);
@@ -175,7 +175,7 @@ void Pipeline::createPipelineLayout(const CI& ci) {
 }
 
 void Pipeline::createComputePipeline(const CI& ci) {
-    MLE_ASSERT_LOG(ci.compute_shader, "Compute shader must be set");
+    MLE_CHECK(ci.compute_shader, "Compute shader must be set");
 
     compute_ = true;
 
@@ -194,9 +194,9 @@ void Pipeline::createComputePipeline(const CI& ci) {
 }
 
 void Pipeline::createGraphicsPipeline(const CI& ci) {
-    MLE_ASSERT_LOG(ci.vertex_shader, "Vertex shader must be set");
-    MLE_ASSERT_LOG(ci.blend_attachments.size() == ci.color_attachment_formats.size(),
-                   "Number of blend attachments must match the number of color attachment formats");
+    MLE_CHECK(ci.vertex_shader, "Vertex shader must be set");
+    MLE_CHECK(ci.blend_attachments.size() == ci.color_attachment_formats.size(),
+              "Number of blend attachments must match the number of color attachment formats");
 
     first_instance_binding_ = ci.vertex_shader->getFirstInstanceAttributeLocation();
 
@@ -358,7 +358,7 @@ const Shader::PushConstantField& Pipeline::getPushConstantField(std::string_view
         }
     }
 
-    MLE_UNREACHABLE_LOG("Push constant field not found: {}", name);
+    MLE_CRASH("Push constant field not found: {}", name);
 }
 
 const Shader::ShaderDescriptor& Pipeline::getDescriptor(std::string_view name) const {
@@ -367,7 +367,7 @@ const Shader::ShaderDescriptor& Pipeline::getDescriptor(std::string_view name) c
         return it->second;
     }
 
-    MLE_UNREACHABLE_LOG("Descriptor not found: {}", name);
+    MLE_CRASH("Descriptor not found: {}", name);
 }
 
 const Shader::ShaderMember& Pipeline::getDescriptorMember(std::string_view desc_name, std::string_view member_name) const {
@@ -377,7 +377,7 @@ const Shader::ShaderMember& Pipeline::getDescriptorMember(std::string_view desc_
         return it->second;
     }
 
-    MLE_UNREACHABLE_LOG("Descriptor member not found: {}::{}", desc_name, member_name);
+    MLE_CRASH("Descriptor member not found: {}::{}", desc_name, member_name);
 }
 
 PipelineHnd Pipeline::createHnd(const CI& ci) {

@@ -9,12 +9,12 @@
 
 namespace mle::ui::comp {
 void Background::apply(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     e.patchOrEmplace<Background>([&](Background& bg) { bg.set(obj); });
 }
 
 void Table::apply(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     if (!e.has<Table>()) {
         auto& nt = e.emplace<Table>();
         if (obj.is<sol::table>()) {
@@ -93,7 +93,7 @@ void ListenEvents::addListener(const Entt& e, const std::string& event_name, sol
 }
 
 void ListenEvents::set(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     clear();
 
     if (!lua::valid<sol::table>(obj)) {
@@ -135,7 +135,7 @@ void RenderScale::apply(const Entt& e, const sol::object& obj) {
 };
 
 void ID::apply(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(lua::valid<std::string>(obj));
+    MLE_CHECK(lua::valid<std::string>(obj));
     e.patchOrEmplace<ID>([&](ID& id) { id.o = lua::as<std::string>(obj); });
 };
 
@@ -192,12 +192,12 @@ sol::object Tags::get(const Entt& ew, const sol::object& /*params*/) {
 }
 
 void Layer::apply(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(lua::valid<int>(obj));
+    MLE_CHECK(lua::valid<int>(obj));
     e.patchOrEmplace<Layer>([&](Layer& layer) { layer.layer = obj.as<int>(); });
 };
 
 void Functions::apply(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     lua::assertIs<sol::table>(obj);
 
     e.patchOrEmplace<Functions>([&](Functions& funcs) {

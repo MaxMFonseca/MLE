@@ -34,7 +34,7 @@ inline bool valid(const sol::object& obj) {
 template <typename T>
 inline void assertIs(const sol::object& obj) {
     if (!valid<T>(obj)) {
-        Core::i().unrecoverable("Object is not valid or not of type {}", obj.get_type());
+        MLE_CRASH("Object is not valid or not of type {}", obj.get_type());
     }
 }
 
@@ -297,7 +297,7 @@ inline bool tryGetIdx(const sol::table& table, int idx, T& out) {
  */
 template <>
 inline vec2f as(const sol::object& o) {
-    MLE_ASSERT(o.valid());
+    MLE_CHECK(o.valid());
 
     if (o.is<vec2f>()) {
         return o.as<vec2f>();
@@ -311,7 +311,7 @@ inline vec2f as(const sol::object& o) {
         return out;
     }
 
-    MLE_UNREACHABLE_LOG("Cannot convert to vec2f from {}", o.get_type());
+    MLE_CRASH("Cannot convert to vec2f from {}", o.get_type());
 }
 
 /**
@@ -358,7 +358,7 @@ inline bool tryAs(const sol::object& o, vec2f& out) {
  */
 template <>
 inline vec2i as(const sol::object& o) {
-    MLE_ASSERT(o.valid());
+    MLE_CHECK(o.valid());
 
     if (o.is<vec2i>()) {
         return o.as<vec2i>();
@@ -372,7 +372,7 @@ inline vec2i as(const sol::object& o) {
         return out;
     }
 
-    MLE_UNREACHABLE_LOG("Cannot convert to vec2i from {}", o.get_type());
+    MLE_CRASH("Cannot convert to vec2i from {}", o.get_type());
 }
 
 /**
@@ -409,7 +409,7 @@ inline bool tryAs(const sol::object& o, vec2i& out) {
 /// Overload for Recti type.
 template <>
 inline Recti as(const sol::object& o) {
-    MLE_ASSERT(o.valid());
+    MLE_CHECK(o.valid());
 
     if (o.is<Recti>()) {
         return o.as<Recti>();
@@ -420,13 +420,13 @@ inline Recti as(const sol::object& o) {
         return {x, y, w, h};
     }
 
-    MLE_UNREACHABLE_LOG("Cannot convert to Recti from {}", o.get_type());
+    MLE_CRASH("Cannot convert to Recti from {}", o.get_type());
 }
 
 /// Overload for Rectf type.
 template <>
 inline Rectf as(const sol::object& o) {
-    MLE_ASSERT(o.valid());
+    MLE_CHECK(o.valid());
 
     if (o.is<Rectf>()) {
         return o.as<Rectf>();
@@ -437,7 +437,7 @@ inline Rectf as(const sol::object& o) {
         return {x, y, w, h};
     }
 
-    MLE_UNREACHABLE_LOG("Cannot convert to Rectf from {}", o.get_type());
+    MLE_CRASH("Cannot convert to Rectf from {}", o.get_type());
 }
 
 /**
@@ -451,7 +451,7 @@ inline Rectf as(const sol::object& o) {
  */
 template <>
 inline vec3f as(const sol::object& o) {
-    MLE_ASSERT(o.valid());
+    MLE_CHECK(o.valid());
 
     if (o.is<vec3f>()) {
         return o.as<vec3f>();
@@ -465,7 +465,7 @@ inline vec3f as(const sol::object& o) {
         return out;
     }
 
-    MLE_UNREACHABLE_LOG("Cannot convert to vec3f from {}", o.get_type());
+    MLE_CRASH("Cannot convert to vec3f from {}", o.get_type());
 }
 
 /**
@@ -510,7 +510,7 @@ inline bool tryAs(const sol::object& o, vec3f& out) {
  */
 template <>
 inline vec4f as(const sol::object& o) {
-    MLE_ASSERT(o.valid());
+    MLE_CHECK(o.valid());
 
     if (o.is<vec4f>()) {
         return o.as<vec4f>();
@@ -524,7 +524,7 @@ inline vec4f as(const sol::object& o) {
         return out;
     }
 
-    MLE_UNREACHABLE_LOG("Cannot convert to vec4f from {}", o.get_type());
+    MLE_CRASH("Cannot convert to vec4f from {}", o.get_type());
 }
 
 /**
@@ -569,7 +569,7 @@ inline bool tryAs(const sol::object& o, vec4f& out) {
  */
 template <>
 inline mat2f as(const sol::object& o) {
-    MLE_ASSERT(o.valid());
+    MLE_CHECK(o.valid());
 
     if (o.is<mat2f>()) {
         return o.as<mat2f>();
@@ -583,7 +583,7 @@ inline mat2f as(const sol::object& o) {
         return out;
     }
 
-    MLE_UNREACHABLE_LOG("Cannot convert to mat2f from {}", o.get_type());
+    MLE_CRASH("Cannot convert to mat2f from {}", o.get_type());
 }
 
 /**
@@ -628,7 +628,7 @@ inline bool tryAs(const sol::object& o, mat2f& out) {
  */
 template <>
 inline mat4f as(const sol::object& o) {
-    MLE_ASSERT(o.valid());
+    MLE_CHECK(o.valid());
 
     if (o.is<mat4f>()) {
         return o.as<mat4f>();
@@ -643,7 +643,7 @@ inline mat4f as(const sol::object& o) {
         return out;
     }
 
-    MLE_UNREACHABLE_LOG("Cannot convert to mat4f from {}", o.get_type());
+    MLE_CRASH("Cannot convert to mat4f from {}", o.get_type());
 }
 
 /**

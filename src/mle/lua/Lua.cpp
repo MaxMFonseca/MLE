@@ -1,8 +1,9 @@
 #include "Lua.h"
 
 #include "mle/core/Assert.h"
-#include "mle/core/Core.h"
+#include "mle/core/Consts.h"
 #include "mle/core/Logger.h"
+#include "mle/core/Paths.h"
 #include "mle/math/LuaUTMathTypes.h"
 #include "mle/utils/File.h"
 #include "mle/utils/LuaUTUtils.h"
@@ -17,7 +18,11 @@ inline void atLuaPanic(sol::optional<std::string> maybe_msg) {
     } else if (!maybe_msg) {
         MLE_C("Lua provided no error message.");
     }
-    Core::i().unrecoverable("Lua panic occurred! aborting application.");
+    MLE_CRASH("Lua panic occurred! aborting application.");
+}
+
+Path luaDir() {
+    return Paths::i().res() / ResPath::LUA;
 }
 }  // namespace
 
@@ -29,11 +34,11 @@ void Lua::init() {
     sol_.open_libraries(sol::lib::base, sol::lib::package, sol::lib::jit, sol::lib::math, sol::lib::string, sol::lib::table);
 
     if (!sol_["jit"].valid()) {
-        Core::i().unrecoverable("Lua JIT is not available!");
+        MLE_CRASH("Lua JIT is not available!");
     }
 
     auto package_path = sol_["package"]["path"];
-    package_path = package_path.get<std::string>() + ";res/lua/?.lua";
+    package_path = package_path.get<std::string>() + ";" + (luaDir() / "?.lua").string();
 
     MLE_D("{}", sol_["_VERSION"].get<std::string>());
     MLE_D("{}", sol_["jit"]["version"].get<std::string>());
@@ -49,34 +54,32 @@ void Lua::init() {
 }
 
 sol::object Lua::require(const std::string& module_name) {
-    MLE_ASSERT_LOG(!module_name.empty(), "Module name must not be empty");
+    MLE_CHECK(!module_name.empty(), "Module name must not be empty");
 
-    sol::object res;
     MLE_D("Requiring Lua module: {}", module_name);
-    if (module_name.ends_with(".lua")) {
-        res = sol_.script_file("res/lua/" + module_name);
-    } else {
-        res = sol_.script_file("res/lua/" + module_name + ".lua");
+    auto path = luaDir() / module_name;
+    if (!module_name.ends_with(".lua")) {
+        path += ".lua";
     }
-
-    return res;
+    return sol_.script_file(path.string());
 }
 
 sol::object Lua::requirePath(const std::string& path) {
-    MLE_ASSERT_LOG(!path.empty(), "Path must not be empty");
-    MLE_ASSERT_LOG(path.ends_with(".lua"), "Path must end with .lua");
+    MLE_CHECK(!path.empty(), "Path must not be empty");
+    MLE_CHECK(path.ends_with(".lua"), "Path must end with .lua");
 
     MLE_D("Requiring Lua module: {}", path);
     return sol_.script_file(path);
 }
 
 Expected<sol::object> Lua::tryRequire(const std::string& module_name) {
-    MLE_ASSERT_LOG(!module_name.empty(), "Module name must not be empty");
-    MLE_ASSERT_LOG(!module_name.ends_with(".lua"), "Module name must not end with .lua");
+    MLE_CHECK(!module_name.empty(), "Module name must not be empty");
+    MLE_CHECK(!module_name.ends_with(".lua"), "Module name must not end with .lua");
 
     MLE_D("Trying to require Lua module: {}", module_name);
 
-    Path path = "res/lua/" + module_name + ".lua";
+    auto path = luaDir() / module_name;
+    path += ".lua";
     if (!std::filesystem::exists(path)) {
         MLE_D("Lua module '{}' does not exist at path '{}'", module_name, path);
         return std::unexpected(Result::NOT_FOUND);

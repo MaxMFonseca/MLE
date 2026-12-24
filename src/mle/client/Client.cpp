@@ -3,12 +3,10 @@
 #include <chrono>
 
 #include "mle/audio/AudioEngine.h"
-#include "mle/audio/Types.h"
-#include "mle/audio/Utils.h"
-#include "mle/client/ShutdownSequence.h"
 #include "mle/client/layers/PerfLayer.h"
 #include "mle/client/layers/TerminalLayer.h"
 #include "mle/core/Assert.h"
+#include "mle/core/Console.h"
 #include "mle/core/Logger.h"
 #include "mle/core/PerfTracker.h"
 #include "mle/renderer/Image.h"
@@ -22,10 +20,6 @@
 
 namespace mle {
 void Client::init() {
-    static bool initialized = false;
-    MLE_ASSERT_LOG(!initialized, "Client already initialized!");
-    initialized = true;
-
     MLE_I("MLE Client initializing...");
 
     MLE_I("Lua init");
@@ -45,26 +39,24 @@ void Client::init() {
         Client::i().requestStop();
     };
 
+    AudioEngine::addLuaBinding();
     lua::makeUTGUI(lua_);
+    ui::system::LuaElementOps::init(lua_);
 
     // FIXME: color cache should handle this table
-    MLE_D("Creaging colors table");
+    MLE_D("Creating colors table");
     auto colors_table = lua_.createTable("Colors");
     color_cache_.fillTable(colors_table);
     MLE_T(colors_table);
 
-    MLE_I("Window init");
-    Window::i().init();
-
-    MLE_I("AudioEngine init");
-    Core::i().check(AudioEngine::i().init(), "Failed to initialize AudioEngine");
-
-    mle::AudioEngine::addLuaBinding();
-
     window_close_el_ = Window::i().getED().makeListener<window::ev::Close>([this](const auto&) { requestStop(); });
+    stop_cmd_ = std::make_unique<ConCmd>("stop", "Ends the game", [this](const ConArgs&) { requestStop(); });
 
-    state_ = SystemState::INITIALIZED;
     MLE_I("MLE Client initialized successfully.");
+}
+
+void Client::shutdown() {
+    MLE_I("MLE Client shut down after {:.1f}s", running_sw_.elapsedSecFloat());
 }
 
 void Client::addPerfLayer() {
@@ -85,17 +77,9 @@ void Client::run() {
     constexpr std::uint32_t MAX_CATCH_UP = 5;
     constexpr auto SLEEP_GUARD = 200'000ns;
 
-    state_ = SystemState::RUNNING;
-
     running_sw_.reset();
 
     simulation_clock_.start(client::SimulationClock::Clock::now());
-
-    Stopwatch test_sw;
-    AudioEngine::i().enqueueCmd(audio::cmd::Load{
-        .name = "mle/t",
-        .stream = false,
-    });
 
     if (!next_game_layer_) {
         MLE_W("No initial game layer set! Pushing empty layer.");
@@ -105,18 +89,11 @@ void Client::run() {
     addPerfLayer();
     addTerminalLayer();
 
-    while (state_ == SystemState::RUNNING) {
+    while (!stop_requested_.load(std::memory_order_relaxed)) {
         client_table_["time"] = running_sw_.elapsedSecFloat();
 
         const auto now = client::SimulationClock::Clock::now();
         simulation_clock_.runDueUpdates(now, MAX_CATCH_UP, [this](const client::UpdateTiming& timing) { update(timing); });
-
-        // if (test_sw.elapsedMSFloat() > 33) {
-        //     test_sw.reset();
-        //     AudioEngine::i().enqueueCmd(audio::cmd::PlayOneShot{
-        //         .sound_id = entt::hashed_string{"mle/t"},
-        //     });
-        // }
 
         const auto sleep_time = simulation_clock_.nextScheduledTime() - client::SimulationClock::Clock::now();
         if (sleep_time > SLEEP_GUARD) {
@@ -124,14 +101,15 @@ void Client::run() {
         }
     }
 
-    MLE_I("MLE client stopping...");
-    shutdown();
+    shutdownLayers();
 }
 
 void Client::update(const client::UpdateTiming& timing) {
     MLE_PERF_SCOPE("ClientUpdate");
 
     checkNextGameLayer();
+    Console::i().dispatchChanges();
+    Console::i().runCommandLine();
 
     Window::i().poolEvents();
     UserInputManager::i().update();
@@ -164,39 +142,33 @@ void Client::update(const client::UpdateTiming& timing) {
     UserInputManager::i().lateUpdate();
 }
 
-void Client::shutdown() {
-    MLE_I("MLE Client shutting down after {}s", running_sw_.elapsedSecFloat());
+void Client::shutdownLayers() {
+    MLE_I("Shutting down the layers");
     Renderer::i().stop();
-    Stopwatch sw;
-    client::shutdownLayersBeforeAudio(
-        [this] {
-            std::scoped_lock lock(game_layer_render_mutex_);
-            if (game_layer_) {
-                MLE_I("Shutting down current game layer");
-                game_layer_->shutdown();
-                game_layer_.reset();
-            }
-            next_game_layer_.reset();
-            game_layer_table_ = sol::nil;
-        },
-        [this] {
-            std::scoped_lock lock(debug_layers_render_mutex_);
-            for (auto& [_, dl] : debug_layers_) {
-                dl->shutdown();
-            }
-            debug_layers_.clear();
-            debug_layers_to_remove_.clear();
-        },
-        [] { AudioEngine::i().shutdown(); });
+
+    std::scoped_lock lock(game_layer_render_mutex_, debug_layers_render_mutex_);
+    if (game_layer_) {
+        game_layer_->shutdown();
+        game_layer_.reset();
+    }
+    next_game_layer_.reset();
+    game_layer_table_ = sol::nil;
+
+    for (auto& [_, dl] : debug_layers_) {
+        dl->shutdown();
+    }
+    debug_layers_.clear();
+    debug_layers_to_remove_.clear();
+
     for (auto& cb : shutdown_callbacks_) {
         cb();
     }
-    MLE_I("MLE Client shut down successfully after {}s", sw.elapsedSecFloat());
+    shutdown_callbacks_.clear();
 }
 
 void Client::requestStop() {
     MLE_I("Client Stop requested!");
-    state_ = SystemState::STOPPING;
+    stop_requested_.store(true, std::memory_order_relaxed);
 }
 
 void Client::checkNextGameLayer() {

@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "Types.h"
+#include "mle/core/Service.h"
 #include "mle/math/Types2D.h"
 #include "mle/utils/Stopwatch.h"
 #include "mle/utils/Types.h"
@@ -131,9 +132,12 @@ class ScrollListener final {
 };
 
 class UserInputManager {
-    MLE_SINGLETON(UserInputManager)
+    MLE_SERVICE(UserInputManager)
 
   public:
+    void init() {}
+    void shutdown() {}
+
     void update();
     void lateUpdate();
 
@@ -159,8 +163,6 @@ class UserInputManager {
     friend KeyListener;
     friend TextListener;
     friend ScrollListener;
-
-    void init();
 
     void setCursorPos(const vec2d& pos);
     void setScrollOffset(f64 offset);

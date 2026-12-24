@@ -2,6 +2,8 @@
 
 #include "VkCtx.h"
 #include "mle/core/Consts.h"
+#include "mle/core/Logger.h"
+#include "mle/core/Paths.h"
 #include "mle/renderer/GLTF.h"
 
 namespace mle {
@@ -37,6 +39,7 @@ void Renderer::shutdown() {
         return;
     }
 
+    frame_renderer_.stopRun();  // Its thread uses everything below.
     command_manager_.waitDeviceIdle();
 
     animation_cache_.shutdown();
@@ -79,8 +82,7 @@ void Renderer::addMeshPack(const GLTF& gltf, std::string_view name) {
 }
 
 void Renderer::addMeshPack(const std::string& name) {
-    Path path = ResPath::RES;
-    path /= ResPath::MODELS;
+    Path path = Paths::i().res() / ResPath::MODELS;
     path /= name;
     if (path.extension() == "") {
         path += ".glb";

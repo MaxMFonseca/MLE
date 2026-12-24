@@ -113,9 +113,9 @@ void TextBox::onCtrlC() {
         return;
     }
 
-    MLE_ASSERT_LOG(selection_start_ <= text_.size(), "Selection start out of bounds");
-    MLE_ASSERT_LOG(selection_end_ <= text_.size(), "Selection end out of bounds");
-    MLE_ASSERT_LOG(selection_start_ <= selection_end_, "Selection start greater than end");
+    MLE_ASSERT(selection_start_ <= text_.size(), "Selection start out of bounds");
+    MLE_ASSERT(selection_end_ <= text_.size(), "Selection end out of bounds");
+    MLE_ASSERT(selection_start_ <= selection_end_, "Selection start greater than end");
 
     auto selected = toUtf8(text_.substr(selection_start_, selection_end_ - selection_start_));
     SDL_SetClipboardText(selected.c_str());
@@ -340,7 +340,7 @@ std::string TextBox::makeSelectionString() {
 }
 
 void TextBox::endChange() {
-    MLE_ASSERT_LOG(changing_ > 0, "Mismatched beginChange/endChange calls!");
+    MLE_ASSERT(changing_ > 0, "Mismatched beginChange/endChange calls!");
 
     changing_--;
 

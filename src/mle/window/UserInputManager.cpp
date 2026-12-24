@@ -413,13 +413,13 @@ bool UserInputManager::isCursorInside(const Rectf& rect) {
     if (!mouse_inside_window_) {
         return false;
     }
-    return rect.intersect(cursor_pos_);
+    return rect.contains(cursor_pos_);
 }
 
 bool UserInputManager::isCursorInsideNormalized(const Rectf& rect) {
     if (!mouse_inside_window_) {
         return false;
     }
-    return rect.intersect(cursor_pos_normalized_);
+    return rect.contains(cursor_pos_normalized_);
 }
 }  // namespace mle

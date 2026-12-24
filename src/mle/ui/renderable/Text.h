@@ -27,7 +27,7 @@ struct TextPacket : public RenderablePacketI {
     BufferHnd chars_buffer;
     std::vector<PerImageData> per_image_data;
 
-    Color color = Color::ONE;
+    Color color = Color::WHITE;
     Color border_color = Color::ZERO;
     f32 border_thickness = 0.F;
     bool bold = false;
@@ -43,7 +43,7 @@ struct TextPacket : public RenderablePacketI {
 struct Text : public RenderableI {
     std::u32string text;
     entt::id_type font_id{};
-    Color color = Color::ONE;
+    Color color = Color::WHITE;
     Color border_color = Color::ZERO;
     f32 border_thickness = 0.F;
     bool bold = false;

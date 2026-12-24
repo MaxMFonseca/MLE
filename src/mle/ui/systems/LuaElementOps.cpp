@@ -65,7 +65,7 @@ void LuaElementOps::applyTable(const Entt& ew, const sol::table& table) {
 
 void LuaElementOps::applyObj(const Entt& ew, const std::string& key, const sol::object& obj) {
     if (key == "comp") {
-        MLE_ASSERT_LOG(lua::valid<sol::table>(obj), "Invalid 'comp' value for entity {}. Expected table.", ew.fullName());
+        MLE_CHECK(lua::valid<sol::table>(obj), "Invalid 'comp' value for entity {}. Expected table.", ew.fullName());
         auto comp_table = lua::as<sol::table>(obj);
         ew.applyTable(comp_table);
     } else {
@@ -88,23 +88,18 @@ sol::object LuaElementOps::getKey(const Entt& ew, const std::string& key, const 
 };
 
 void LuaElementOps::addApplyKeyHandler(const std::string& key, ApplyKeyFn fn) {
-    MLE_ASSERT_LOG(!apply_key_handlers_.contains(key), "Key handler for '{}' already exists!", key);
+    MLE_CHECK(!apply_key_handlers_.contains(key), "Key handler for '{}' already exists!", key);
     apply_key_handlers_[key] = fn;
 };
 
 void LuaElementOps::addGetKeyHandler(const std::string& key, GetKeyFn fn) {
-    MLE_ASSERT_LOG(!get_key_handlers_.contains(key), "Get key handler for '{}' already exists!", key);
+    MLE_CHECK(!get_key_handlers_.contains(key), "Get key handler for '{}' already exists!", key);
     get_key_handlers_[key] = fn;
 };
 
-void LuaElementOps::init() {
-    static bool initialized = false;
-    if (initialized) {
-        return;
-    }
-    initialized = true;
-
-    auto& lua = Client::i().lua();
+void LuaElementOps::init(Lua& lua) {
+    apply_key_handlers_.clear();
+    get_key_handlers_.clear();
 
     auto ut = lua.newUsertype<Entt>("mle_ui_Entt", sol::no_constructor);
     ut["apply"] = &Entt::apply;

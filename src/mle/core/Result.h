@@ -1,71 +1,40 @@
-/**
- * @file Result.h
- * @brief Result codes and helpers for engine operations.
- *
- * Defines a generic Result enum for status reporting across engine components,
- * including utility functions for error classification and string conversion.
- */
-
 #pragma once
 
 #include <expected>
-#include <utility>
 
-#include "mle/math/Types.h"
+#include "mle/utils/Enum.h"
 
 namespace mle {
-
-/// Represents the outcome of an operation.
+/// Represents the outcome of an operation. Everything from NOK on is an error.
 enum class [[nodiscard]] Result : u8 {
     OK,                        ///< Operation succeeded.
     TIMEOUT,                   ///< Operation timed out.
-    SWAPCHAIN_NOT_VISIBLE,     ///< Swapchain is not visible, e.g., window minimized or not focused.
-    FRAME_SKIP,                ///< Frame was skipped, e.g., due to swapchain not being visible.
-    NOT_READY,                 ///< Resource or operation not ready yet, e.g., waiting for GPU.
+    SWAPCHAIN_NOT_VISIBLE,     ///< Swapchain is not visible, e.g. the window is minimized.
+    FRAME_SKIP,                ///< Frame was skipped, e.g. because the swapchain is not visible.
+    NOT_READY,                 ///< Resource or operation not ready yet, e.g. waiting for the GPU.
     CURSOR_NOT_INSIDE_WINDOW,  ///< Cursor is not inside the window.
     DISABLED,                  ///< Feature is disabled.
+    CANCELLED,                 ///< Somebody stopped the operation before it was done.
 
-    NOK,                ///< Generic Error. Try to avoid. Bad practice! Adding new fields here is easy!
+    NOK,                ///< Generic error. Try to avoid. Bad practice! Adding new values here is easy!
     INVALID_ARGUMENT,   ///< Invalid argument provided.
-    OUT_OR_RANGE,       ///< Value out of acceptable range.
+    OUT_OF_RANGE,       ///< Value out of acceptable range.
     NOT_FOUND,          ///< Requested resource not found.
-    FAILED_TO_OPEN,     ///< Failed to open a resource (e.g., file, network).
+    FAILED_TO_OPEN,     ///< Failed to open a resource (e.g. file, network).
+    FAILED_TO_WRITE,    ///< Failed to write a file, e.g. because the disk is full.
     ALLOCATION_FAILED,  ///< Memory allocation failed.
-    FAILED_TO_CREATE,   ///< Failed to create a resource (e.g., texture, buffer).
+    FAILED_TO_CREATE,   ///< Failed to create a resource (e.g. texture, buffer).
     INVALID_TYPE,       ///< Invalid type encountered.
+    PARSE_ERROR,        ///< Text or data is not in the expected format.
+    CORRUPTED,          ///< Data does not match its checksum.
+    VERSION_MISMATCH,   ///< Data was written by an incompatible version.
+    UNSUPPORTED,        ///< The hardware, driver or system cannot do this.
+    DEVICE_LOST,        ///< The graphics device is gone.
     OAL_ERROR,          ///< OpenAL error occurred.
 };
 
-/// Converts a Result value to a string literal.
-static constexpr const char* toString(Result result) {
-    // clang-format off
-#define CASE(x) case Result::x: return #x // NOLINT
-    // clang-format on
-    switch (result) {
-        CASE(OK);
-        CASE(TIMEOUT);
-        CASE(SWAPCHAIN_NOT_VISIBLE);
-        CASE(FRAME_SKIP);
-        CASE(NOT_READY);
-        CASE(CURSOR_NOT_INSIDE_WINDOW);
-        CASE(DISABLED);
-
-        CASE(NOK);
-        CASE(INVALID_ARGUMENT);
-        CASE(OUT_OR_RANGE);
-        CASE(NOT_FOUND);
-        CASE(FAILED_TO_OPEN);
-        CASE(ALLOCATION_FAILED);
-        CASE(FAILED_TO_CREATE);
-        CASE(INVALID_TYPE);
-        CASE(OAL_ERROR);
-    }
-    std::unreachable();
-#undef CASE
-}
-
 /// Returns true if the result indicates an error.
-static constexpr bool isError(Result result) {
+[[nodiscard]] constexpr bool isError(Result result) {
     return result >= Result::NOK;
 }
 
@@ -74,12 +43,10 @@ template <typename T>
 using Expected = std::expected<T, Result>;
 }  // namespace mle
 
-namespace fmt {
-template <>
-struct formatter<mle::Result> : formatter<std::string> {
-    template <typename FormatContext>
-    constexpr auto format(mle::Result result, FormatContext& ctx) const {
-        return format_to(ctx.out(), "{}", toString(result));
-    }
-};
-}  // namespace fmt
+/// Returns the error to the caller when expr, a Result, is one.
+#define MLE_TRY(expr)                                           \
+    do {                                                        \
+        if (const mle::Result try_r = (expr); isError(try_r)) { \
+            return try_r;                                       \
+        }                                                       \
+    } while (false)

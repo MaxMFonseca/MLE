@@ -1,9 +1,11 @@
 #include "SkeletonCache.h"
 
+#include "mle/core/Logger.h"
+#include "mle/core/Paths.h"
+
 namespace mle {
 SkeletonRef SkeletonCache::addSkeleton(const std::string& skeleton_name) {
-    Path path = ResPath::RES;
-    path /= ResPath::MODELS;
+    Path path = Paths::i().res() / ResPath::MODELS;
     path /= skeleton_name;
 
     GLTF gltf;

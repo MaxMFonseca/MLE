@@ -232,7 +232,7 @@ f32 Animation::ease(AnimationEase ease_, f32 t) {
 }
 
 void Animation::set(const Entt& ew, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     if (!lua::valid<sol::table>(obj)) {
         MLE_E("Invalid animation value for entity {}. Expected table.", ew.fullName());
         return;

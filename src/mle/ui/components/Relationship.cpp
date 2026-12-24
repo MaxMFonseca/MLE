@@ -148,7 +148,7 @@ std::vector<Relationship::NewChild> Relationship::createChildrenBase(const Entt&
     std::vector<NewChild> new_children;
 
     for (auto& [name_r, child_table_r] : table) {
-        MLE_ASSERT(lua::valid<sol::table>(child_table_r));
+        MLE_CHECK(lua::valid<sol::table>(child_table_r));
         const auto child_table = lua::as<sol::table>(child_table_r);
 
         std::string name;
@@ -348,7 +348,7 @@ void Relationship::applyBaseOnChild(const Entt& e, const sol::table& table, entt
 }
 
 void Relationship::applyAddChildren(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
 
     auto table_r = lua::tryAs<sol::table>(obj);
     if (!table_r) {
@@ -360,7 +360,7 @@ void Relationship::applyAddChildren(const Entt& e, const sol::object& obj) {
 }
 
 void Relationship::applyAddChild(const Entt& e, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
 
     auto table_r = lua::tryAs<sol::table>(obj);
     if (!table_r) {

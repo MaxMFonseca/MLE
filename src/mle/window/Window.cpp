@@ -12,7 +12,6 @@
 #include "mle/core/Core.h"
 #include "mle/utils/String.h"
 #include "mle/window/KeyUtils.h"
-#include "utf8/unchecked.h"
 
 namespace mle {
 void Window::init() {
@@ -22,7 +21,7 @@ void Window::init() {
 
     if (!SDL_WasInit(SDL_INIT_VIDEO)) {
         if (!SDL_Init(SDL_INIT_VIDEO)) {
-            MLE_UNREACHABLE_LOG("SDL_Init failed: {}", SDL_GetError());
+            MLE_CRASH("SDL_Init failed: {}", SDL_GetError());
         }
     }
 
@@ -39,7 +38,7 @@ void Window::init() {
 
     window_ = SDL_CreateWindow("MLE APP", 1366, 768, flags);
     if (!window_) {
-        MLE_UNREACHABLE_LOG("SDL_CreateWindow failed: {}", SDL_GetError());
+        MLE_CRASH("SDL_CreateWindow failed: {}", SDL_GetError());
     }
 
     SDL_StartTextInput(window_);
@@ -116,10 +115,10 @@ void Window::poolEvents() {
 }
 
 VkSurfaceKHR Window::createSurface(VkInstance instance) const {
-    MLE_ASSERT_LOG(window_, "Window not created.");
+    MLE_ASSERT(window_, "Window not created.");
     VkSurfaceKHR ret = nullptr;
     if (!SDL_Vulkan_CreateSurface(window_, instance, nullptr, &ret)) {
-        Core::i().unrecoverable("Failed to create Vulkan surface.");
+        MLE_CRASH("Failed to create Vulkan surface.");
     }
     return ret;
 }
@@ -128,7 +127,7 @@ VkSurfaceKHR Window::createSurface(VkInstance instance) const {
     Uint32 count = 0;
     const char* const* names = SDL_Vulkan_GetInstanceExtensions(&count);
     if (!names || count == 0) {
-        MLE_UNREACHABLE_LOG("SDL_Vulkan_GetInstanceExtensions returned no extensions. SDL error: {}", SDL_GetError());
+        MLE_CRASH("SDL_Vulkan_GetInstanceExtensions returned no extensions. SDL error: {}", SDL_GetError());
     }
     std::vector<const char*> ret;
     ret.reserve(count);
@@ -140,33 +139,33 @@ VkSurfaceKHR Window::createSurface(VkInstance instance) const {
 }
 
 vec2i Window::getSize() const {
-    MLE_ASSERT_LOG(window_, "Window not created.");
+    MLE_ASSERT(window_, "Window not created.");
     int w = 0, h = 0;
     if (!SDL_GetWindowSizeInPixels(window_, &w, &h)) {
-        MLE_UNREACHABLE_LOG("SDL_GetWindowSizeInPixels failed: {}", SDL_GetError());
+        MLE_CRASH("SDL_GetWindowSizeInPixels failed: {}", SDL_GetError());
     }
     return {w, h};
 }
 
 void Window::setTitle(const char* title) {
-    MLE_ASSERT_LOG(window_, "Window not created.");
+    MLE_ASSERT(window_, "Window not created.");
     MLE_T("Setting window title to '{}'", title);
     SDL_SetWindowTitle(window_, title);
 }
 
 void Window::show() {
-    MLE_ASSERT_LOG(window_, "Window not created.");
+    MLE_ASSERT(window_, "Window not created.");
     SDL_ShowWindow(window_);
 }
 
 void Window::hide() {
-    MLE_ASSERT_LOG(window_, "Window not created.");
+    MLE_ASSERT(window_, "Window not created.");
     SDL_HideWindow(window_);
 }
 
 void Window::setFullscreen(bool enable) const {
     if (!SDL_SetWindowFullscreen(window_, enable)) {
-        MLE_UNREACHABLE_LOG("Failed to set window fullscreen mode: {}", SDL_GetError());
+        MLE_CRASH("Failed to set window fullscreen mode: {}", SDL_GetError());
     }
 }
 
@@ -175,7 +174,7 @@ void Window::setBorderlessFullscreen(bool enable) const {
         SDL_DisplayID display = SDL_GetDisplayForWindow(window_);
         SDL_Rect bounds;
         if (!SDL_GetDisplayBounds(display, &bounds)) {
-            MLE_UNREACHABLE_LOG("Failed to get display bounds: {}", SDL_GetError());
+            MLE_CRASH("Failed to get display bounds: {}", SDL_GetError());
         }
 
         SDL_SetWindowBordered(window_, false);
@@ -195,11 +194,11 @@ void Window::setBorderlessFullscreen(bool enable) const {
 void Window::moveToDisplay(SDL_DisplayID display, bool center, bool resizeToDisplay) const {
     SDL_Rect b{};
     if (!SDL_GetDisplayBounds(display, &b)) {
-        MLE_UNREACHABLE_LOG("SDL_GetDisplayBounds failed: {}", SDL_GetError());
+        MLE_CRASH("SDL_GetDisplayBounds failed: {}", SDL_GetError());
     }
     int win_w = 0, win_h = 0;
     if (!SDL_GetWindowSize(window_, &win_w, &win_h)) {
-        MLE_UNREACHABLE_LOG("SDL_GetWindowSize failed: {}", SDL_GetError());
+        MLE_CRASH("SDL_GetWindowSize failed: {}", SDL_GetError());
     }
     if (resizeToDisplay) {
         SDL_SetWindowBordered(window_, false);
@@ -219,7 +218,7 @@ std::vector<Window::DisplayInfo> Window::listDisplays() {
     int count = 0;
     SDL_DisplayID* ids = SDL_GetDisplays(&count);
     if (!ids || count <= 0) {
-        MLE_UNREACHABLE_LOG("SDL_GetDisplays returned no displays. SDL error: {}", SDL_GetError());
+        MLE_CRASH("SDL_GetDisplays returned no displays. SDL error: {}", SDL_GetError());
     }
     std::vector<DisplayInfo> ret;
     ret.reserve(count);
@@ -254,7 +253,7 @@ void Window::logDisplayInfo(SDL_DisplayID id) {
     const char* name = SDL_GetDisplayName(id);
     SDL_Rect bounds{};
     if (!SDL_GetDisplayBounds(id, &bounds)) {
-        MLE_UNREACHABLE_LOG("SDL_GetDisplayBounds failed: {}", SDL_GetError());
+        MLE_CRASH("SDL_GetDisplayBounds failed: {}", SDL_GetError());
     }
     float scale = SDL_GetDisplayContentScale(id);
     MLE_I("Display {} (ID: {}): name='{}', bounds=[{}, {}, {}x{}], contentScale={:.2f}", name ? name : "<unknown>", (u32)id, name ? name : "<unknown>",
@@ -271,12 +270,12 @@ void Window::logDisplays() {
 }
 
 void Window::setPosition(int x, int y) const {
-    MLE_ASSERT_LOG(window_, "Window not created.");
+    MLE_ASSERT(window_, "Window not created.");
     SDL_SetWindowPosition(window_, x, y);
 }
 
 void Window::setSize(int w, int h) const {
-    MLE_ASSERT_LOG(window_, "Window not created.");
+    MLE_ASSERT(window_, "Window not created.");
     SDL_SetWindowSize(window_, w, h);
 }
 

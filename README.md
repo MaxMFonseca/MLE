@@ -104,11 +104,14 @@ Listener and distance-control commands exist but are not complete yet; 3D audio 
 - LuaJIT runtime with sol2 bindings for engine, math, UI, input, and audio data.
 - C++23 core with exceptions and RTTI disabled.
 - <code>Result</code>/<code>Expected</code>-based error handling.
-- spdlog logging, compile-time log filtering, assertions, runtime configuration, and configuration listeners.
-- Thread pool, performance tracking, timers, thread-safe queues, and locked-data helpers.
-- GLM-backed 2D/3D math, rectangles, intersection helpers, and JSON/Lua conversion.
-- UTF-8/UTF-32 conversion through utfcpp.
-- General utilities for colors, hashing, IDs, RNG, file access, flags, ECS helpers, and rectangle packing.
+- Logs in the terminal and in files, crash reports with a stack trace, and assertions.
+- Settings and console commands, from the settings file, the command line or the in-game terminal.
+- Save files with a checksum and a backup.
+- Services that start and stop in a fixed order, so a program can start the engine more than once.
+- Thread pool, performance tracking, timers, and thread-safe queues.
+- GLM-backed 2D/3D math, rectangles, ray tests, and Lua conversion.
+- UTF-8/UTF-32 conversion.
+- General utilities for colors, RNG, file access, flags, events, ECS helpers, and rectangle packing.
 
 ### Tests, tools, and documentation
 
@@ -171,6 +174,14 @@ Arguments after <code>--</code> go to the program:
 mle_run -n Unit -- '--gtest_filter=Justify*'
 ~~~
 
+Settings are given the same way. <code>help</code> in the terminal lists them:
+
+~~~bash
+mle_run -- --log.level.stdout debug --renderer.target_fps 144
+~~~
+
+Settings, saves, logs and crash reports are in one user folder. Programs started by <code>mle_run</code> use <code>build/&lt;preset&gt;/user</code>. A game started by a player uses the folder of the system, for example <code>~/.local/share/&lt;org&gt;/&lt;name&gt;</code> or <code>%APPDATA%\&lt;org&gt;\&lt;name&gt;</code>. The environment variable <code>MLE_USER_DIR</code> replaces it.
+
 ## Using MLE in a game
 
 Add MLE as a submodule in <code>external/MLE</code>. The game needs a <code>CMakePresets.json</code>, which brings the presets and the compiler:
@@ -187,7 +198,15 @@ file(GLOB_RECURSE sources CONFIGURE_DEPENDS "src/*.cpp")
 mle_add_game(MyGame SOURCES ${sources} RES res)
 ~~~
 
-<code>mle_add_game</code> links the engine, compiles the shaders in <code>res/shaders</code> and places the resources next to the executable, which is <code>build/&lt;preset&gt;/bin/MyGame/MyGame</code>. The commands above work there too, after <code>source external/MLE/scripts/envsetup.sh</code>.
+<code>mle_add_game</code> links the engine, compiles the shaders in <code>res/shaders</code> and places the resources next to the executable, which is <code>build/&lt;preset&gt;/bin/MyGame/MyGame</code>. The commands above work there too, after <code>source external/MLE/scripts/envsetup.sh</code>. The whole <code>main</code> is:
+
+~~~cpp
+#include "mle/Engine.h"
+
+int main(int argc, char** argv) {
+    return mle::run({.argc = argc, .argv = argv, .org = "Me", .name = "MyGame"}, [] { return std::make_unique<MyLayer>(); });
+}
+~~~
 
 ## Repository map
 
@@ -195,9 +214,9 @@ mle_add_game(MyGame SOURCES ${sources} RES res)
 src/mle/
   audio/      OpenAL playback, streaming, buses, and voice allocation
   client/     Application loop and composited layers
-  core/       Startup, logging, results, config, threads, and performance
+  core/       Startup, folders, logging, crash reports, settings, saves, threads, and performance
   lua/        LuaJIT state and C++/Lua bindings
-  math/       GLM-backed math and intersection helpers
+  math/       GLM-backed math and shapes
   renderer/   Vulkan resources, pipelines, caches, models, and frames
   ui/         EnTT-backed Lua UI
   utils/      Shared containers and utilities

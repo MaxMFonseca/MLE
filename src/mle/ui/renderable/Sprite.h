@@ -14,7 +14,7 @@ struct SpritePacket : public RenderablePacketI {
     MLE_NO_COPY_MOVE(SpritePacket);
 
     ImageRef image{};
-    Color color = Color::ONE;
+    Color color = Color::WHITE;
     SpriteSource source = SpriteSource::TEXTURE;
     ImageRef source_image{};
     entt::id_type texture_id{};
@@ -31,7 +31,7 @@ struct Sprite : public RenderableI {
     SpriteSource source = SpriteSource::TEXTURE;
     ImageRef image{};
     entt::id_type texture_id{};
-    Color color = Color::ONE;
+    Color color = Color::WHITE;
     bool flip_x = false;
     bool flip_y = false;
     vec2f uv = {0.0F, 0.0F};

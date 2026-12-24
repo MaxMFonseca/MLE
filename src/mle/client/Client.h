@@ -7,20 +7,24 @@
 
 #include "Layer.h"
 #include "SimulationClock.h"
+#include "mle/core/ConCmd.h"
+#include "mle/core/Service.h"
 #include "mle/lua/Lua.h"
 #include "mle/renderer/Types.h"
 #include "mle/utils/ColorCache.h"
 #include "mle/utils/Stopwatch.h"
-#include "mle/utils/SystemState.h"
 #include "mle/utils/Utils.h"
 #include "mle/window/Events.h"
 #include "mle/window/UserInputManager.h"
 
 namespace mle {
 class Client final {
-    MLE_SINGLETON(Client)
+    MLE_SERVICE(Client)
   public:
     void init();
+    void shutdown();
+
+    /// Runs until requestStop(), then shuts the layers down.
     void run();
     void requestStop();
 
@@ -43,14 +47,14 @@ class Client final {
 
   private:
     void update(const client::UpdateTiming& timing);
-    void shutdown();
+    void shutdownLayers();
     void checkNextGameLayer();
 
     void addPerfLayer();
     void addTerminalLayer();
 
   private:
-    SystemState state_ = SystemState::UNINITIALIZED;
+    std::atomic<bool> stop_requested_ = false;
 
     Lua lua_;
     sol::table client_table_;
@@ -72,6 +76,7 @@ class Client final {
     ColorCache color_cache_{};
 
     window::ev::CloseL window_close_el_;
+    std::unique_ptr<ConCmd> stop_cmd_;
 
     std::vector<std::move_only_function<void(void)>> shutdown_callbacks_;
 };

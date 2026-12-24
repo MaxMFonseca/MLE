@@ -16,6 +16,7 @@
 #include "mle/core/Assert.h"
 #include "mle/core/Consts.h"
 #include "mle/core/Logger.h"
+#include "mle/core/Paths.h"
 #include "mle/core/PerfTracker.h"
 #include "mle/lua/Utils.h"
 #include "mle/math/Types.h"
@@ -124,154 +125,79 @@ bool checkedSourcePlayv(ALsizei count, const ALuint* sources) {
 }
 }  // namespace
 
-Result AudioEngine::init() {
+void AudioEngine::init() {
     MLE_I("Initializing Audio Engine");
-
-    cmd_mailbox_.reset();
-    thread_startup_.reset();
-    initRTCLs();
 
     bus_volumes_.fill(1.0F);
     bus_voice_policies_ = {};
+    addConsoleCommands();
 
+    if (const auto r = openDevice(); isError(r)) {
+        MLE_W("No sound: {}. The game goes on without it.", r);
+    }
+}
+
+Result AudioEngine::openDevice() {
     device_ = alcOpenDevice(nullptr);
-    if (!device_) {
-        MLE_E("Failed to open OpenAL device");
+    if (device_ == nullptr) {
         return Result::OAL_ERROR;
     }
 
+    auto result = Result::OK;
     if (auto context_r = alcCall(alcCreateContext, device_, nullptr); context_r) {
         context_ = context_r.value();
+        logAvailableDevices();
+
+        cmd_mailbox_.reset();
+        thread_startup_.reset();
+        run_thread_ = std::jthread([this](std::stop_token st) { runLoop(std::move(st)); });
+        result = thread_startup_.wait();
     } else {
-        MLE_C("Failed to create OpenAL context: {}", context_r.error());
-        alcCloseDevice(device_);
-        return context_r.error();
+        result = context_r.error();
     }
 
-    logAvailableDevices();
+    if (isError(result)) {
+        closeDevice();
+    }
+    return result;
+}
 
-    run_thread_ = std::jthread([this](std::stop_token st) { runLoop(std::move(st)); });
-
-    const auto startup_result = thread_startup_.wait();
-    if (startup_result != Result::OK) {
+void AudioEngine::closeDevice() {
+    cmd_mailbox_.close();
+    if (run_thread_.joinable()) {
+        run_thread_.request_stop();
         run_thread_.join();
+    }
+    if (context_ != nullptr) {
         std::ignore = alcCall(alcDestroyContext, context_);
         context_ = nullptr;
+    }
+    if (device_ != nullptr) {
         alcCloseDevice(device_);
         device_ = nullptr;
     }
-    return startup_result;
 }
 
-void AudioEngine::initRTCLs() {
-    MLE_D("Initializing AudioEngine RTCLs");
+void AudioEngine::addConsoleCommands() {
+    const auto add = [this](std::string name, std::string description, ConCmd::Callback cb) {
+        console_cmds_.push_back(std::make_unique<ConCmd>(std::move(name), std::move(description), std::move(cb)));
+    };
+    const auto sound_id = [](const ConArgs& args) { return entt::hashed_string{std::string{args.str(0)}.c_str()}.value(); };
 
-    // FIXME: This is ugly but its only for debug purposes now
-    // I need to create a better command line parser in order to make this usable
-
-    rtcls_.at(as<usize>(RTCLs::PLAY_ONE_SHOT))
-        .setKey("audio.play_one_shot")
-        .setCallback([this](const std::string& v) {
-            auto ss = split(v, ' ');
-            if (ss.size() != 1) {
-                MLE_E("audio.play_one_shot requires 1 argument: <sound_name>");  // NOLINT
-                return false;
-            }
-            audio::cmd::PlayOneShot cmd;
-            const std::string sound_name{ss.at(0)};
-            cmd.sound_id = entt::hashed_string{sound_name.c_str()};
-            enqueueCmd(cmd);
-            return false;
-        })
-        .listen();
-
-    rtcls_.at(as<usize>(RTCLs::START_STREAM))
-        .setKey("audio.start_stream")
-        .setCallback([this](const std::string& v) {
-            auto ss = split(v, ' ');
-            if (ss.size() != 3) {
-                MLE_E("audio.start_stream requires 2 arguments: <sound_name> <id> <bus>");  // NOLINT
-                return false;
-            }
-            audio::cmd::StartStream cmd;
-            const std::string sound_name{ss.at(0)};
-            cmd.sound_id = entt::hashed_string{sound_name.c_str()};
-            cmd.id = strTo<u8>(ss.at(1)).value_or(0);
-            cmd.params.bus = strTo<u8>(ss.at(2)).value_or(0);
-            enqueueCmd(cmd);
-            return false;
-        })
-        .listen();
-
-    rtcls_.at(as<usize>(RTCLs::STOP_STREAM))
-        .setKey("audio.stop_stream")
-        .setCallback([this](const std::string& v) {
-            auto ss = split(v, ' ');
-            if (ss.size() != 1) {
-                MLE_E("audio.stop_stream requires 1 argument: <stream_id>");  // NOLINT
-                return false;
-            }
-            audio::cmd::StopStream cmd;
-            cmd.id = strTo<u8>(ss.at(0)).value_or(0);
-            enqueueCmd(cmd);
-            return false;
-        })
-        .listen();
-
-    rtcls_.at(as<usize>(RTCLs::PAUSE_STREAM))
-        .setKey("audio.pause_stream")
-        .setCallback([this](const std::string& v) {
-            auto ss = split(v, ' ');
-            if (ss.size() != 1) {
-                MLE_E("audio.pause_stream requires 1 argument: <stream_id>");  // NOLINT
-                return false;
-            }
-            audio::cmd::PauseStream cmd;
-            cmd.id = strTo<u8>(ss.at(0)).value_or(0);
-            enqueueCmd(cmd);
-            return false;
-        })
-        .listen();
-
-    rtcls_.at(as<usize>(RTCLs::RESUME_STREAM))
-        .setKey("audio.resume_stream")
-        .setCallback([this](const std::string& v) {
-            auto ss = split(v, ' ');
-            if (ss.size() != 1) {
-                MLE_E("audio.resume_stream requires 1 argument: <stream_id>");  // NOLINT
-                return false;
-            }
-            audio::cmd::ResumeStream cmd;
-            cmd.id = strTo<u8>(ss.at(0)).value_or(0);
-            enqueueCmd(cmd);
-            return false;
-        })
-        .listen();
-
-    rtcls_.at(as<usize>(RTCLs::SET_VOLUME))
-        .setKey("audio.set_volume")
-        .setCallback([this](const std::string& v) {
-            auto ss = split(v, ' ');
-            if (ss.size() != 2) {
-                MLE_E("audio.set_volume requires 2 arguments: <bus> <volume>");  // NOLINT
-                return false;
-            }
-            audio::cmd::SetVolume cmd;
-            cmd.bus = strTo<u8>(ss.at(0)).value_or(0);
-            cmd.volume = strTo<f32>(ss.at(1)).value_or(1.0F);
-            enqueueCmd(cmd);
-            return false;
-        })
-        .listen();
-
-    rtcls_.at(as<usize>(RTCLs::STOP_ALL))
-        .setKey("audio.stop_all")
-        .setCallback([this](const std::string&) {
-            audio::cmd::StopAll cmd;
-            enqueueCmd(cmd);
-            return false;
-        })
-        .listen();
+    add("audio.play_one_shot", "<sound>", [this, sound_id](const ConArgs& args) { enqueueCmd(audio::cmd::PlayOneShot{.sound_id = sound_id(args)}); });
+    add("audio.start_stream", "<sound> <stream> <bus>", [this, sound_id](const ConArgs& args) {
+        audio::cmd::StartStream cmd;
+        cmd.sound_id = sound_id(args);
+        cmd.id = args.get<u8>(1).value_or(0);
+        cmd.params.bus = args.get<u8>(2).value_or(0);
+        enqueueCmd(cmd);
+    });
+    add("audio.stop_stream", "<stream>", [this](const ConArgs& args) { enqueueCmd(audio::cmd::StopStream{.id = args.get<u8>(0).value_or(0)}); });
+    add("audio.pause_stream", "<stream>", [this](const ConArgs& args) { enqueueCmd(audio::cmd::PauseStream{.id = args.get<u8>(0).value_or(0)}); });
+    add("audio.resume_stream", "<stream>", [this](const ConArgs& args) { enqueueCmd(audio::cmd::ResumeStream{.id = args.get<u8>(0).value_or(0)}); });
+    add("audio.set_volume", "<bus> <volume from 0 to 1>",
+        [this](const ConArgs& args) { enqueueCmd(audio::cmd::SetVolume{.volume = args.get<f32>(1).value_or(1.0F), .bus = args.get<u8>(0).value_or(0)}); });
+    add("audio.stop_all", "Stops every sound", [this](const ConArgs&) { enqueueCmd(audio::cmd::StopAll{}); });
 }
 
 void AudioEngine::logAvailableDevices() {
@@ -281,7 +207,7 @@ void AudioEngine::logAvailableDevices() {
     MLE_I("Available Audio Devices:");
     auto devices_r = getAvailableDevices();
     if (!devices_r) {
-        MLE_E("Failed to get available audio devices: {}", toString(devices_r.error()));
+        MLE_E("Failed to get available audio devices: {}", devices_r.error());
         return;
     }
 
@@ -292,21 +218,8 @@ void AudioEngine::logAvailableDevices() {
 
 void AudioEngine::shutdown() {
     MLE_I("Shutting down Audio Engine");
-    cmd_mailbox_.close();
-    if (run_thread_.joinable()) {
-        run_thread_.request_stop();
-        run_thread_.join();
-    }
-
-    if (context_) {
-        std::ignore = alcCall(alcDestroyContext, context_);
-        context_ = nullptr;
-    }
-
-    if (device_) {
-        alcCloseDevice(device_);
-        device_ = nullptr;
-    }
+    console_cmds_.clear();
+    closeDevice();
 }
 
 Expected<std::vector<std::string>> AudioEngine::getAvailableDevices() {
@@ -329,7 +242,7 @@ Expected<std::vector<std::string>> AudioEngine::getAvailableDevices() {
 Result AudioEngine::stopStream(u8 id) {
     if (id >= streaming_sources_.size()) {
         MLE_E("Invalid streaming source id: {}", id);
-        return Result::OUT_OR_RANGE;
+        return Result::OUT_OF_RANGE;
     }
 
     auto& stream = streaming_sources_.at(id);
@@ -558,7 +471,7 @@ void AudioEngine::setBusVolumeLinear(u8 b, f32 linear) {
 
 Result AudioEngine::applyVolume(ALuint source, u8 bus, f32 source_linear) const {
     if (bus >= bus_volumes_.size()) {
-        return Result::OUT_OR_RANGE;
+        return Result::OUT_OF_RANGE;
     }
 
     const f32 master = bus_volumes_.at(0);
@@ -576,6 +489,9 @@ Result AudioEngine::applySourcePlaybackState(ALuint source, const audio::SourceP
 }
 
 void AudioEngine::enqueueCmd(const audio::Cmd& cmd) {
+    if (device_ == nullptr) {
+        return;
+    }
     switch (cmd_mailbox_.tryPush(cmd)) {
         case audio::CommandSubmitResult::ACCEPTED:
             return;
@@ -612,8 +528,7 @@ void AudioEngine::processCmd(const audio::Cmd& cmd) {
 }
 
 void AudioEngine::processCmdLoad(const audio::cmd::Load& cmd) {
-    Path path = ResPath::RES;
-    path /= ResPath::SOUNDS;
+    Path path = Paths::i().res() / ResPath::SOUNDS;
     path /= cmd.name;
     path += ".wav";
 
@@ -622,7 +537,7 @@ void AudioEngine::processCmdLoad(const audio::cmd::Load& cmd) {
     if (cmd.stream) {
         Expected<WavData> wav_data = loadWavFile(path);
         if (!wav_data) {
-            MLE_E("Failed to load WAV file: {}: {}", path, toString(wav_data.error()));
+            MLE_E("Failed to load WAV file: {}: {}", path, wav_data.error());
             return;
         }
         auto& wav = wav_data.value();
@@ -643,7 +558,7 @@ void AudioEngine::processCmdLoad(const audio::cmd::Load& cmd) {
 
     Expected<WavData> wav_data = loadWavFile(path);
     if (!wav_data) {
-        MLE_E("Failed to load WAV file: {}: {}", path, toString(wav_data.error()));
+        MLE_E("Failed to load WAV file: {}: {}", path, wav_data.error());
         return;
     }
     auto& wav = wav_data.value();
@@ -718,7 +633,7 @@ void AudioEngine::processCmdPlayOneShot(const audio::cmd::PlayOneShot& cmd) {
 
 Expected<AudioEngine::StreamStartPlan> AudioEngine::preflightStreamStart(const audio::cmd::StartStream& cmd) const {
     if (cmd.id >= streaming_sources_.size()) {
-        return std::unexpected(Result::OUT_OR_RANGE);
+        return std::unexpected(Result::OUT_OF_RANGE);
     }
     const auto wav_it = stream_sounds_.find(cmd.sound_id);
     if (wav_it == stream_sounds_.end()) {
@@ -789,11 +704,11 @@ void AudioEngine::clearStreamTargets(std::span<const u8> slots) {
 void AudioEngine::processCmdStartStream(const audio::cmd::StartStream& cmd) {
     auto plan = preflightStreamStart(cmd);
     if (!plan) {
-        MLE_W("Cannot start stream sound ID: {} in slot {}: {}", cmd.sound_id, cmd.id, toString(plan.error()));
+        MLE_W("Cannot start stream sound ID: {} in slot {}: {}", cmd.sound_id, cmd.id, plan.error());
         return;
     }
     if (const auto result = prepareStream(*plan); isError(result)) {
-        MLE_E("Failed to prepare stream sound ID: {} in slot {}: {}", cmd.sound_id, cmd.id, toString(result));
+        MLE_E("Failed to prepare stream sound ID: {} in slot {}: {}", cmd.sound_id, cmd.id, result);
         std::ignore = stopStream(cmd.id);
         return;
     }
@@ -817,7 +732,7 @@ void AudioEngine::processCmdStartStreamGroup(const audio::cmd::StartStreamGroup&
     for (usize i = 0; i < cmd.count; ++i) {
         auto plan = preflightStreamStart(cmd.streams.at(i));
         if (!plan) {
-            MLE_W("Cannot preflight stream group member {} in slot {}: {}", i, cmd.streams.at(i).id, toString(plan.error()));
+            MLE_W("Cannot preflight stream group member {} in slot {}: {}", i, cmd.streams.at(i).id, plan.error());
             return;
         }
         plans.at(i) = std::move(*plan);
@@ -830,7 +745,7 @@ void AudioEngine::processCmdStartStreamGroup(const audio::cmd::StartStreamGroup&
         target_slots.at(i) = plans.at(i)->cmd.id;
         ++touched_count;
         if (const auto result = prepareStream(*plans.at(i)); isError(result)) {
-            MLE_E("Failed to prepare stream group member {} in slot {}: {}", i, target_slots.at(i), toString(result));
+            MLE_E("Failed to prepare stream group member {} in slot {}: {}", i, target_slots.at(i), result);
             clearStreamTargets(std::span{target_slots}.first(touched_count));
             return;
         }
@@ -1008,16 +923,12 @@ void AudioEngine::processCmdSetVolume(const audio::cmd::SetVolume& cmd) {
     }
 }
 
-void AudioEngine::processCmdSetListener(const audio::cmd::SetListener& cmd) {
-    std::ignore = cmd;
-    std::ignore = device_;
-    MLE_TODO;
+void AudioEngine::processCmdSetListener(const audio::cmd::SetListener& /*cmd*/) {
+    MLE_W_ONCE("Positional sound is not implemented yet");
 }
 
-void AudioEngine::processCmdSetDistanceParams(const audio::cmd::SetDistanceParams& cmd) {
-    std::ignore = cmd;
-    std::ignore = device_;
-    MLE_TODO;
+void AudioEngine::processCmdSetDistanceParams(const audio::cmd::SetDistanceParams& /*cmd*/) {
+    MLE_W_ONCE("Positional sound is not implemented yet");
 }
 
 void AudioEngine::processCmdStopAll(const audio::cmd::StopAll& /*unused*/) {

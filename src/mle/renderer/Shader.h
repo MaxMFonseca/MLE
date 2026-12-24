@@ -81,36 +81,3 @@ class Shader final {
     std::unordered_map<std::string, ShaderDescriptor> descriptors_;
 };
 }  // namespace mle
-
-namespace fmt {
-template <>
-struct formatter<mle::Shader::DataType> : formatter<std::string> {
-    template <typename FormatContext>
-    constexpr auto format(mle::Shader::DataType type, FormatContext& ctx) const {
-        switch (type) {
-            case mle::Shader::DataType::FLOAT:
-                return format_to(ctx.out(), "FLOAT");
-            case mle::Shader::DataType::INT:
-                return format_to(ctx.out(), "INT");
-            case mle::Shader::DataType::UINT:
-                return format_to(ctx.out(), "UINT");
-            case mle::Shader::DataType::VEC2:
-                return format_to(ctx.out(), "VEC2");
-            case mle::Shader::DataType::VEC3:
-                return format_to(ctx.out(), "VEC3");
-            case mle::Shader::DataType::VEC4:
-                return format_to(ctx.out(), "VEC4");
-            case mle::Shader::DataType::VEC4U:
-                return format_to(ctx.out(), "VEC4U");
-            case mle::Shader::DataType::MAT2:
-                return format_to(ctx.out(), "MAT2");
-            case mle::Shader::DataType::MAT4:
-                return format_to(ctx.out(), "MAT4");
-            case mle::Shader::DataType::SAMPLER2D:
-                return format_to(ctx.out(), "SAMPLER2D");
-            default:
-                MLE_TODO;
-        }
-    }
-};
-}  // namespace fmt

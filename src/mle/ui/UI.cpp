@@ -21,7 +21,6 @@ UI::UI() {
             ew.requestExternalBoundsUpdate();
         }
     });
-    ui::system::LuaElementOps::init();
     root_max_size_ = Window::i().getSize();
 }
 

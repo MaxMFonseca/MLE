@@ -12,7 +12,6 @@ class ColorCache {
 
     void add(const std::string& name, Color color);
     void add(const sol::table& table);
-    Color get(const std::string& name) const;
 
     void fillTable(sol::table& table) const;
 

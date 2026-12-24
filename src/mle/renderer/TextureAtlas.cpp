@@ -29,7 +29,7 @@ void TextureAtlas::init(const CreateInfo& ci) {
 }
 
 TextureAtlas& TextureAtlas::getOrCreateNextAtlas() {
-    MLE_ASSERT_LOG(allow_next_atlas_, "TextureAtlas::getOrCreateNextAtlas: Next atlas not allowed");
+    MLE_ASSERT(allow_next_atlas_, "TextureAtlas::getOrCreateNextAtlas: Next atlas not allowed");
     if (!next_atlas_) {
         next_atlas_ = std::make_unique<TextureAtlas>();
         CreateInfo ci;
@@ -62,7 +62,6 @@ void TextureAtlas::enqueueCopy(entt::id_type id, const Image::RawData& data) {
         return;
     }
 
-    MLE_VC(data.extent);
     auto packer_r = packer_.tryPackOne(data.extent);
 
     if (!packer_r) {

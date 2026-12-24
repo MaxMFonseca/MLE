@@ -18,11 +18,20 @@ function(mle_compile_options target)
     endif()
   endif()
   if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    # MLE_PERF_SCOPE names its variables with __COUNTER__, which new Clang versions call an extension.
+    # MLE_FLAG counts with __COUNTER__, which new Clang versions call an extension.
     target_compile_options(${target} PRIVATE -Wno-unknown-warning-option -Wno-c2y-extensions)
     if(WIN32)
       target_compile_options(${target} PRIVATE -Wno-microsoft-enum-value)
+      # Microsoft calls fopen and getenv deprecated. The standard does not.
+      target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
     endif()
+  endif()
+endfunction()
+
+# Every program of MLE needs this, because the engine takes all text for UTF-8.
+function(mle_windows_manifest target)
+  if(WIN32)
+    target_sources(${target} PRIVATE "${MLE_ROOT}/cmake/Windows.manifest")
   endif()
 endfunction()
 

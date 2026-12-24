@@ -22,7 +22,7 @@ void LuaShader::apply(const Entt& ew, const sol::object& obj) {
         shader->packet_buffers_.at(1) = std::make_shared<LuaShaderPacket>();
         shader->packet_buffers_.at(2) = std::make_shared<LuaShaderPacket>();
     } else {
-        MLE_ASSERT(shader->impl);
+        MLE_CHECK(shader->impl);
         if (shader->impl->getType() != LuaShader::type()) {
             MLE_E("Shader::apply called on entt {} with incompatible Shader type. {}x{}", ew.fullName(), shader->impl->getType(), LuaShader::type());
             return;
@@ -33,15 +33,15 @@ void LuaShader::apply(const Entt& ew, const sol::object& obj) {
 }
 
 void LuaShader::applyParams(const Entt& ew, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     if (!lua::valid<sol::table>(obj)) {
         MLE_E("Shader::applySetShaderParams called on entt {} with wrong obj type. {}", ew.fullName(), obj.get_type());
         return;
     }
     auto table = obj.as<sol::table>();
-    MLE_ASSERT(ew.has<comp::Shader>());
+    MLE_CHECK(ew.has<comp::Shader>());
     auto& shader = ew.get<comp::Shader>();
-    MLE_ASSERT(shader.impl);
+    MLE_CHECK(shader.impl);
     if (shader.impl->getType() != LuaShader::type()) {
         MLE_E("Shader::applySetShaderParams called on entt {} with incompatible Shader type. {}x{}", ew.fullName(), shader.impl->getType(), LuaShader::type());
         return;
@@ -146,7 +146,7 @@ void LuaShaderPacket::render(CompRenderingCtx& ctx) {
     for (const Shader::PushConstantField& pc_field : pipeline->getPushConstantFields()) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic) It is checked
         u8* data = pc.data() + pc_field.offset;
-        MLE_ASSERT((pc_field.offset + pc_field.size) <= pc.size());
+        MLE_CHECK((pc_field.offset + pc_field.size) <= pc.size());
 
         if (pc_field.name == "in_time") {
             f32 s = Client::i().getRunningStopwatch().elapsedSecFloat();
@@ -194,7 +194,7 @@ void LuaShaderPacket::render(CompRenderingCtx& ctx) {
                 }
             } break;
             default:
-                MLE_TODO;
+                MLE_CRASH("Not implemented");
         }
     }
 

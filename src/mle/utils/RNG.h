@@ -1,30 +1,68 @@
 #pragma once
 
-#include <mutex>
-#include <random>
+#include <array>
+#include <span>
+#include <utility>
 
-#include "mle/math/Types.h"
+#include "mle/core/Assert.h"
 #include "mle/utils/Utils.h"
 
 namespace mle {
-class RNG {
+/// Random numbers that are the same on every system for the same seed. Small and copyable, so a save game can hold it.
+/// The generator is PCG32 (O'Neill, pcg-random.org). Not for secrets.
+class RNG final {
   public:
-    RNG() = default;
-    ~RNG() = default;
+    /// Different on every run.
+    RNG();
+    explicit RNG(u64 seed) { reseed(seed); }
 
-    MLE_NO_COPY_MOVE(RNG)
+    void reseed(u64 seed);
 
-    void reseed(u64 seed) { rng_.seed(seed); }
+    u32 next();
 
-    i64 rngi(i64 max = mle::max<i64>(), i64 min = mle::min<i64>());
-    u64 rngu(u64 max = mle::max<u64>(), u64 min = mle::min<u64>());
-    f32 rngf(f32 max = 1.0F, f32 min = 0.F);
-    bool maybe(f32 chance = 0.5);
+    /// Whole numbers from min to max, both included.
+    i64 rngi(i64 min, i64 max);
+    u64 rngu(u64 min, u64 max);
+    /// From min up to, but not including, max.
+    f32 rngf(f32 min, f32 max);
+    /// From 0 up to, but not including, 1.
+    f32 rngf() { return rngf(0.0F, 1.0F); }
+    /// True with this chance, from 0 to 1.
+    bool maybe(f32 chance = 0.5F);
+
+    template <typename T>
+    T& pick(std::span<T> items) {
+        MLE_ASSERT(!items.empty());
+        return items[rngu(0, items.size() - 1)];
+    }
+
+    template <typename T>
+    void shuffle(std::span<T> items) {
+        for (usize i = items.size(); i > 1; --i) {
+            std::swap(items[i - 1], items[rngu(0, i - 1)]);
+        }
+    }
+
+    using State = std::array<u64, 2>;
+    [[nodiscard]] State state() const { return {state_, inc_}; }
+    void setState(const State& s) {
+        state_ = s[0];
+        inc_ = s[1] | 1U;
+    }
 
   private:
-    std::mt19937_64 rng_{std::random_device{}()};
+    u64 next64() {
+        const u64 high = next();
+        return (high << 32U) | next();
+    }
+    /// From 0 to max, every value equally likely.
+    u64 below(u64 max);
+
+    u64 state_{};
+    u64 inc_{1};
 };
 
+/// One generator per thread, for effects and everything else that does not need a seed.
 struct ThreadRNG {
     static RNG& i() {
         thread_local RNG instance;

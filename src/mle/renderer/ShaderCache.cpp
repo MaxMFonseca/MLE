@@ -1,7 +1,9 @@
 #include "ShaderCache.h"
 
 #include "Shader.h"
-#include "mle/core/Unwrap.h"
+#include "mle/core/Assert.h"
+#include "mle/core/Logger.h"
+#include "mle/core/Paths.h"
 #include "mle/utils/File.h"
 
 namespace mle {
@@ -11,8 +13,7 @@ const Shader& ShaderCache::get(const std::string& name) {
         return *found->second;
     }
 
-    Path path = ResPath::RES;
-    path /= ResPath::SHADERS;
+    Path path = Paths::i().res() / ResPath::SHADERS;
     path /= name;
     path += ".spv";
 

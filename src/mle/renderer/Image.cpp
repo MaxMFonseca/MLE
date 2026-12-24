@@ -15,6 +15,7 @@
 #include "VkCtx.h"
 #include "mle/core/Consts.h"
 #include "mle/core/Logger.h"
+#include "mle/core/Paths.h"
 #include "mle/renderer/Renderer.h"
 #include "vulkan/vulkan.hpp"
 
@@ -185,8 +186,8 @@ void Image::checkQueueOwnership(const CommandBuffer& cmd) {
     if (queue_data_idx_ == NO_QUEUE) {
         queue_data_idx_ = cmd.queueDataIdx();
     }
-    MLE_ASSERT_LOG(queue_data_idx_ == cmd.queueDataIdx(), "Queue ownership mismatch, transfer the ownerships! image: {}, cmd: {}", queue_data_idx_,
-                   cmd.queueDataIdx());
+    MLE_ASSERT(queue_data_idx_ == cmd.queueDataIdx(), "Queue ownership mismatch, transfer the ownerships! image: {}, cmd: {}", queue_data_idx_,
+               cmd.queueDataIdx());
 }
 
 void Image::copyBuffer(const CommandBuffer& cmd, Buffer& src, vec2u extent, vec2i offset) {
@@ -204,7 +205,7 @@ void Image::copyBufferLayer(const CommandBuffer& cmd, Buffer& src, vec2u extent,
     }
 
     MLE_ASSERT(extent.x > 0 && extent.y > 0);
-    MLE_ASSERT_LOG(offset.x + extent.x <= extent_.x && offset.y + extent.y <= extent_.y, "{} {} {}", offset, extent, extent_);
+    MLE_ASSERT(offset.x + extent.x <= extent_.x && offset.y + extent.y <= extent_.y, "{} {} {}", offset, extent, extent_);
     MLE_ASSERT(layer < array_layers_);
 
     vk::BufferImageCopy region{};
@@ -322,7 +323,7 @@ void Image::blitImage(const CommandBuffer& cmd, Image& src, Recti src_rect, Rect
 
 namespace {
 const Pipeline* getBlendPipeline() {
-    static const Pipeline* pipeline;
+    const auto* pipeline = Renderer::i().pipelineCache().tryGetPipeline("mle_ui_blend");
     if (pipeline == nullptr) {
         Pipeline::CI pipeline_ci{};
         pipeline_ci.vertex_shader = &Renderer::i().shaderCache().get("mle/ui/rect.vert");
@@ -358,13 +359,13 @@ void Image::blend(const CommandBuffer& cmd, Image& src, f32 opacity, Recti src_r
         dst_rect.setHeight(as<int>(extent_.y));
     }
 
-    dst_rect = dst_rect.clamp({0, 0, as<int>(extent_.x), as<int>(extent_.y)});
+    dst_rect = dst_rect.clampedTo({0, 0, as<int>(extent_.x), as<int>(extent_.y)});
 
     MLE_ASSERT(src_rect.width() > 0 && src_rect.height() > 0);
     MLE_ASSERT(dst_rect.width() > 0 && dst_rect.height() > 0);
     MLE_ASSERT(src_rect.pos().x + src_rect.width() <= as<int>(src.getExtent().x) && src_rect.pos().y + src_rect.height() <= as<int>(src.getExtent().y));
-    MLE_ASSERT_LOG(dst_rect.pos().x + dst_rect.width() <= as<int>(extent_.x) && dst_rect.pos().y + dst_rect.height() <= as<int>(extent_.y),
-                   "dst_rect:{} extent_:{}", dst_rect, extent_);
+    MLE_ASSERT(dst_rect.pos().x + dst_rect.width() <= as<int>(extent_.x) && dst_rect.pos().y + dst_rect.height() <= as<int>(extent_.y),
+               "dst_rect:{} extent_:{}", dst_rect, extent_);
 
     transitionState(cmd, State::COLOR_ATT);
     src.transitionState(cmd, State::FS_READ);
@@ -547,31 +548,24 @@ void Image::saveToPng(const std::string& path) {
     }
 }
 
-Expected<Image::RawData> Image::readFile(const std::string& path, int desired_channels) {
-    MLE_ASSERT_LOG(!path.empty(), "Image path is empty");
-
-    if (std::filesystem::exists(path) == false) {
-        MLE_E("File does not exist: {}", path);
-        return std::unexpected(Result::NOT_FOUND);
+Expected<Image::RawData> Image::readFile(const Path& path, int desired_channels) {
+    const auto file_r = readFileBytes(path);
+    if (!file_r.has_value()) {
+        MLE_E("Failed to read image {}: {}", path, file_r.error());
+        return std::unexpected(file_r.error());
     }
 
     int width = 0, height = 0, channels = 0;
-    stbi_uc* pixels = stbi_load(path.c_str(), &width, &height, &channels, desired_channels);
-    if (pixels == nullptr || width <= 0 || height <= 0 || channels <= 0) {
-        MLE_E("Problem loading image: {}, pixels: {}, w: {}, h: {}, c: {}, reason: {}", path, as<void*>(pixels), width, height, channels,
-              stbi_failure_reason());
-        stbi_image_free(pixels);
+    auto* pixels = stbi_load_from_memory(rAs<const stbi_uc*>(file_r->data()), as<int>(file_r->size()), &width, &height, &channels, desired_channels);
+    if (pixels == nullptr) {
+        MLE_E("Not a usable image: {}: {}", path, stbi_failure_reason());
         return std::unexpected(Result::INVALID_ARGUMENT);
-    }
-
-    if (desired_channels) {
-        channels = desired_channels;
     }
 
     Image::RawData data;
     data.extent = vec2u{as<u32>(width), as<u32>(height)};
-    data.channels = channels;
-    data.pixels.resize(as<usize>(width) * height * channels);
+    data.channels = desired_channels != 0 ? desired_channels : channels;
+    data.pixels.resize(as<usize>(width) * height * data.channels);
     std::memcpy(data.pixels.data(), pixels, data.pixels.size());
 
     stbi_image_free(pixels);
@@ -579,14 +573,14 @@ Expected<Image::RawData> Image::readFile(const std::string& path, int desired_ch
 }
 
 Expected<Image::CubemapRawData> Image::readCubemapFolder(const std::string& folder, int desired_channels, bool srgb) {
-    MLE_ASSERT_LOG(!folder.empty(), "Cubemap folder is empty");
+    MLE_ASSERT(!folder.empty(), "Cubemap folder is empty");
 
     if (desired_channels != 4) {
         MLE_E("Cubemap images require 4 desired channels, got {}", desired_channels);
         return std::unexpected(Result::INVALID_ARGUMENT);
     }
 
-    const auto cubemap_path = std::filesystem::path{"res/textures"} / folder;
+    const auto cubemap_path = Paths::i().res() / ResPath::TEXTURES / folder;
     std::error_code ec;
     if (!std::filesystem::exists(cubemap_path, ec)) {
         return std::unexpected(ec ? Result::FAILED_TO_OPEN : Result::NOT_FOUND);
@@ -622,7 +616,7 @@ Expected<Image::CubemapRawData> Image::readCubemapFolder(const std::string& fold
     CubemapRawData data;
     for (usize i = 0; i < CUBEMAP_FACE_NAMES.size(); ++i) {
         const auto face_path = cubemap_path / (std::string{CUBEMAP_FACE_NAMES[i]} + ".png");
-        auto face = readFile(face_path.string(), desired_channels);
+        auto face = readFile(face_path, desired_channels);
         if (!face.has_value()) {
             return std::unexpected(face.error());
         }
@@ -696,7 +690,7 @@ ImageHnd Image::createCubemapHnd(const CubemapRawData& data) {
         case ImageFormat::STORAGE_U32:
             return 1;
         default:
-            MLE_UNREACHABLE_LOG("Unsupported image format: {}", as<u32>(format_));
+            MLE_CRASH("Unsupported image format: {}", as<u32>(format_));
     }
 };
 
@@ -764,7 +758,7 @@ constexpr Image::StateProps Image::getStateProps(State state) {
             return {
                 .layout = vk::ImageLayout::eReadOnlyOptimal, .stage = vk::PipelineStageFlagBits2::eComputeShader, .access = vk::AccessFlagBits2::eShaderRead};
         default:
-            MLE_UNREACHABLE_LOG("Invalid state: {}", state);
+            MLE_CRASH("Invalid state: {}", state);
             break;
     }
 }
@@ -861,7 +855,7 @@ void Image::ownershipAcquire(const CommandBuffer& cmd, vk::PipelineStageFlags2 d
     // Releasing to the current queue is a no-op, so there is no transfer to complete, only earlier writes to synchronize with.
     const bool same_queue = queue_data_idx_ == next_queue_data_idx;
     if (!same_queue) {
-        MLE_ASSERT_LOG(queue_data_idx_ == INVALID_QUEUE, "Release wasn't called.");
+        MLE_ASSERT(queue_data_idx_ == INVALID_QUEUE, "Release wasn't called.");
         MLE_ASSERT(prev_queue_data_idx_ != INVALID_QUEUE && prev_queue_data_idx_ != NO_QUEUE);
     }
 
@@ -922,7 +916,7 @@ void Image::ownershipAcquireOTSWait(QueueDataIdx dst_queue_data_idx) {
     if (queue_data_idx_ == dst_queue_data_idx) {
         return;
     }
-    MLE_ASSERT_LOG(queue_data_idx_ == INVALID_QUEUE, "Release wasn't called.");
+    MLE_ASSERT(queue_data_idx_ == INVALID_QUEUE, "Release wasn't called.");
 
     auto cmd = Renderer::i().cmdMgr().getOTS(dst_queue_data_idx);
 
@@ -1032,7 +1026,7 @@ constexpr u32 Image::getFormatChannelCount(vk::Format format) noexcept {
             return 4;
 
         default:
-            MLE_UNREACHABLE_LOG("Unsupported format: {}", to_string(format));
+            MLE_CRASH("Unsupported format: {}", to_string(format));
     }
 }
 

@@ -31,8 +31,7 @@ void PerfLayer::update(const UpdateTiming& /*timing*/) {
     if (!enabled_) {
         return;
     }
-    if (!new_samples_.empty()) {
-        auto parsed = parseNewSamples();
+    if (auto parsed = parseNewSamples(); !parsed.empty()) {
         std::string text;
         for (auto& c : parsed) {
             text += c.first + ":";
@@ -71,9 +70,14 @@ void PerfLayer::update(const UpdateTiming& /*timing*/) {
 }
 
 PerfLayer::ParsedSamples PerfLayer::parseNewSamples() {
-    ParsedSamples ret;
+    PerfTracker::Samples samples;
+    {
+        std::scoped_lock lock{new_samples_mutex_};
+        samples.swap(new_samples_);
+    }
 
-    for (const auto& s : new_samples_) {
+    ParsedSamples ret;
+    for (const auto& s : samples) {
         std::string_view full{s.name};
         const auto dot = full.find_first_of('.');
 
@@ -88,7 +92,6 @@ PerfLayer::ParsedSamples PerfLayer::parseNewSamples() {
         out.calls_last_sec = s.calls_last_sec;
     }
 
-    new_samples_.clear();
     return ret;
 }
 

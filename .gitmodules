@@ -19,9 +19,6 @@
 [submodule "external/entt"]
 	path = external/entt
 	url = https://github.com/skypjack/entt
-[submodule "external/utfcpp"]
-	path = external/utfcpp
-	url = https://github.com/nemtrif/utfcpp
 [submodule "external/dr_libs"]
 	path = external/dr_libs
 	url = https://github.com/mackron/dr_libs

@@ -204,7 +204,7 @@ std::vector<AABB> Camera::computeViewClusters(u32 tile_size_px, u32 screen_width
     std::vector<AABB> clusters;
 
     if (proj_type_ != ProjType::PERSPECTIVE) {
-        MLE_UNREACHABLE_LOG("computeViewClusters only supports perspective projection for now");
+        MLE_CRASH("computeViewClusters only supports perspective projection for now");
     }
 
     const u32 x_tiles = (screen_width + tile_size_px - 1) / tile_size_px;

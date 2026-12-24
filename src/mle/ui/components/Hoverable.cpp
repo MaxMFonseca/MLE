@@ -14,7 +14,7 @@ void Hoverable::apply(const Entt& ew, [[maybe_unused]] const sol::object& obj) {
 }
 
 void Hoverable::applyOnHover(const Entt& ew, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     if (obj.is<bool>()) {
         if (obj.as<bool>() == false) {
             ew.patchOrEmplace<Hoverable>([](Hoverable& c) { c.on_hover_out = nullptr; });
@@ -32,7 +32,7 @@ void Hoverable::applyOnHover(const Entt& ew, const sol::object& obj) {
 }
 
 void Hoverable::applyOnHoverIn(const Entt& ew, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     if (obj.is<bool>()) {
         if (obj.as<bool>() == false) {
             ew.patchOrEmplace<Hoverable>([](Hoverable& c) { c.on_hover_out = nullptr; });
@@ -50,7 +50,7 @@ void Hoverable::applyOnHoverIn(const Entt& ew, const sol::object& obj) {
 };
 
 void Hoverable::applyOnHoverOut(const Entt& ew, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     if (obj.is<bool>()) {
         if (obj.as<bool>() == false) {
             ew.patchOrEmplace<Hoverable>([](Hoverable& c) { c.on_hover_out = nullptr; });
@@ -69,7 +69,7 @@ void Hoverable::applyOnHoverOut(const Entt& ew, const sol::object& obj) {
 };
 
 void Hoverable::applyOnKey(const Entt& ew, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     if (!obj.is<sol::table>()) {
         MLE_E("Hoverable::applyOnKey expected a table with {{key, fn/bool}} , got {}.", obj.get_type());
         return;
@@ -88,7 +88,7 @@ void Hoverable::applyOnKey(const Entt& ew, const sol::object& obj) {
 };
 
 void Hoverable::applyOnKeys(const Entt& ew, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     if (!obj.is<sol::table>()) {
         MLE_E("Hoverable::applyOnKeys expected a table with many key:fn pairs, got {}.", obj.get_type());
         return;
@@ -98,7 +98,7 @@ void Hoverable::applyOnKeys(const Entt& ew, const sol::object& obj) {
 };
 
 void Hoverable::applyOnScroll(const Entt& ew, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     if (obj.is<bool>()) {
         if (obj.as<bool>()) {
             ew.patchOrEmplace<Hoverable>([](Hoverable& c) { c.on_scroll = nullptr; });
@@ -162,7 +162,7 @@ void Hoverable::setKey(const Entt& e, const Keybinding& kb, std::move_only_funct
 }
 
 void Hoverable::setKey(const Entt& ew, const std::string& key, const sol::object& obj) {
-    MLE_ASSERT(obj.valid());
+    MLE_CHECK(obj.valid());
     const auto kb_r = toKeybinding(key);
     if (!kb_r) {
         MLE_E("Invalid keybinding string '{}': {}", key, kb_r.error());
@@ -205,7 +205,7 @@ void Hoverable::setKey(const Entt& ew, const std::string& key, const sol::object
 }
 
 void Hoverable::setKeys(const Entt& ew, const sol::table& table) {
-    MLE_ASSERT(table.valid());
+    MLE_CHECK(table.valid());
     for (const auto& [key, value] : table) {
         if (!lua::valid<std::string>(key)) {
             MLE_E("Hoverable::setKeys expected string keys, got {}.", key.get_type());
@@ -250,7 +250,7 @@ void Hoverable::onHoverOut(const Entt& ew) {
 }
 
 sol::object Hovered::get(const Entt& ew, const sol::object& /*params*/) {
-    MLE_ASSERT(ew.has<Hovered>());
+    MLE_CHECK(ew.has<Hovered>());
 
     return Client::i().lua().createObject(ew.get<Hovered>());
 }

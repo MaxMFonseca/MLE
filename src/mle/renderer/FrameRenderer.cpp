@@ -16,7 +16,6 @@
 #include "mle/client/Client.h"
 #include "mle/core/Assert.h"
 #include "mle/core/PerfTracker.h"
-#include "mle/core/RuntimeConfig.h"
 #include "mle/renderer/Pipeline.h"
 #include "mle/renderer/Types.h"
 #include "mle/renderer/Utils.h"
@@ -30,42 +29,9 @@ FrameRenderer::~FrameRenderer() = default;
 void FrameRenderer::init() {
     MLE_I("Initializing FrameRenderer");
 
-    swapchain_rtcl0_.setKey("renderer.swapchain.present_mode")
-        .setCallback([this](const std::string& /*value*/) {
-            swapchain_dirty_.store(true, std::memory_order_relaxed);
-            return false;
-        })
-        .listen();
-
-    swapchain_rtcl1_.setKey("renderer.swapchain.triple_buffer")
-        .setCallback([this](const std::string& /*value*/) {
-            swapchain_dirty_.store(true, std::memory_order_relaxed);
-            return false;
-        })
-        .listen();
-
-    swapchain_default_clear_color_rtcl_.setKey("renderer.swapchain.default_clear_color")
-        .setCallback([this](const std::string& value) {
-            auto color = value.empty() ? Color::ZERO : Color::fromString(value);
-            default_clear_color_ = toVkColor(color);
-            return false;
-        })
-        .listen();
-
-    target_fps_rtcl_.setKey("renderer.target_fps")
-        .setCallback([this](const std::string& value) {
-            if (value.empty()) {
-                target_fps_.store(max<u32>(), std::memory_order_relaxed);
-            } else {
-                u32 fps = strTo<u32>(value).value_or(max<u32>());
-                target_fps_.store(fps, std::memory_order_relaxed);
-            }
-            return false;
-        })
-        .listen();
-
-    default_clear_color_ = toVkColor(Color::fromString(RuntimeConfig::i().get("renderer.swapchain.default_clear_color").value_or("ZERO")));
-    target_fps_.store(RuntimeConfig::i().getUInt("renderer.target_fps").value_or(max<u32>()), std::memory_order_relaxed);
+    const auto rebuild_swapchain = [this] { swapchain_dirty_.store(true, std::memory_order_relaxed); };
+    present_mode_cvar_.onChange(rebuild_swapchain);
+    triple_buffer_cvar_.onChange(rebuild_swapchain);
 
     window_resize_listener_ = Window::i().getED().makeListener<window::ev::Resize>([this](const window::ev::Resize& ev) {
         MLE_I("Window resize event received: {}x{}", ev.size.x, ev.size.y);
@@ -85,7 +51,7 @@ void FrameRenderer::init() {
 
 namespace {
 inline std::chrono::steady_clock::duration fpsToPeriod(u32 fps) {
-    if (fps == 0 || fps == max<u32>()) {
+    if (fps == 0) {
         return std::chrono::steady_clock::duration::zero();
     }
     return std::chrono::nanoseconds(1'000'000'000ULL / fps);
@@ -144,12 +110,12 @@ void FrameRenderer::runLoop(std::stop_token st) {
     auto force_swapchain_result = createSwapchain();
     MLE_ASSERT(force_swapchain_result == Result::OK);
 
-    u32 target_fps = target_fps_.load(std::memory_order_relaxed);
+    u32 target_fps = target_fps_.get();
     std::chrono::steady_clock::duration frame_period = fpsToPeriod(target_fps);
     std::chrono::steady_clock::time_point next_deadline =
         std::chrono::steady_clock::now() +
         (frame_period == std::chrono::steady_clock::duration::zero() ? std::chrono::steady_clock::duration::zero() : frame_period);
-    bool unlimited_fps = target_fps == 0 || target_fps == max<u32>();
+    bool unlimited_fps = target_fps == 0;
 
     Stopwatch gc_sw;
 
@@ -185,7 +151,7 @@ void FrameRenderer::runLoop(std::stop_token st) {
                 continue;
             }
             if (isError(br)) {
-                Core::i().unrecoverable("beginFrame() failed with result: {}", as<Result>(br));
+                MLE_CRASH("beginFrame() failed with result: {}", as<Result>(br));
                 break;
             }
         }
@@ -201,10 +167,10 @@ void FrameRenderer::runLoop(std::stop_token st) {
             endFrame(frame_img);
         }
 
-        const u32 new_target = target_fps_.load(std::memory_order_relaxed);
+        const u32 new_target = target_fps_.get();
         if (new_target != target_fps) {
             target_fps = new_target;
-            unlimited_fps = (target_fps == 0 || target_fps == max<u32>());
+            unlimited_fps = target_fps == 0;
             frame_period = fpsToPeriod(target_fps);
 
             if (!unlimited_fps) {
@@ -340,45 +306,24 @@ vk::SurfaceFormatKHR chooseSwapchainSurfaceFormat(const auto& p_device) {
     return detail::chooseSwapchainSurfaceFormat(available_formats);
 }
 
-vk::PresentModeKHR chooseSwapchainPresentMode(const auto& p_device) {
-    const auto available_present_modes = unwrap(p_device.getSurfacePresentModesKHR(Renderer::i().vk().getSurface()));
-
-    vk::PresentModeKHR target_present_mode{};
-
-    auto target_present_mode_str_r = RuntimeConfig::i().get("renderer.swapchain.present_mode");
-    if (!target_present_mode_str_r.has_value()) {
-        return vk::PresentModeKHR::eFifo;
-    }
-    const auto& target_present_mode_str = target_present_mode_str_r.value();
-
-    if (target_present_mode_str == "mailbox") {
-        target_present_mode = vk::PresentModeKHR::eMailbox;
-    } else if (target_present_mode_str == "immediate") {
-        target_present_mode = vk::PresentModeKHR::eImmediate;
-    } else {
-        if (target_present_mode_str != "auto" && target_present_mode_str != "fifo") {
-            MLE_W("Unknown present mode '{}', falling back to 'auto' (FIFO).", target_present_mode_str);
-        }
-        return vk::PresentModeKHR::eFifo;
+vk::PresentModeKHR chooseSwapchainPresentMode(const auto& p_device, FrameRenderer::PresentMode wanted) {
+    auto target = vk::PresentModeKHR::eFifo;
+    if (wanted == FrameRenderer::PresentMode::MAILBOX) {
+        target = vk::PresentModeKHR::eMailbox;
+    } else if (wanted == FrameRenderer::PresentMode::IMMEDIATE) {
+        target = vk::PresentModeKHR::eImmediate;
     }
 
-    for (const auto& avail : available_present_modes) {
-        if (avail == target_present_mode) {
-            return avail;
-        }
+    const auto available = unwrap(p_device.getSurfacePresentModesKHR(Renderer::i().vk().getSurface()));
+    if (std::ranges::contains(available, target)) {
+        return target;
     }
-
-    MLE_W("Requested present mode {} is not available, falling back to FIFO.", vk::to_string(target_present_mode));
+    MLE_W("Present mode {} is not available, using FIFO.", wanted);
     return vk::PresentModeKHR::eFifo;
 }
 
-u32 chooseSwapchainImageCount(const vk::SurfaceCapabilitiesKHR& surface_capabilities) {
-    u32 target_img_count = 3;
-    bool target_triple_buffer = RuntimeConfig::i().getBool("renderer.swapchain.triple_buffer").value_or(true);
-    if (!target_triple_buffer) {
-        target_img_count = 2;
-    }
-
+u32 chooseSwapchainImageCount(const vk::SurfaceCapabilitiesKHR& surface_capabilities, bool triple_buffer) {
+    const u32 target_img_count = triple_buffer ? 3 : 2;
     return std::clamp(target_img_count, surface_capabilities.minImageCount,
                       surface_capabilities.maxImageCount == 0 ? target_img_count : surface_capabilities.maxImageCount);
 }
@@ -397,7 +342,7 @@ Result FrameRenderer::createSwapchain() {
     auto surface = Renderer::i().vk().getSurface();
 
     surface_format_ = chooseSwapchainSurfaceFormat(p_device);
-    present_mode_ = chooseSwapchainPresentMode(p_device);
+    present_mode_ = chooseSwapchainPresentMode(p_device, present_mode_cvar_.get());
 
     // Query capabilities last so the extent and image count come from the
     // same, freshest surface snapshot when the window is being resized.
@@ -430,7 +375,7 @@ Result FrameRenderer::createSwapchain() {
 
     vk::SwapchainCreateInfoKHR swapchain_ci{};
     swapchain_ci.surface = surface;
-    swapchain_ci.minImageCount = chooseSwapchainImageCount(surface_capabilities);
+    swapchain_ci.minImageCount = chooseSwapchainImageCount(surface_capabilities, triple_buffer_cvar_.get());
     swapchain_ci.imageFormat = surface_format_.format;
     swapchain_ci.imageColorSpace = surface_format_.colorSpace;
     swapchain_ci.imageExtent = toVkExtent2D(swapchain_extent_);
@@ -519,8 +464,8 @@ Result FrameRenderer::beginFrame() {
         device.getQueryPoolResults(next_frame.query_pool, 0, 2, timestamps.size() * sizeof(u64), timestamps.data(), sizeof(u64), vk::QueryResultFlagBits::e64);
     if (query_result == vk::Result::eSuccess) {
         auto elapsed = std::chrono::nanoseconds(as<u64>(as<f32>(timestamps.at(1) - timestamps.at(0)) * Renderer::i().vk().getTimestampPeriod()));
-        static const PerfTracker::CounterId FRAME_TIME_COUNTER_ID = PerfTracker::i().registerCounter("FrameRenderer.GPU");
-        PerfTracker::i().record(FRAME_TIME_COUNTER_ID, elapsed);
+        static const auto FRAME_TIME_COUNTER_ID = PerfTracker::registerCounter("FrameRenderer.GPU");
+        PerfTracker::record(FRAME_TIME_COUNTER_ID, elapsed);
         MLE_T("Frame GPU time: {} ns", elapsed.count());
     } else if (query_result != vk::Result::eNotReady) {
         MLE_E("Failed to get query pool result: {}", vk::to_string(query_result));
@@ -535,7 +480,7 @@ Result FrameRenderer::beginFrame() {
             return Result::FRAME_SKIP;
         }
         if (isError(create_result)) {
-            Core::i().unrecoverable("Failed to create swapchain: {}", as<Result>(create_result));
+            MLE_CRASH("Failed to create swapchain: {}", as<Result>(create_result));
         }
     }
 
@@ -706,12 +651,12 @@ Expected<u32> FrameRenderer::acquireNextImage() {
         }
     }
 
-    Core::i().unrecoverable("Failed to acquire next image after 300 attempts.");
+    MLE_CRASH("Failed to acquire next image after 300 attempts.");
     return std::unexpected(Result::NOK);
 }
 
 void FrameRenderer::assertInRenderThread([[maybe_unused]] const char* msg) {
-    MLE_ASSERT_LOG(run_thread_.get_id() == std::this_thread::get_id(), "This function can only be called from the FrameRenderer run thread. {}", msg);
+    MLE_ASSERT(run_thread_.get_id() == std::this_thread::get_id(), "This function can only be called from the FrameRenderer run thread. {}", msg);
 }
 
 CommandBuffer FrameRenderer::getSecondaryCommandBuffer() {

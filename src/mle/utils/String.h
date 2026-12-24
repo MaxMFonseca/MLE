@@ -1,49 +1,40 @@
 #pragma once
 
+#include <charconv>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #include "mle/core/Result.h"
 #include "mle/utils/Types.h"
-#include "utf8/unchecked.h"
 
 namespace mle {
+/// Text to a number. The whole text has to be the number. Too large or small is OUT_OF_RANGE.
 template <typename T>
 Expected<T> strTo(std::string_view s) {
     T value{};
-
-    if (s.empty()) {
-        return std::unexpected(Result::INVALID_ARGUMENT);
-    }
-
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic) safe
-    const auto* endptr = s.data() + s.size();
-    auto [ptr, ec] = std::from_chars(s.data(), endptr, value);
-
-    if (ec == std::errc()) {
-        if (ptr == endptr) {
-            return value;
-        }
-        return std::unexpected(Result::INVALID_ARGUMENT);
-    }
-
-    if (ec == std::errc::invalid_argument) {
-        return std::unexpected(Result::INVALID_ARGUMENT);
-    }
+    const auto* end = s.data() + s.size();
+    const auto [ptr, ec] = std::from_chars(s.data(), end, value);
     if (ec == std::errc::result_out_of_range) {
-        return std::unexpected(Result::OUT_OR_RANGE);
+        return std::unexpected(Result::OUT_OF_RANGE);
     }
-
-    return std::unexpected(Result::INVALID_ARGUMENT);
+    if (ec != std::errc{} || ptr != end) {
+        return std::unexpected(Result::INVALID_ARGUMENT);
+    }
+    return value;
 }
 
 [[nodiscard]] std::vector<std::string_view> split(std::string_view s, char delim, bool keep_empty = true);
 
+/// Only A to Z.
 std::string toLower(std::string_view s);
-std::string toUpper(std::string_view s);
 
+/// True when the letters of the query are in the text in the same order: "hwd" finds "Hello World".
 bool partialWordMatch(std::string_view text, std::string_view query);
 std::vector<std::string> searchPartialWords(const std::vector<std::string>& items, std::string_view query);
 
+// Text that is not valid Unicode gets U+FFFD, the usual question mark, in the broken places.
 std::string toUtf8(std::u32string_view s);
 std::u32string toUtf32(std::string_view s);
 
@@ -51,9 +42,11 @@ bool isSpace(char c);
 
 std::string_view trim(std::string_view s);
 
+/// "42 px" becomes 42 and "px". Without a number it is 0 and the whole text.
 std::pair<f32, std::string_view> splitNumSuffix(std::string_view s);
 
-std::string bitsToString(u64 b);
+/// 1536 becomes "2 KB" and 1572864 "1.5 MB".
+std::string bytesToString(u64 bytes);
 
 template <typename... CString>
 constexpr bool matchAny(std::string_view str, CString... cs) {
@@ -61,13 +54,3 @@ constexpr bool matchAny(std::string_view str, CString... cs) {
     return ((str == cs) || ...);
 }
 }  // namespace mle
-
-namespace fmt {
-template <>
-struct formatter<std::u32string> : formatter<std::string> {
-    template <typename FormatContext>
-    constexpr auto format(const std::u32string& s, FormatContext& ctx) const {
-        return format_to(ctx.out(), "{}", mle::toUtf8(s));
-    }
-};
-}  // namespace fmt

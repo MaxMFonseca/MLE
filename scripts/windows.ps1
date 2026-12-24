@@ -105,12 +105,10 @@ switch ($Action) {
         if (-not $program) {
             throw "No executable '$Target' in $BuildRoot."
         }
-        Push-Location $program.DirectoryName
-        try {
-            Invoke-Native $program.FullName $ProgramArguments
+        # Settings, saves and logs go to the build folder, not to your own one.
+        if (-not $env:MLE_USER_DIR) {
+            $env:MLE_USER_DIR = Join-Path $BuildRoot "user"
         }
-        finally {
-            Pop-Location
-        }
+        Invoke-Native $program.FullName $ProgramArguments
     }
 }

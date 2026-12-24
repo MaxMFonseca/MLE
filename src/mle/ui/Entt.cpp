@@ -114,7 +114,7 @@ void Entt::getChildrenNamedRecursiveHelper(std::string_view name, std::vector<en
 };
 
 Expected<Entt> Entt::getChild(std::span<const std::string_view> tree) const {
-    MLE_ASSERT(!tree.empty());
+    MLE_CHECK(!tree.empty());
 
     entt::entity cur = e();
     for (const std::string_view name : tree) {
