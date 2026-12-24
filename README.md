@@ -12,7 +12,9 @@
 
 Most features are being built alongside a game rather than in isolation. Some systems already live in the engine, while others still sit on the game or test-client side until their shape is proven. They will move into MLE over time. Expect APIs, resource formats, and project layout to change.
 
-Linux is the currently tested development platform. MLE is intended to work on Windows because its main dependencies are cross-platform, but Windows builds have not been tested yet. The helper scripts and a few compiler/linker settings are still Linux-oriented.
+Everything is being reworked at the moment. Nothing stays compatible with older versions, and a game should pin the commit it builds against.
+
+Linux is the main development platform. Windows is supported through Clang and the same CMake build.
 
 ## In motion
 
@@ -105,118 +107,87 @@ Listener and distance-control commands exist but are not complete yet; 3D audio 
 - spdlog logging, compile-time log filtering, assertions, runtime configuration, and configuration listeners.
 - Thread pool, performance tracking, timers, thread-safe queues, and locked-data helpers.
 - GLM-backed 2D/3D math, rectangles, intersection helpers, and JSON/Lua conversion.
-- UTF-8/UTF-32 conversion through ICU and utfcpp.
+- UTF-8/UTF-32 conversion through utfcpp.
 - General utilities for colors, hashing, IDs, RNG, file access, flags, ECS helpers, and rectangle packing.
 
 ### Tests, tools, and documentation
 
-- GoogleTest Core suite covering engine utilities and subsystems.
+- <code>Unit</code> tests for the logic, which need no window or graphics card, and <code>Engine</code> tests that start the whole engine.
 - Interactive Client with Model, UI, and Audio test layers.
-- Shader compilation helpers using <code>glslangValidator</code>.
+- Shaders, LuaJIT and resources are handled by the CMake build.
 - Doxygen generation support.
 - <code>MLECubes</code>, an early voxel-asset tool under <code>tools/</code>.
-- Early fixed-timestep server and communication scaffolding. Networking and multi-client behavior are not production-ready.
 
 ## Building
 
-### Requirements
+You need Git, CMake 3.25 or newer, Ninja, Clang 19 or newer, the Vulkan SDK (with <code>glslangValidator</code> and VMA) and OpenAL. Linux also needs GNU Make for LuaJIT and the [development packages for SDL](https://github.com/libsdl-org/SDL/blob/main/docs/README-linux.md#build-dependencies); Windows needs Visual Studio with the C++ workload.
 
-- Git
-- CMake 3.16 or newer
-- C++23-capable compiler; Clang is preferred
-- Vulkan SDK and a Vulkan-capable driver
-- ICU development libraries
-- OpenAL development libraries
-- GNU Make for building LuaJIT
-- <code>glslangValidator</code> for compiling shaders
-- Bash for the project helper commands
-
-Dependencies kept as git submodules include SDL3, LuaJIT, sol2, GLM, EnTT, spdlog, SPIRV-Reflect, stb, tinygltf, cereal, utfcpp, and dr_libs.
-
-### Recommended setup
-
-Run from repository root:
+### Linux
 
 ~~~bash
-git clone https://github.com/MaxMFonseca/MLE.git
+git clone --recursive https://github.com/MaxMFonseca/MLE.git
 cd MLE
-
 source scripts/envsetup.sh
-mle_setup
-mle_config -t Debug
-mle_build -t Debug
+mle_test
 ~~~
 
-<code>mle_setup</code> initializes submodules and builds LuaJIT. <code>mle_config</code> creates <code>build/Debug</code>. <code>mle_build</code> compiles shaders before building MLE and enabled test targets.
-
-Release build:
+<code>mle_test</code> configures, builds and runs every test, and fails when one of them fails. <code>mle_help</code> lists the other commands. They are thin wrappers, so plain CMake works just as well:
 
 ~~~bash
-source scripts/envsetup.sh
-mle_config -t Release
-mle_build -t Release
+cmake --preset debug
+cmake --build --preset debug
+ctest --preset debug
 ~~~
 
-Useful configuration options:
+### Windows
 
-~~~bash
-# Build engine without test targets
-mle_config -t Release -- -DMLE_BUILD_TESTS=OFF
-
-# Enable Doxygen configuration
-mle_config -t Debug -- -DMLE_ENABLE_DOXYGEN=ON
+~~~powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows.ps1 -Action Test
 ~~~
 
-### Plain CMake
+The script fetches the submodules, gets OpenAL through vcpkg, builds and runs the tests.
 
-Helper scripts are preferred because they compile shaders and prepare resource links. For build-system integration, equivalent core steps are:
+### Presets
 
-~~~bash
-git submodule update --init --recursive
-make -C external/LuaJIT
-
-cmake -S . -B build/Debug \
-  -DCMAKE_BUILD_TYPE=Debug \
-  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-
-cmake --build build/Debug -j
-~~~
-
-Compiled SPIR-V files are present in the repository, but shader changes require <code>mle_compile_shaders_all</code> or an equivalent <code>glslangValidator</code> invocation.
+| Preset | For |
+|---|---|
+| <code>debug</code> | Stepping through code |
+| <code>dev</code> | Daily work: optimised, asserts on |
+| <code>release</code> | What players get |
+| <code>asan</code> | Memory errors and undefined behaviour |
+| <code>tsan</code> | Data races, for the <code>Unit</code> tests |
 
 ## Running
 
-Load helper commands first:
+The Client opens a menu for Model Test, UI Test and Audio Test:
 
 ~~~bash
-source scripts/envsetup.sh
+mle_ber -n Client -t dev
 ~~~
 
-Build and launch the interactive Client:
+Arguments after <code>--</code> go to the program:
 
 ~~~bash
-mle_ber -n Client -t Debug
+mle_run -n Unit -- '--gtest_filter=Justify*'
 ~~~
 
-Launch an already-built Client:
+## Using MLE in a game
 
-~~~bash
-mle_run_test -n Client -t Debug
+Add MLE as a submodule in <code>external/MLE</code>. The game needs a <code>CMakePresets.json</code>, which brings the presets and the compiler:
+
+~~~json
+{ "version": 6, "include": ["external/MLE/CMakePresets.json"] }
 ~~~
 
-Run Core unit tests:
+and in its <code>CMakeLists.txt</code>:
 
-~~~bash
-mle_run_test -n Core -t Debug
+~~~cmake
+add_subdirectory(external/MLE)
+file(GLOB_RECURSE sources CONFIGURE_DEPENDS "src/*.cpp")
+mle_add_game(MyGame SOURCES ${sources} RES res)
 ~~~
 
-Arguments after <code>--</code> are forwarded to the selected executable:
-
-~~~bash
-mle_run_test -n Core -t Debug -- --gtest_filter=AnimationTest.*
-~~~
-
-The Client opens a menu for Model Test, UI Test, and Audio Test.
+<code>mle_add_game</code> links the engine, compiles the shaders in <code>res/shaders</code> and places the resources next to the executable, which is <code>build/&lt;preset&gt;/bin/MyGame/MyGame</code>. The commands above work there too, after <code>source external/MLE/scripts/envsetup.sh</code>.
 
 ## Repository map
 
@@ -228,16 +199,17 @@ src/mle/
   lua/        LuaJIT state and C++/Lua bindings
   math/       GLM-backed math and intersection helpers
   renderer/   Vulkan resources, pipelines, caches, models, and frames
-  server/     Experimental server scaffolding
   ui/         EnTT-backed Lua UI
   utils/      Shared containers and utilities
   window/     SDL3 window, input, and text handling
 
 res/          Engine shaders, Lua, models, fonts, textures, and sounds
-tests/Core/   GoogleTest suite
+tests/Unit/   Logic tests, no window needed
+tests/Engine/ Tests that start the engine
 tests/Client/ Interactive engine test application
 tools/        Engine-based tools
-scripts/      Build, shader, test, and documentation helpers
+cmake/        Build functions: shaders, resources, LuaJIT, games
+scripts/      Short commands around the CMake presets
 ~~~
 
 <hr>

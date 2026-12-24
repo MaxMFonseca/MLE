@@ -1,16 +1,8 @@
 #pragma once
 
 #include "mle/core/Assert.h"
-
-#define VULKAN_HPP_ASSERT(expr) ((void)0)
-#define VULKAN_HPP_DISPATCH_LOADER_DYNAMIC 1
-#define VULKAN_HPP_NO_EXCEPTIONS
-
-#include <vk_mem_alloc.h>
-
-#include <vulkan/vulkan.hpp>
-
 #include "mle/math/Types.h"
+#include "mle/renderer/VulkanHpp.h"
 #include "mle/utils/Types.h"
 
 namespace mle {

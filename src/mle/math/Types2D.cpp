@@ -93,7 +93,7 @@ void Polygon2f::simplify(f32 epsilon) {
 vec2f Circle::closestPoint(vec2f point) const {
     const vec2f delta = point - center_;
     const f32 dist = glm::length(delta);
-    if (dist <= radius_ || dist == 0.F) {
+    if (dist == 0.F) {
         return center_ + vec2f(radius_, 0.F);
     }
     return center_ + delta * (radius_ / dist);

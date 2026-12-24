@@ -1,10 +1,14 @@
-file(GLOB children RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/*)
+include(FetchContent)
+FetchContent_Declare(
+  googletest
+  GIT_REPOSITORY https://github.com/google/googletest.git
+  GIT_TAG v1.15.2
+  SYSTEM)
+set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(googletest)
+include(GoogleTest)
 
-message(STATUS "Including MLE tests:")
-foreach(child ${children})
-  if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/${child}")
-    message(STATUS ". ${child}")
-    add_subdirectory(${child})
-  endif()
-endforeach()
-
+add_subdirectory(Unit)    # Logic. Needs no window, no graphics card and no sound card.
+add_subdirectory(Engine)  # Starts the whole engine once.
+add_subdirectory(Client)  # Interactive test pages.

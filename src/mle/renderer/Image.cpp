@@ -530,6 +530,14 @@ void Image::saveToPng(const std::string& path) {
 
     void* data = buffer->map();
 
+    // PNG wants RGBA, the COLOR format is usually BGRA.
+    if (vk_format_ == vk::Format::eB8G8R8A8Unorm || vk_format_ == vk::Format::eB8G8R8A8Srgb) {
+        const std::span pixels(as<u8*>(data), buffer->getSize());
+        for (usize i = 0; i + 3 < pixels.size(); i += 4) {
+            std::swap(pixels[i], pixels[i + 2]);
+        }
+    }
+
     int res = stbi_write_png(path.c_str(), extent_.x, extent_.y, getChannelCount(), data, extent_.x * getChannelCount());
 
     buffer->unmap();

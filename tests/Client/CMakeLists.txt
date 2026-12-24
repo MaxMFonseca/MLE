@@ -1,15 +1,6 @@
-get_filename_component(test_name ${CMAKE_CURRENT_SOURCE_DIR} NAME)
-file(GLOB_RECURSE ${test_name}_src
-  CONFIGURE_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/**"
-)
-add_executable(${test_name} ${${test_name}_src} ${MLE_HEADERS})
-target_link_libraries(${test_name}
-  PRIVATE
-    MLE
-)
-target_include_directories(${test_name} PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_compile_options(${test_name} PRIVATE
-  -Wall -Wextra -Wpedantic
-)
+file(GLOB_RECURSE sources CONFIGURE_DEPENDS "src/*.cpp" "src/*.h")
 
+mle_add_game(Client SOURCES ${sources} RES res)
+target_include_directories(Client PRIVATE src)
+mle_compile_options(Client)
+mle_precompile(Client Pch.h)

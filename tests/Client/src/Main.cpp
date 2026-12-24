@@ -8,6 +8,11 @@
 #include "mle/core/Core.h"
 #include "mle/renderer/Renderer.h"
 
+// The Lua state is never destroyed, and the leak check cannot look into LuaJIT's memory to see that it is still in use.
+extern "C" const char* __asan_default_options() {  // NOLINT(bugprone-reserved-identifier)
+    return "detect_leaks=0";
+}
+
 int main(int argc, char** argv) {
     std::cout << "/// Hello, Testing 123123123456! ///////////////////////////////////////\n";
     std::cout << "cwd: " << std::filesystem::current_path() << "\n";

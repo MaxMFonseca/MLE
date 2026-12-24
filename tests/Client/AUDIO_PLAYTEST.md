@@ -9,12 +9,12 @@ Overall status: **PENDING USER PLAYTEST**. Current verification environment has 
 From repository root:
 
 ```sh
-source scripts/envsetup.sh && mle_build -t Debug && mle_run_test -n Client -t Debug
+source scripts/envsetup.sh && mle_ber -n Client
 ```
 
 Expected path: Client window opens, then select **Audio Test** from Init menu. Generated fixtures under `tests/Client/res/sounds/generated/` preload through runtime sound names prefixed `i/generated/`.
 
-2026-07-12 environment result: **BLOCKED** — `SDL_Init failed: No available video device`; direct `build/Debug/tests/Client/Client` exited 134 after assertion. UI visibility and audio-device opening were not observed. Note: `mle_run_test` printed same abort but returned 0 because its trailing log-link operation masks executable status.
+2026-07-12 environment result: **BLOCKED** — `SDL_Init failed: No available video device`; direct `build/debug/tests/Client/Client` exited 134 after assertion. UI visibility and audio-device opening were not observed.
 
 ## Controls
 

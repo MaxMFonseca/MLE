@@ -1,71 +1,66 @@
-cmake_minimum_required(VERSION 3.16) # Require at least CMake 3.16
+cmake_minimum_required(VERSION 3.25)
 
-# Prefer clang if available
-if(NOT DEFINED CMAKE_C_COMPILER)
-  find_program(CLANG_PATH clang)
-  if(CLANG_PATH)
-    set(CMAKE_C_COMPILER "${CLANG_PATH}" CACHE STRING "C compiler" FORCE)
+# Clang is the compiler MLE is developed with, and the presets always use it. Another one: -DCMAKE_CXX_COMPILER=...
+if(NOT DEFINED CMAKE_C_COMPILER AND NOT DEFINED ENV{CC})
+  find_program(MLE_CLANG NAMES clang)
+  if(MLE_CLANG)
+    set(CMAKE_C_COMPILER "${MLE_CLANG}" CACHE STRING "C compiler")
   endif()
 endif()
-if(NOT DEFINED CMAKE_CXX_COMPILER)
-  find_program(CLANGXX_PATH clang++)
-  if(CLANGXX_PATH)
-    set(CMAKE_CXX_COMPILER "${CLANGXX_PATH}" CACHE STRING "C++ compiler" FORCE)
+if(NOT DEFINED CMAKE_CXX_COMPILER AND NOT DEFINED ENV{CXX})
+  find_program(MLE_CLANGXX NAMES clang++)
+  if(MLE_CLANGXX)
+    set(CMAKE_CXX_COMPILER "${MLE_CLANGXX}" CACHE STRING "C++ compiler")
   endif()
 endif()
 
-# Options to enable/disable features
-option(MLE_ENABLE_DOXYGEN "Build Doxygen documentation" OFF)
-option(MLE_BUILD_TESTS "Build the internal tests" ON)
+project(MLE VERSION 0.1.0 LANGUAGES C CXX)
 
-project(MLE) # Define the project
+option(MLE_BUILD_TESTS "Build the MLE tests" ${PROJECT_IS_TOP_LEVEL})
+option(MLE_WERROR "Treat warnings in MLE itself as errors" ${PROJECT_IS_TOP_LEVEL})
+option(MLE_PCH "Precompile the slow third-party headers" ON)
+set(MLE_SANITIZE "" CACHE STRING "Sanitizers for MLE and its tests, e.g. address,undefined or thread")
+set(MLE_MAX_LOG_LEVEL "" CACHE STRING "Highest log level compiled in, e.g. TRACE or INFO")
+set(MLE_DEFAULT_LOG_LEVEL_STDOUT "" CACHE STRING "Default log level of the terminal")
 
-# Recursively collect all files in src directory (sources and headers)
-file(GLOB_RECURSE MLE_FILES "src/**")
+set(MLE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}" CACHE INTERNAL "MLE source folder")
+list(APPEND CMAKE_MODULE_PATH "${MLE_ROOT}/cmake")
 
-# Filter out files with ".old" in their path
-set(FILTERED_FILES "")
-foreach(file ${MLE_FILES})
-  string(REPLACE "\\" "/" file_path ${file})
-  if(NOT file_path MATCHES ".old")
-    list(APPEND FILTERED_FILES ${file})
-  endif()
-endforeach()
-set(MLE_FILES ${FILTERED_FILES})
+include(MLECompile)
+include(MLEResources)
+include(MLEGame)
 
-# Create a static library target with the filtered sources and headers
-add_library(MLE STATIC ${MLE_FILES})
-target_include_directories(MLE PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+add_subdirectory(external)
 
-# Require C++23 and set common compile options
-target_compile_features(MLE PUBLIC cxx_std_23)
-target_compile_options(MLE PUBLIC -Wall -Wextra -Wpedantic -Werror -fno-rtti -Wno-c2y-extensions)
+# MLECore: no window, no Vulkan, no audio. Tools and fast tests need only this one.
+set(MLE_CORE_DIRS core utils math lua)
+
+file(GLOB_RECURSE MLE_SOURCES CONFIGURE_DEPENDS "src/mle/*.cpp" "src/mle/*.h" "src/mle/*.inl")
+set(MLE_CORE_SOURCES ${MLE_SOURCES})
+list(JOIN MLE_CORE_DIRS "|" MLE_CORE_REGEX)
+list(FILTER MLE_CORE_SOURCES INCLUDE REGEX "/src/mle/(${MLE_CORE_REGEX})/")
+list(REMOVE_ITEM MLE_SOURCES ${MLE_CORE_SOURCES})
+
+add_library(MLECore STATIC ${MLE_CORE_SOURCES})
+target_include_directories(MLECore PUBLIC src)
+mle_compile_options(MLECore)
+target_compile_options(MLECore PRIVATE -fno-exceptions)
+target_link_libraries(MLECore PUBLIC mle_external_core)
+mle_precompile(MLECore PchCore.h)
+if(MLE_MAX_LOG_LEVEL)
+  target_compile_definitions(MLECore PUBLIC MLE_MAX_LOG_LEVEL=${MLE_MAX_LOG_LEVEL})
+endif()
+if(MLE_DEFAULT_LOG_LEVEL_STDOUT)
+  target_compile_definitions(MLECore PUBLIC MLE_DEFAULT_LOG_LEVEL_STDOUT=${MLE_DEFAULT_LOG_LEVEL_STDOUT})
+endif()
+
+add_library(MLE STATIC ${MLE_SOURCES})
+mle_compile_options(MLE)
 target_compile_options(MLE PRIVATE -fno-exceptions)
-if(WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-  target_compile_options(MLE PRIVATE -Wno-microsoft-enum-value)
-endif()
+target_link_libraries(MLE PUBLIC MLECore mle_external)
+mle_precompile(MLE Pch.h)
 
-# Optionally enable Doxygen documentation
-if (MLE_ENABLE_DOXYGEN)
-  find_package(Doxygen REQUIRED)
-endif()
-
-# Optionally set log level macros if provided
-if (MLE_MAX_LOG_LEVEL)
-  target_compile_definitions(MLE PUBLIC MLE_MAX_LOG_LEVEL=${MLE_MAX_LOG_LEVEL})
-endif()
-if (MLE_DEFAULT_LOG_LEVEL_STDOUT)
-  target_compile_definitions(MLE PUBLIC MLE_DEFAULT_LOG_LEVEL_STDOUT=${MLE_DEFAULT_LOG_LEVEL_STDOUT})
-endif()
-
-# Add external dependencies
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/external)
-
-# Add global compile definitions for third-party libraries and project settings
-add_compile_definitions(MLE_APPLICATION)
-
-# Optionally include tests if enabled
-if (MLE_BUILD_TESTS)
-  message(STATUS "Including MLE tests...")
-  add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/tests)
+if(MLE_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
 endif()

@@ -1,0 +1,51 @@
+# Run at build time by mle_stage_resources().
+#   ROOTS    "<source root>|<stage folder>|<name>": every class folder of the root becomes <stage>/<class>/<name>
+#   FOLDERS  "<source folder>|<destination>"
+
+function(stage_folder from to)
+  if(NOT IS_DIRECTORY "${from}")
+    file(REMOVE_RECURSE "${to}")
+    return()
+  endif()
+  get_filename_component(parent "${to}" DIRECTORY)
+  file(MAKE_DIRECTORY "${parent}")
+
+  if(NOT CMAKE_HOST_WIN32)
+    if(IS_SYMLINK "${to}")
+      file(READ_SYMLINK "${to}" current)
+      if(current STREQUAL from)
+        return()
+      endif()
+      file(REMOVE "${to}")
+    endif()
+    file(REMOVE_RECURSE "${to}")
+    file(CREATE_LINK "${from}" "${to}" SYMBOLIC)
+    return()
+  endif()
+
+  # file(COPY) skips files whose time did not change. Files that are gone from the source are removed.
+  file(COPY "${from}/" DESTINATION "${to}" PATTERN "*.spv.d" EXCLUDE)
+  file(GLOB_RECURSE staged RELATIVE "${to}" "${to}/*")
+  foreach(file IN LISTS staged)
+    if(NOT EXISTS "${from}/${file}")
+      file(REMOVE "${to}/${file}")
+    endif()
+  endforeach()
+endfunction()
+
+foreach(root IN LISTS ROOTS)
+  string(REPLACE "|" ";" parts "${root}")
+  list(GET parts 0 from)
+  list(GET parts 1 stage)
+  list(GET parts 2 name)
+  foreach(class IN LISTS CLASSES)
+    stage_folder("${from}/${class}" "${stage}/${class}/${name}")
+  endforeach()
+endforeach()
+
+foreach(folder IN LISTS FOLDERS)
+  string(REPLACE "|" ";" parts "${folder}")
+  list(GET parts 0 from)
+  list(GET parts 1 to)
+  stage_folder("${from}" "${to}")
+endforeach()

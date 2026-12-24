@@ -1,320 +1,143 @@
 #!/bin/bash
+# Short commands around the CMake presets. Works for MLE itself and for a game that has MLE in external/MLE:
+#
+#   source scripts/envsetup.sh                  in MLE
+#   source external/MLE/scripts/envsetup.sh     in a game
+#
+# A game needs a CMakePresets.json with: { "version": 6, "include": ["external/MLE/CMakePresets.json"] }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-  echo "This script is intended to be sourced, not executed."
-  echo "Use: source ./scripts/envsetup.sh from project root."
+if [[ -n "${BASH_SOURCE[0]:-}" && "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  echo "This script is meant to be sourced: source scripts/envsetup.sh"
   exit 1
 fi
 
-_MLE_ROOT="$(pwd)"
-
-MLE_SHADER_DIRS="${MLE_SHADER_DIRS:-${_MLE_ROOT}/res/shaders}"
-
-if [[ ! -f "${_MLE_ROOT}/README.md" ]]; then
-  echo "Error: Please source this script from the project root directory."
+if [[ ! -f "${PWD}/CMakePresets.json" ]]; then
+  echo "Error: no CMakePresets.json here. Source this script from the project folder. What a game needs is written at its top."
   return 1
 fi
 
+_MLE_ROOT="${PWD}"
+
+# Reads "-t <preset>", "-n <target>" and "-- <args>". The caller declares preset, target and args as local.
+function _mle_parse() {
+  preset="debug"
+  target="${MLE_TARGET:-Client}"
+  args=()
+  while [[ $# -gt 0 ]]; do
+    if [[ "$1" == "--" ]]; then
+      shift
+      args=("$@")
+      return 0
+    fi
+    if [[ "$1" != "-t" && "$1" != "-n" ]] || [[ -z "${2:-}" ]]; then
+      echo "Unknown argument, or a value is missing: $1. See mle_help."
+      return 1
+    fi
+    if [[ "$1" == "-t" ]]; then
+      # Accepts the CMake names too: Debug, Release.
+      preset="$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')"
+    else
+      target="$2"
+    fi
+    shift 2
+  done
+}
+
+function _mle_binary_dir() {
+  local file
+  file="$(find "${_MLE_ROOT}/build/${preset}" -type f -name "${target}" -perm -u+x -not -path "*/_deps/*" -print -quit 2>/dev/null)"
+  [[ -n "${file}" ]] || {
+    echo "No executable '${target}' in build/${preset}. Build it first." >&2
+    return 1
+  }
+  dirname "${file}"
+}
+
 function mle_setup() {
-  cd "${_MLE_ROOT}" || return 1
-  git submodule update --init --recursive
-  cd external/LuaJIT
-  make
-  cd "${_MLE_ROOT}" || return 1
+  git -C "${_MLE_ROOT}" submodule update --init --recursive
 }
 
 function mle_config() {
-  local build_type="Debug"
-  local max_log_level=""
-  local default_log_level_stdout=""
-  local extra_args=()
-
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-    -t)
-      build_type="$2"
-      shift 2
-      ;;
-    -m)
-      max_log_level="$2"
-      shift 2
-      ;;
-    -s)
-      default_log_level_stdout="$2"
-      shift 2
-      ;;
-    -h)
-      echo "Usage: mle_config [-t build_type] [-m max_log_level] [-s stdout_log_level] -- [extra cmake args]"
-      return 0
-      ;;
-    --)
-      shift
-      extra_args+=("$@")
-      break
-      ;;
-    *)
-      shift
-      ;;
-    esac
-  done
-
-  local build_dir="${_MLE_ROOT}/build/${build_type}"
-  local cmake_opts=(-S "${_MLE_ROOT}" -B "${build_dir}")
-  cmake_opts+=(-DCMAKE_EXPORT_COMPILE_COMMANDS=1)
-  cmake_opts+=(-DCMAKE_BUILD_TYPE="${build_type}")
-
-  [[ -n "$max_log_level" ]] && cmake_opts+=(-DMLE_MAX_LOG_LEVEL="$max_log_level")
-  [[ -n "$default_log_level_stdout" ]] && cmake_opts+=(-DMLE_DEFAULT_LOG_LEVEL_STDOUT="$default_log_level_stdout")
-
-  echo "Configuring project with CMake..."
-  echo "CMake options: ${cmake_opts[*]} ${extra_args[*]}"
-  cmake "${cmake_opts[@]}" "${extra_args[@]}"
-
-  rm -f compile_commands.json
-  ln -s "${build_dir}/compile_commands.json" .
+  local preset target args
+  _mle_parse "$@" || return
+  (cd "${_MLE_ROOT}" && cmake --preset "${preset}" "${args[@]}") || return
+  ln -sfn "build/${preset}/compile_commands.json" "${_MLE_ROOT}/compile_commands.json"
 }
 
 function mle_build() {
-  local build_type="Debug"
-  local args=()
-
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-    -t)
-      build_type="$2"
-      shift 2
-      ;;
-    -h)
-      echo "Usage: mle_build [-t build_type]" # maybe add a -c for extra cmake args if needed
-      return 0
-      ;;
-    *)
-      shift
-      ;;
-    esac
-  done
-
-  if mle_compile_shaders_all; then
-    echo "Shader compilation succeeded."
-  else
-    echo "Shader compilation failed."
-    return 1
+  local preset target args
+  _mle_parse "$@" || return
+  if [[ ! -f "${_MLE_ROOT}/build/${preset}/build.ninja" ]]; then
+    mle_config -t "${preset}" || return
   fi
-
-  cmake --build "${_MLE_ROOT}/build/${build_type}" -j "$(nproc --all)" "${args[@]}"
+  (cd "${_MLE_ROOT}" && cmake --build --preset "${preset}" "${args[@]}")
 }
 
-function mle_run_test() {
-  local build_type="Debug"
-  local test_name="Core"
-  local args=()
-
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-    -t)
-      build_type="$2"
-      shift 2
-      ;;
-    -n)
-      test_name="$2"
-      shift 2
-      ;;
-    -h)
-      echo "Usage: mle_run_test [-n test_name] [-t build_type] -- [forward args]"
-      return 0
-      ;;
-    --)
-      shift
-      args+=("$@")
-      break
-      ;;
-    *)
-      shift
-      ;;
-    esac
-  done
-
-  if [[ -z "$test_name" ]]; then
-    echo "Error: test_name (-n) is required"
-    return 1
-  fi
-
-  cd "${_MLE_ROOT}" || return 1
-
-  rm -rf "build/${build_type}/tests/${test_name}/res"
-  mkdir -p "build/${build_type}/tests/${test_name}/res"
-  local arr=("lua" "textures" "shaders" "fonts" "sounds" "models")
-  cd "build/${build_type}/tests/${test_name}/res"
-
-  for i in "${arr[@]}"; do
-    mkdir -p "${i}"
-    cd "${i}"
-
-    ln -s "${_MLE_ROOT}/res/${i}" "mle" 2>/dev/null
-    ln -s "${_MLE_ROOT}/tests/${test_name}/res/${i}" "i" 2>/dev/null
-    cd ..
-  done
-
-  cd "${_MLE_ROOT}/build/${build_type}/tests/${test_name}" || return 1
-  "./${test_name}" "${args[@]}"
-  cd "${_MLE_ROOT}"
-
-  rm -f latest.log
-  ln -s "${_MLE_ROOT}/build/${build_type}/tests/${test_name}/logs/latest.log" latest.log 2>/dev/null
-  echo "Latest logs in latest.log"
+# Runs an executable in its own folder and returns its exit code.
+function mle_run() {
+  local preset target args dir code
+  _mle_parse "$@" || return
+  dir="$(_mle_binary_dir)" || return
+  (cd "${dir}" && "./${target}" "${args[@]}")
+  code=$?
+  ln -sfn "${dir}/logs/latest.log" "${_MLE_ROOT}/latest.log"
+  return ${code}
 }
 
-function mle_build_and_run_test() {
-  mle_build "$@" && mle_run_test "$@"
+# Builds, then runs every test. Arguments after -- go to ctest, for example: mle_test -- -R Unit
+function mle_test() {
+  local preset target args
+  _mle_parse "$@" || return
+  mle_build -t "${preset}" || return
+  local runner=()
+  # The engine tests open a window. Without a display they run in a virtual one.
+  if [[ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] && command -v xvfb-run >/dev/null; then
+    runner=(xvfb-run -a)
+  fi
+  (cd "${_MLE_ROOT}" && "${runner[@]}" ctest --preset "${preset}" "${args[@]}")
 }
 
 function mle_ber() {
-  mle_build_and_run_test "$@"
+  local preset target args
+  _mle_parse "$@" || return
+  mle_build -t "${preset}" && mle_run "$@"
 }
 
 function mle_clean() {
   rm -rf "${_MLE_ROOT}/build"
-  rm -f compile_commands.json latest.log
+  rm -f "${_MLE_ROOT}/compile_commands.json" "${_MLE_ROOT}/latest.log"
 }
 
 function mle_nvim_dap() {
-  local build_type="Debug"
-  local test_name=""
-
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-    -t)
-      build_type="$2"
-      shift 2
-      ;;
-    -n)
-      test_name="$2"
-      shift 2
-      ;;
-    -h)
-      echo "Usage: mle_nvim_dap [-n test_name] [-t build_type]"
-      return 0
-      ;;
-    *)
-      shift
-      ;;
-    esac
-  done
-
-  if [[ -z "$test_name" ]]; then
-    echo "Error: test_name (-n) is required"
-    return 1
-  fi
-
-  export NVIM_DAP_CWD="${_MLE_ROOT}/build/${build_type}/tests/${test_name}"
-  export NVIM_DAP_PROGRAM="${NVIM_DAP_CWD}/${test_name}"
-  echo "nvim-dap configured:"
-  echo "  NVIM_DAP_CWD=$NVIM_DAP_CWD"
-  echo "  NVIM_DAP_PROGRAM=$NVIM_DAP_PROGRAM"
-}
-
-mle_add_shader_dirs() {
-  local d abs added=0
-  for d in "$@"; do
-    abs="$(
-      cd "$d" 2>/dev/null && pwd -P
-    )" || {
-      echo "Skip (not found): $d"
-      continue
-    }
-
-    if [[ ":${MLE_SHADER_DIRS}:" != *":${abs}:"* ]]; then
-      MLE_SHADER_DIRS="${MLE_SHADER_DIRS:+${MLE_SHADER_DIRS}:}${abs}"
-      added=1
-      echo "Added: ${abs}"
-    fi
-  done
-  export MLE_SHADER_DIRS
-  ((added)) && echo "Current MLE_SHADER_DIRS=${MLE_SHADER_DIRS}"
-}
-
-mle_compile_shaders_all() {
-  local force=0 jobs
-  jobs=$(nproc --all)
-
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-    -f | --force)
-      force=1
-      shift
-      ;;
-    -j)
-      jobs="$2"
-      shift 2
-      ;;
-    *)
-      echo "Unknown arg: $1"
-      return 2
-      ;;
-    esac
-  done
-
-  local -a dir_list=()
-  if [[ -n "${ZSH_VERSION-}" ]]; then
-    dir_list=(${(s/:/)MLE_SHADER_DIRS})
-  else
-    IFS=':' read -r -a dir_list <<< "$MLE_SHADER_DIRS"
-  fi
-
-  local -a files=()
-  local dir
-  for dir in "${dir_list[@]}"; do
-    [[ -d "$dir" ]] || { echo "Missing dir: $dir"; continue; }
-    while IFS= read -r -d '' f; do files+=("$f"); done < <(
-      find "$dir" -type f \( -name '*.vert' -o -name '*.frag' -o -name '*.comp' -o -name '*.geom' -o -name '*.tesc' -o -name '*.tese' \) -print0
-    )
-  done
-
-   [[ ${#files[@]} -eq 0 ]] && { echo "No shaders found."; return 0; }
-
-  echo "Found ${#files[@]} shaders"
-
-  printf '%s\0' "${files[@]}" | xargs -0 -I{} -P"$jobs" bash -c '
-    shader="$1"; force="$2"; out="${shader}.spv"
-    if [[ "$force" == "1" || ! -f "$out" || "$shader" -nt "$out" ]]; then
-      echo "Compiling: $(basename "$shader")"
-      glslangValidator -V "$shader" -o "$out" || { echo "$shader"; exit 1; }
-    else
-      echo "Up-to-date: $(basename "$shader")"
-    fi
-  ' bash {} "$force" || {
-    echo "Some shaders failed."
-    return 1
-  }
-
-  echo "All done."
+  local preset target args dir
+  _mle_parse "$@" || return
+  dir="$(_mle_binary_dir)" || return
+  export NVIM_DAP_CWD="${dir}"
+  export NVIM_DAP_PROGRAM="${dir}/${target}"
+  echo "NVIM_DAP_CWD=${NVIM_DAP_CWD}"
+  echo "NVIM_DAP_PROGRAM=${NVIM_DAP_PROGRAM}"
 }
 
 function mle_gen_docs() {
-  cd "${_MLE_ROOT}"
-  doxygen docs/Doxyfile.in
-  echo "---------------------------------------------"
-  echo "Generated Doxygen docs from docs/Doxyfile.in"
-  echo "${_MLE_ROOT}/docs/compiled"
+  (cd "${_MLE_ROOT}" && doxygen docs/Doxyfile.in) && echo "Docs are in ${_MLE_ROOT}/docs/compiled"
 }
 
 function mle_help() {
-  echo "MLE HELP"
-  echo "Available commands:"
-  echo "  mle_setup"
-  echo "  mle_config [-t build_type] [-m max_log_level] [-s stdout_log_level] -- [extra cmake args]"
-  echo "  mle_build [-t build_type]"
-  echo "  mle_run_test -n test_name [-t build_type] -- [forward args]"
-  echo "  mle_build_and_run_test -n test_name [-t build_type] -- [forward args]"
-  echo "  mle_ber alias for mle_build_and_run_test"
-  echo "  mle_clean"
-  echo "  mle_nvim_dap [-n test_name] [-t build_type]"
-  echo "  mle_compile_shaders_all [-f|--force] [-j jobs]"
-  echo "  mle_add_shader_dirs [dir1 dir2 ...]"
-  echo "  mle_gen_docs"
-  echo "  mle_help"
+  cat <<'HELP'
+MLE commands
+  mle_setup                                  fetch the submodules
+  mle_config [-t preset] [-- cmake args]     configure build/<preset>
+  mle_build  [-t preset] [-- cmake args]     build, configures first if needed
+  mle_run    [-n target] [-t preset] [-- args]
+  mle_ber    [-n target] [-t preset] [-- args]   build and run
+  mle_test   [-t preset] [-- ctest args]     build and run all tests
+  mle_nvim_dap [-n target] [-t preset]
+  mle_clean                                  delete build/
+  mle_gen_docs                               Doxygen pages in docs/compiled
+
+Presets: debug (default), dev (fast, asserts on), release, asan, tsan
+Default target: $MLE_TARGET, or Client
+HELP
 }
 
-echo "---------------------------------------------"
-echo "MLE environment loaded."
 mle_help

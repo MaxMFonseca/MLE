@@ -244,6 +244,9 @@ void VkCtx::initDebugMessenger() {
     if constexpr (!IS_DEBUG_BUILD) {
         return;
     }
+    if (!areValidationLayersPresent()) {
+        return;
+    }
 
     MLE_D("Creating Vulkan debug messenger");
 

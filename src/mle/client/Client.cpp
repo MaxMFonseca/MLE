@@ -106,10 +106,10 @@ void Client::run() {
     addTerminalLayer();
 
     while (state_ == SystemState::RUNNING) {
+        client_table_["time"] = running_sw_.elapsedSecFloat();
+
         const auto now = client::SimulationClock::Clock::now();
         simulation_clock_.runDueUpdates(now, MAX_CATCH_UP, [this](const client::UpdateTiming& timing) { update(timing); });
-
-        client_table_["time"] = running_sw_.elapsedSecFloat();
 
         // if (test_sw.elapsedMSFloat() > 33) {
         //     test_sw.reset();
