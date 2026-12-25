@@ -134,6 +134,8 @@ PictureAnswer Swapchain::build() {
     }
     vsync_ = vsync_setting_.get();
     const u32 max_count = caps.maxImageCount > 0 ? caps.maxImageCount : max<u32>();
+    const auto mode = modeFor(vsync_, gpu.card().vk.getSurfacePresentModesKHR(surface_).value);
+    waits_for_screen_ = mode == vk::PresentModeKHR::eFifo;
     const auto chain_r = gpu.device().createSwapchainKHR({
         .surface = surface_,
         .minImageCount = std::min(std::max(caps.minImageCount, FRAMES_IN_FLIGHT + 1), max_count),
@@ -144,7 +146,7 @@ PictureAnswer Swapchain::build() {
         .imageUsage = USE,
         .preTransform = caps.currentTransform,
         .compositeAlpha = vk::CompositeAlphaFlagBitsKHR::eOpaque,
-        .presentMode = modeFor(vsync_, gpu.card().vk.getSurfacePresentModesKHR(surface_).value),
+        .presentMode = mode,
         .clipped = vk::True,
         .oldSwapchain = chain_.vk,
     });

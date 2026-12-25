@@ -71,6 +71,8 @@ class Gpu final {
     Expected<UploadId> upload(Image& to, const ImagePart& part, Bytes data);
     /// It has arrived. Changes only in beginFrame(), so one frame sees one state.
     [[nodiscard]] bool ready(UploadId id) const { return uploader_->ready(id); }
+    /// Some uploads are not ready(), so frames have to go on.
+    [[nodiscard]] bool uploading() const { return uploader_->busy(); }
     /// Blocks until all uploads so far have arrived. For loading without frames: work that uses them has to run after the point.
     Expected<GpuPoint> waitUploads(std::chrono::nanoseconds timeout = PATIENCE);
 
@@ -78,7 +80,7 @@ class Gpu final {
 
     /// Waits until the card has finished the frame before the last one. After a TIMEOUT nothing has changed, and it can be called again.
     /// Only here uploads become ready and old memory is freed, so frames have to go on without a picture too, like in a minimised window.
-    /// In the end it runs the jobs of JobLane::RENDER, which can use frame().
+    /// In the end it runs the jobs of JobLane::RENDER, which can use frame(). When the card is lost, the renderer runs them without one.
     Result beginFrame(std::chrono::nanoseconds timeout = PATIENCE);
     /// The number of the last frame that the card has got
     [[nodiscard]] u64 lastSubmittedFrame() const { return frame_submitted_; }

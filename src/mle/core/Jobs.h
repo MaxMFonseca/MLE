@@ -78,8 +78,11 @@ class Jobs final {
 
     void init() { init(CI{}); }
     void init(const CI& ci);
-    /// Drops jobs that have not started yet. Wait for those that matter. A job that still waits for one in a lane goes on without it.
-    void shutdown();
+    void shutdown() { stop(); }
+    /// Finishes the jobs, and drops those that have not started and are in a lane or have the priority BACKGROUND. Wait for those that matter. A job that
+    /// still waits for one of these goes on without it. After that there are no threads, and run() does the work itself. For the end, while everything that
+    /// jobs use is there.
+    void stop();
 
     JobHnd run(const JobInfo& info, std::move_only_function<void()> fn);
 
@@ -115,6 +118,7 @@ class Jobs final {
     void execute(const JobRef& job, std::unique_lock<std::mutex>& lock);
     void finish(const JobRef& job);
     bool dropOne(std::span<Queue> queues, std::unique_lock<std::mutex>& lock);
+    void drop(const JobRef& job, std::unique_lock<std::mutex>& lock);
     void makeReady(const JobRef& job);
     void addNeed(const JobRef& job, const JobRef& need);
     void raisePrio(const JobRef& job, JobPrio prio);
@@ -128,19 +132,19 @@ class Jobs final {
   private:
     CVar<i32> worker_setting_{"jobs.workers", -1, "Threads for jobs, after a restart. -1 fits the processor, 0 uses none", {.min = -1, .max = 256}};
 
-    // Both are set once by init().
-    usize worker_count_ = 0;
-    std::optional<RNG> shuffle_;
+    std::atomic<usize> worker_count_ = 0;  // Only init() and stop() change it.
+    std::optional<RNG> shuffle_;           // Only init() changes it.
 
     std::mutex mutex_;                   // For everything below, and for the fields of every job
     std::condition_variable work_cv_;    // Workers with nothing to do
     std::condition_variable waiter_cv_;  // Threads in wait()
     usize waiters_ = 0;
-    std::array<Queue, 3> ready_;  // JobPrio
-    std::array<Queue, 2> lanes_;  // JobLane::MAIN and RENDER
+    std::array<Queue, 3> ready_;      // JobPrio
+    std::array<Queue, 2> lanes_;      // JobLane::MAIN and RENDER
+    std::array<Queue, 2> lanes_now_;  // What runLane() is at
     usize background_running_ = 0;
     usize dropped_ = 0;
-    bool stop_ = false;
+    bool stop_ = false;  // Stays true, so nobody waits for a lane any more.
 
     std::vector<std::thread> workers_;
 };

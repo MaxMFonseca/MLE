@@ -475,7 +475,7 @@ const PipelineCode* AnyPipeline::use() const {
 }
 
 void Pipelines::init() {
-    load_cache_ = Jobs::i().run({.name = "Load pipeline cache", .prio = JobPrio::BACKGROUND},
+    load_cache_ = Jobs::i().run({.name = "Load pipeline cache"},  // Not BACKGROUND, because Jobs::stop() drops those.
                                 [this] { cache_ = std::make_unique<PipelineCache>(Paths::i().user() / "pipeline_cache"); });
 }
 

@@ -46,6 +46,11 @@ class Uploader final {
     /// Makes what has arrived ready. The frame that uses it has to run after the point. Render thread.
     GpuPoint makeReady();
     [[nodiscard]] bool ready(UploadId id) const { return id.value <= ready_.load(std::memory_order_acquire); }
+    /// Not everything is ready.
+    [[nodiscard]] bool busy() {
+        const std::scoped_lock lock(mutex_);
+        return !ready({added_});
+    }
 
   private:
     using Points = std::array<GpuPoint, QUEUE_COUNT>;

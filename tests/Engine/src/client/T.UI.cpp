@@ -4,7 +4,7 @@
 #include <string_view>
 #include <vector>
 
-#include "TestUtils.h"
+#include "../WindowTest.h"
 #include "mle/client/Client.h"
 #include "mle/ui/Box.h"
 #include "mle/ui/TestUI.h"
@@ -15,22 +15,23 @@
 
 namespace {
 /// Shows a screen, and changes its file while the game runs.
-class ScreenLayer final : public client::Layer {
+class ScreenLayer final : public Layer {
   public:
     explicit ScreenLayer(std::vector<std::string>& seen) :
         seen_(seen) {}
 
-    void init() override {
+    Result start() override {
         std::filesystem::create_directories(file_.parent_path());
         save("");
+        return Result::OK;
     }
 
-    void shutdown() override {
+    void stop() override {
         std::filesystem::remove_all(file_.parent_path());
         Client::i().lua().clearErrors();
     }
 
-    void update(const client::UpdateTiming& /*timing*/) override {
+    void update(const FrameTime& /*time*/) override {
         // What the last update has shown
         const u32 n = TestUI::find("gold");
         std::string text;
@@ -73,16 +74,19 @@ class ScreenLayer final : public client::Layer {
     int gold_ = 5;
     bool is_changed_ = false;
 };
+
+class RunningUI : public WindowTest {};
 }  // namespace
 
-TEST(UI, ShowsWhatTheGameSetsAndWhatItsFilesSay) {
+TEST_F(RunningUI, ShowsWhatTheGameSetsAndWhatItsFilesSay) {
     std::vector<std::string> seen;
-    Client::i().pushGameLayer(std::make_unique<ScreenLayer>(seen));
+    Client::i().open(std::make_unique<ScreenLayer>(seen));
     Client::i().run();
     ASSERT_GE(seen.size(), 4U);
     EXPECT_EQ(seen[0], "1.4: 5");
     EXPECT_EQ(seen[1], "1.4: 6");
     EXPECT_EQ(seen[2], "1.4: 7");
     EXPECT_TRUE(seen.back().ends_with(" gold")) << seen.back();
+    closeLayers();
     EXPECT_EQ(UI::i().tree_.count(), 0U) << "The handle of the layer is gone, and the screen with it";
 }

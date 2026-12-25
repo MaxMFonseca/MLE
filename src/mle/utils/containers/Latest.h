@@ -40,8 +40,8 @@ class Latest final {
     /// Whether read() is going to return something else than the last time.
     [[nodiscard]] bool hasNew() const { return (middle_.load(std::memory_order_relaxed) & FRESH) != 0; }
 
-    /// The newest value, or a default one before the first publish(). It stays as it is until the next read().
-    [[nodiscard]] const T& read() {
+    /// The newest value, or a default one before the first publish(). It belongs to the reader until the next read().
+    [[nodiscard]] T& read() {
         if (hasNew()) {
             front_ = middle_.exchange(front_, std::memory_order_acq_rel) & INDEX;
         }

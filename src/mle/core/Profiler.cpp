@@ -128,18 +128,17 @@ void Profiler::shutdown() {
 void Profiler::collect() {
     MLE_ASSERT_THREAD(MAIN);
 
-    std::vector<std::shared_ptr<PerfTrack>> tracks;
     {
         auto& all = allTracks();
         std::scoped_lock lock(all.mutex);
-        tracks = all.tracks;
+        tracks_ = all.tracks;
         // Nobody else has it any more: the thread is gone. What it left is read below, for the last time.
         std::erase_if(all.tracks, [](const auto& track) { return track.use_count() == 2; });
     }
     // The main thread comes last: the end of its frame can end a capture, and the others belong in there too.
-    std::ranges::partition(tracks, [](const auto& track) { return track->role_ != ThreadRole::MAIN; });
+    std::ranges::partition(tracks_, [](const auto& track) { return track->role_ != ThreadRole::MAIN; });
 
-    for (const auto& track : tracks) {
+    for (const auto& track : tracks_) {
         while (const auto event = track->events_.pop()) {
             const bool is_end = event->id == PerfTrack::END;
             if (is_end && track->depth_ == 0) {
@@ -156,6 +155,7 @@ void Profiler::collect() {
             MLE_W_EVERY(5s, "Profiler: '{}' measures more than fits. {} scopes are missing.", track->name_, lost);
         }
     }
+    tracks_.clear();
 }
 
 Profiler::Node& Profiler::Node::child(PerfScopeId child_id) {
@@ -172,19 +172,14 @@ void Profiler::addRun(const PerfTrack& track) {
     // Workers do the same jobs, so it is more useful to see them together.
     auto& root = track.role_ == ThreadRole::WORKER ? threads_["workers"] : threads_[track.name_];
 
-    struct Open {
-        Node* node;
-        i64 ns;
-        u32 allocations;
-    };
-    std::vector<Open> open{{.node = &root, .ns = 0, .allocations = 0}};
+    open_.assign(1, {.node = &root, .ns = 0, .allocations = 0});
     for (const auto& event : track.run_) {
         if (event.id != PerfTrack::END) {
-            open.push_back({.node = &open.back().node->child(event.id), .ns = event.ns, .allocations = event.allocations});
+            open_.push_back({.node = &open_.back().node->child(event.id), .ns = event.ns, .allocations = event.allocations});
             continue;
         }
-        const auto [node, ns, allocations] = open.back();
-        open.pop_back();
+        const auto [node, ns, allocations] = open_.back();
+        open_.pop_back();
         node->ns += event.ns - ns;
         node->calls += 1;
         node->allocations += event.allocations - allocations;

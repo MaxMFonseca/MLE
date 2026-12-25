@@ -26,6 +26,8 @@ Linux is the main development platform. Windows is supported through Clang and t
 - Settings, from the settings file or the command line, and commands from the command line.
 - Save files with a checksum and a backup.
 - A job system for all processor cores, and queues between threads.
+- A main loop with a simulation in steps of 1/60 s, slow motion and pause. Layers like a menu or a world load while the screen before them goes on.
+- A render thread that never looks into the game. Things move evenly on a screen of any speed, and when nothing moves, there are no more pictures than turns of the main loop.
 - A profiler: <code>perf.capture 300</code> records the next frames for [ui.perfetto.dev](https://ui.perfetto.dev).
 - Vectors, rectangles, rays and colors, text in UTF-8, random numbers, flags, enums with names, and more helpers.
 
@@ -88,6 +90,7 @@ Linux is the main development platform. Windows is supported through Clang and t
 ### Tests
 
 - <code>Unit</code> tests for the logic, which need no window, graphics card or sound card, and <code>Engine</code> tests that start the whole engine.
+- <code>tests/EngineTest.h</code> plays a game without a window and faster than in real time: open a layer, press keys, run 600 frames, look what has happened, and compare the picture with a file.
 - <code>Gpu</code> tests for the graphics code. They need no window, run on a software driver too, and every message of the Vulkan validation layer is a failure.
 - <code>Stress</code> tests with thousands of damaged files, with many threads, and with times to look at.
 - A small <code>Game</code> that is built and installed like every other one.
@@ -175,6 +178,59 @@ int main(int argc, char** argv) {
     return mle::run({.argc = argc, .argv = argv, .org = "Me", .name = "MyGame"}, [] { return std::make_unique<MyLayer>(); });
 }
 ~~~
+
+### Layers
+
+A game is made of layers: the menu, the world, and on top of it a pause menu.
+
+~~~cpp
+class World final : public Layer {
+  public:
+    Result load(Loading& loading) override;       // The slow part, on a worker: files, maps
+    Result start() override;
+    void stop() override;
+    void simulate(const Step& step) override;     // Always 1/60 s of the game, 0 to 4 times in each turn of the main loop
+    void update(const FrameTime& time) override;  // Once in each turn and in real time: the camera, menus
+    void draw(FramePacket& packet) override;      // What the render thread needs for the picture
+};
+
+Client::i().open(std::make_unique<World>(save), {.loading = std::make_unique<LoadingScreen>()});
+Client::i().push(std::make_unique<PauseMenu>());  // The world stands still when its pausesGame() says so.
+Client::i().clock().setSpeed(0.3F);               // Fewer steps, never shorter ones: the same input always gives the same result.
+~~~
+
+They can do this at any time, also in <code>simulate()</code>. When a layer cannot load or start, the one before it goes on, and <code>failed()</code> tells it why. A HUD or something else that belongs on top of a layer is pushed in its <code>start()</code>.
+
+The render thread never looks into the game. It draws the newest packet, and a layer puts into it what the picture needs:
+
+~~~cpp
+void World::draw(FramePacket& packet) {
+    packet.moving = true;                        // There is a picture for each one of the screen. It is packet.alpha of the way between the last two steps.
+    packet.add(FogData{.height = fog_height_});  // A value of the game, one of each type
+    packet.reuse<GrassData>().blades = blades_;  // The same without new memory in every frame
+    packet.draw(fog_, PassPlace::BEFORE_UI);     // A GamePass of this layer
+}
+
+bursts_.send(Burst{.pos = pos});  // A PacketQueue<Burst>, for what happens only once: packets can be skipped, and this arrives.
+~~~
+
+A <code>GamePass</code> is what a game draws by itself. It runs on the render thread:
+
+~~~cpp
+void Fog::add(Graph& g, const FramePacket& packet, GraphImage target) {
+    const f32 height = packet.find<FogData>()->height;
+    g.graphics("Fog").color(target, Keep{}).run([=, this](Pass& p) {
+        p.bind(pipeline_, {.height = height});
+        p.draw(3);
+    });
+}
+~~~
+
+While nobody can see the window, <code>skip()</code> runs instead of <code>add()</code>. A pass with a <code>PacketQueue</code> empties it in both.
+
+A test looks at the picture with <code>EXPECT_PICTURE("forest/fog", 2)</code>. It compares it with <code>tests/pictures/forest/fog.png</code>, and when they differ, the message says where to find both and the difference.
+
+The player has the settings <code>gfx.vsync</code>, <code>gfx.max_fps</code>, <code>gfx.max_fps_background</code> and <code>gfx.low_latency</code>.
 
 ### Files and mods
 
@@ -397,7 +453,7 @@ The zip file can take the place of a folder in <code>layers.txt</code>, and has 
 ~~~text
 src/mle/
   audio/      Events, music, buses, mixer, streams, sound files, and sound cards
-  client/     Main loop and game layers
+  client/     Main loop, clock of the game, and layers
   cook/       Turns glTF, PNG and JPEG files into what the graphics card reads: textures, meshes, skeletons, clips
   core/       Startup, folders, files, mods, logging, crash reports, settings, saves, jobs, and profiler
   game/       Helpers for top-down games
@@ -406,7 +462,7 @@ src/mle/
   input/      Keyboard, mouse, gamepads, actions, recordings, and text fields
   lua/        LuaJIT state, reading of tables, and C++/Lua bindings
   math/       GLM-backed math and shapes
-  render/     The thread that draws the window
+  render/     Render thread and the packets it gets
   utils/      Shared containers and utilities
   window/     SDL3 window, displays, and gamepads
 
@@ -415,7 +471,8 @@ res/          Lua files, shaders, fonts, and textures of the engine, all in mle/
 tests/Unit/   Logic tests, no window needed
 tests/Gpu/    Tests of the graphics code, no window needed
 tests/Stress/ Damaged files, many threads, and times
-tests/Engine/ Tests that start the engine
+tests/Engine/ Tests that start the engine, with and without a window
+tests/pictures/ What they should draw
 tests/Game/   A small game and its release
 tests/Listen/ A program that plays your music in both sound formats
 cmake/        Build functions: shaders, cooked files, layers, releases, LuaJIT, games

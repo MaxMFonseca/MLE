@@ -15,6 +15,7 @@ struct Job {
     JobPrio prio = JobPrio::NORMAL;
     JobLane lane = JobLane::WORKER;
     bool started = false;  // A queue may still have it.
+    bool late = false;     // Started by a job that Jobs::stop() has run. If those ran too, it might never end.
     std::move_only_function<void()> fn;
     std::vector<std::shared_ptr<Job>> after;  // Only those that are not done. It is ready once this is empty. While it runs: what it waits for.
     std::vector<std::shared_ptr<Job>> next;   // Have this one in their `after`.
@@ -24,6 +25,7 @@ struct Job {
 
 namespace {
 thread_local const std::shared_ptr<detail::Job>* current_job_ = nullptr;
+thread_local bool stopping_ = false;  // This thread is in Jobs::stop() and runs a job there.
 
 bool runsHere(JobLane lane) {
     return lane == JobLane::WORKER || threads::currentRole() == (lane == JobLane::MAIN ? ThreadRole::MAIN : ThreadRole::RENDER);
@@ -59,10 +61,10 @@ void Jobs::init(const CI& ci) {
     for (usize i = 0; i < worker_count_; ++i) {
         workers_.emplace_back([this, i] { workerLoop(i); });
     }
-    MLE_I("Jobs: {} workers", worker_count_);
+    MLE_I("Jobs: {} workers", count);
 }
 
-void Jobs::shutdown() {
+void Jobs::stop() {
     {
         std::scoped_lock lock(mutex_);
         stop_ = true;
@@ -74,13 +76,27 @@ void Jobs::shutdown() {
     }
     workers_.clear();
 
-    // Dropping a job makes those ready that waited for it, so this goes on until nothing is left.
+    // Finishing or dropping a job makes those ready that waited for it, so this goes on until nothing is left.
     std::unique_lock lock(mutex_);
-    while (dropOne(ready_, lock) || dropOne(lanes_, lock)) {
+    for (bool more = true; more;) {
+        auto job = pop(ready_[0]);
+        if (!job) {
+            job = pop(ready_[1]);
+        }
+        if (job && !job->late) {
+            stopping_ = true;
+            execute(job, lock);  // The render thread can be in the middle of a picture and need what it makes.
+            stopping_ = false;
+        } else if (job) {
+            drop(job, lock);
+        } else {
+            more = dropOne(ready_, lock) || dropOne(lanes_, lock);
+        }
     }
     if (dropped_ > 0) {
-        MLE_I("Jobs: dropped {} that had not started", dropped_);
+        MLE_I("Jobs: dropped {} that had not started", std::exchange(dropped_, 0));
     }
+    worker_count_ = 0;
 }
 
 JobHnd Jobs::run(const JobInfo& info, std::move_only_function<void()> fn) {
@@ -89,6 +105,7 @@ JobHnd Jobs::run(const JobInfo& info, std::move_only_function<void()> fn) {
     job->prio = info.prio;
     job->lane = info.lane;
     job->fn = std::move(fn);
+    job->late = stopping_;
 
     std::unique_lock lock(mutex_);
     for (const auto& dep : info.after) {
@@ -189,12 +206,11 @@ void Jobs::runLane(JobLane lane) {
     MLE_ASSERT(runsHere(lane));
 
     std::unique_lock lock(mutex_);
-    if (auto& jobs = lanes_.at(std::to_underlying(lane) - 1); !jobs.empty()) {  // Because a new queue needs memory, and this runs every frame.
-        // Not those that are started meanwhile, or a job that starts itself again would never let the frame go on.
-        auto queue = std::exchange(jobs, {});
-        while (const auto job = pop(queue)) {
-            execute(job, lock);
-        }
+    // Not those that are started meanwhile, or a job that starts itself again would never let the frame go on.
+    auto& queue = lanes_now_.at(std::to_underlying(lane) - 1);
+    queue.swap(lanes_.at(std::to_underlying(lane) - 1));
+    while (const auto job = pop(queue)) {
+        execute(job, lock);
     }
     if (worker_count_ == 0) {
         runWithoutThreads(lock);
@@ -250,15 +266,19 @@ void Jobs::finish(const JobRef& job) {
 bool Jobs::dropOne(std::span<Queue> queues, std::unique_lock<std::mutex>& lock) {
     for (auto& queue : queues) {
         if (const auto job = pop(queue)) {
-            lock.unlock();
-            job->fn = nullptr;
-            lock.lock();
-            finish(job);
-            ++dropped_;
+            drop(job, lock);
             return true;
         }
     }
     return false;
+}
+
+void Jobs::drop(const JobRef& job, std::unique_lock<std::mutex>& lock) {
+    lock.unlock();
+    job->fn = nullptr;
+    lock.lock();
+    finish(job);
+    ++dropped_;
 }
 
 void Jobs::makeReady(const JobRef& job) {

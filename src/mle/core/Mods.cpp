@@ -12,6 +12,7 @@
 #include "Console.h"
 #include "CrashHandler.h"
 #include "Logger.h"
+#include "Threads.h"
 #include "Words.h"
 #include "mle/utils/String.h"
 
@@ -329,6 +330,7 @@ void Mods::move(std::string_view id, usize place) {
 }
 
 void Mods::save() {
+    MLE_ASSERT_THREAD(MAIN);
     std::ignore = list_.set(fmt::format("{}", fmt::join(mods_ | std::views::transform([](const Mod& mod) { return (mod.on ? "" : "-") + mod.id; }), " ")));
     std::ignore = enabled_.set(true);
     update();

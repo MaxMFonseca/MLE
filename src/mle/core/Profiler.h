@@ -139,6 +139,11 @@ class Profiler final {
 
         Node& child(PerfScopeId child_id);
     };
+    struct Open {
+        Node* node;
+        i64 ns;
+        u32 allocations;
+    };
 
     void addRun(const PerfTrack& track);
     static void finishRun(Node& node, u64 run);
@@ -149,6 +154,8 @@ class Profiler final {
 
   private:
     std::map<std::string, Node, std::less<>> threads_;
+    std::vector<std::shared_ptr<PerfTrack>> tracks_;  // Both only for collect(), so it does not need new memory every time.
+    std::vector<Open> open_;
 
     Path capture_dir_;
     usize capture_runs_ = 0;  // Still to come. 0 is off.

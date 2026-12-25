@@ -172,7 +172,8 @@ void Window::poll() {
     bool changed = false;
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
-        changed = changed || (event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST);
+        changed =
+            changed || (event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST) || event.type == SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED;
         switch (event.type) {
             case SDL_EVENT_QUIT:
                 close_requested_ = true;
@@ -280,9 +281,11 @@ void Window::updateState() {
     const SDL_WindowFlags flags = SDL_GetWindowFlags(window_);
     vec2i size{};
     SDL_GetWindowSizeInPixels(window_, &size.x, &size.y);
+    const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window_));
 
     std::scoped_lock lock(mutex_);
     State now = state_;
+    now.refresh_rate = mode ? mode->refresh_rate : 0.0F;
     now.focused = (flags & SDL_WINDOW_INPUT_FOCUS) != 0;
     now.minimized = (flags & SDL_WINDOW_MINIMIZED) != 0;
     now.visible = (flags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED)) == 0;

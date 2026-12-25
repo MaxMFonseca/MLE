@@ -1,13 +1,16 @@
 #include <string_view>
 #include <tuple>
 
-#include "TestUtils.h"
+#include "../WindowTest.h"
 #include "mle/gpu/Gpu.h"
 #include "mle/window/Window.h"
 
-// These run on whatever display there is. Without a window manager, for example, nothing can cover the display.
+namespace {
+/// These run on whatever display there is. Without a window manager, for example, nothing can cover the display.
+class OpenWindow : public WindowTest {};
+}  // namespace
 
-TEST(Window, IsAsTheSystemHasAgreedTo) {
+TEST_F(OpenWindow, IsAsTheSystemHasAgreedTo) {
     const auto before = Window::i().settings();
     for (const auto mode : {WindowMode::BORDERLESS, WindowMode::WINDOWED}) {
         const Result res = Window::i().apply({.mode = mode});
@@ -22,7 +25,7 @@ TEST(Window, IsAsTheSystemHasAgreedTo) {
     EXPECT_EQ(Window::i().settings().size, before.size);
 }
 
-TEST(Window, KeepsItsSizeWhileItIsMinimized) {
+TEST_F(OpenWindow, KeepsItsSizeWhileItIsMinimized) {
     if (std::string_view{SDL_GetCurrentVideoDriver()} == "wayland") {
         GTEST_SKIP() << "only the player can bring the window back there";
     }
@@ -44,7 +47,7 @@ TEST(Window, KeepsItsSizeWhileItIsMinimized) {
     std::ignore = Window::i().apply(before);
 }
 
-TEST(Window, HasASurfaceForVulkan) {
+TEST_F(OpenWindow, HasASurfaceForVulkan) {
     const auto surface_r = Window::i().createSurface(Gpu::i().instance());
     ASSERT_TRUE(surface_r.has_value());
     Gpu::i().instance().destroySurfaceKHR(*surface_r);

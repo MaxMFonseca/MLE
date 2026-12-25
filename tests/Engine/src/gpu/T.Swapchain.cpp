@@ -5,17 +5,18 @@
 #include <atomic>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <utility>
 #include <vector>
 
+#include "../WindowTest.h"
 #include "Driver.h"
 #include "mle/core/Console.h"
 #include "mle/core/Threads.h"
 #include "mle/gpu/Gpu.h"
 #include "mle/gpu/Swapchain.h"
 #include "mle/graph/Graph.h"
-#include "mle/render/Renderer.h"
 #include "mle/utils/RNG.h"
 #include "mle/window/Window.h"
 
@@ -133,12 +134,23 @@ class Screen final {
     BufferHnd log_;
 };
 
-/// Once with and once without VK_EXT_swapchain_maintenance1, because many drivers do not have it. The renderer of the engine rests, and the
-/// thread of the tests plays the render thread.
+/// Once with and once without VK_EXT_swapchain_maintenance1, because many drivers do not have it. There is no renderer, and the thread
+/// of the tests plays the render thread.
 class SwapchainTest : public ::testing::TestWithParam<bool> {
   protected:
+    static void SetUpTestSuite() {
+        core_.emplace(coreCI());
+        video_.emplace(Window::CI{.title = "Test"});
+        gpu_.emplace(Gpu::CI{});
+        ASSERT_TRUE(Gpu::running()) << Gpu::error();
+    }
+    static void TearDownTestSuite() {
+        gpu_.reset();
+        video_.reset();
+        failForMessages();
+        core_.reset();
+    }
     void SetUp() override {
-        Renderer::i().shutdown();
         threads::setCurrent(ThreadRole::RENDER, "main");
         auto& has = Gpu::i().extras_.swapchain_maintenance;
         had_ = std::exchange(has, has && GetParam());
@@ -148,13 +160,16 @@ class SwapchainTest : public ::testing::TestWithParam<bool> {
         driver_.reset();
         Gpu::i().extras_.swapchain_maintenance = had_;
         threads::setCurrent(ThreadRole::MAIN, "main");
-        Renderer::i().init();
+        failForMessages();
     }
 
     std::unique_ptr<Driver> driver_;
 
   private:
     bool had_ = false;
+    static inline std::optional<Core> core_;
+    static inline std::optional<ServiceScope<Window>> video_;
+    static inline std::optional<ServiceScope<Gpu>> gpu_;
 };
 INSTANTIATE_TEST_SUITE_P(Maintenance, SwapchainTest, ::testing::Bool(), [](const auto& info) { return info.param ? "With" : "Without"; });
 }  // namespace
@@ -205,6 +220,7 @@ TEST_P(SwapchainTest, TheSettingChangesWhileItRuns) {
         ASSERT_EQ(Console::i().run(fmt::format("gfx.vsync {}", value)), Result::OK);
         screen.fit();
         EXPECT_EQ(driver_->modes.back(), mode) << value;
+        EXPECT_EQ(screen.swapchain().waitsForScreen(), mode == eFifo) << value;
         const usize builds = driver_->modes.size();
         screen.fit();
         EXPECT_EQ(driver_->modes.size(), builds);

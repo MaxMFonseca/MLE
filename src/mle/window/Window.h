@@ -60,6 +60,7 @@ class Window final {
         vec2u size{1, 1};          ///< Never 0. While the window is minimized it is the one from before.
         f32 pixel_density = 1.0F;  ///< Pixels in one unit of the system.
         f32 scale = 1.0F;          ///< How much larger the system wants text and UI, for example 1.5 on many laptops.
+        f32 refresh_rate = 0.0F;   ///< Pictures per second of the display. 0 when the system does not say.
         bool focused = false;
         bool minimized = false;
         bool visible = false;  ///< False when nobody can see any of it, for example because it is minimized or hidden.

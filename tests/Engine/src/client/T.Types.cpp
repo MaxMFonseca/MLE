@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-#include "TestUtils.h"
+#include "EngineTest.h"
 #include "mle/client/Client.h"
 #include "mle/core/Files.h"
 #include "mle/lua/Lua.h"
@@ -119,19 +119,14 @@ void compareWithEngine(Types types) {
     }
 }
 
-/// While it runs, scripts have everything.
-class ComparingLayer final : public client::Layer {
-    void init() override {
-        const auto code_r = Files::i().readText("mle/types.lua");
-        ASSERT_TRUE(code_r.has_value());
-        EXPECT_TRUE(Client::i().lua().run(fmt::format("local function never_runs() {}\nend", *code_r)).has_value()) << "It is valid Lua";
-        compareWithEngine(readTypes(std::string_view{*code_r}.substr(0, code_r->find("\n--- The UI\n"))));  // It has a test of its own.
-        Client::i().requestStop();
-    }
-};
+class TypesTest : public EngineTest {};
 }  // namespace
 
-TEST(Types, FitTheEngine) {
-    Client::i().pushGameLayer(std::make_unique<ComparingLayer>());
-    Client::i().run();
+TEST_F(TypesTest, FitTheEngine) {
+    open(std::make_unique<Layer>());
+    frames(1);  // Only now there are G and C.time.
+    const auto code_r = Files::i().readText("mle/types.lua");
+    ASSERT_TRUE(code_r.has_value());
+    EXPECT_TRUE(Client::i().lua().run(fmt::format("local function never_runs() {}\nend", *code_r)).has_value()) << "It is valid Lua";
+    compareWithEngine(readTypes(std::string_view{*code_r}.substr(0, code_r->find("\n--- The UI\n"))));  // It has a test of its own.
 }

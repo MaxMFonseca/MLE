@@ -42,6 +42,9 @@ class Swapchain final {
     /// Gpu::endFrame(), and shows the picture as soon as it is done. A frame with a picture must have shown something.
     Expected<GpuPoint> endFrame();
 
+    /// The screen sets the pace: beginFrame() waits until it has let go of an older picture. Some drivers do not do what this says.
+    [[nodiscard]] bool waitsForScreen() const { return waits_for_screen_; }
+
     /// The system has taken the surface away. That can happen when screens change. There are no pictures until there is a new one, which only
     /// the main thread can make.
     [[nodiscard]] bool needsSurface() const { return surface_lost_; }
@@ -81,6 +84,7 @@ class Swapchain final {
     vec2u size_{};    // Of the window
     vec2u extent_{};  // Of the pictures. The two are different for a moment while somebody pulls at the window.
     VSync vsync_{};
+    bool waits_for_screen_ = false;
 
     Chain chain_;
     std::vector<Chain> old_;

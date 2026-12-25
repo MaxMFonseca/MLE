@@ -13,6 +13,7 @@
 #include "Recording.h"
 #include "mle/core/ConCmd.h"
 #include "mle/core/Service.h"
+#include "mle/core/Threads.h"
 #include "mle/math/Types2D.h"
 
 namespace mle {
@@ -85,7 +86,10 @@ class Input final {
     void reload(std::span<const std::string> files) { actions_.reload(files); }
 
     /// "game.dash". The reference stays valid. A name that is in no file is an error in the log, and an action that is never pressed.
-    [[nodiscard]] const input::Action& action(std::string_view name) { return actions_.get(name); }
+    [[nodiscard]] const input::Action& action(std::string_view name) {
+        MLE_ASSERT_THREAD(MAIN);
+        return actions_.get(name);
+    }
     /// The actions of a context work as long as somebody has its handle. The new one is above all others. Only "engine" is always there.
     [[nodiscard]] input::ContextHnd pushContext(std::string_view name, input::Context kind = input::Context::SHARED);
 

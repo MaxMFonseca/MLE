@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <semaphore>
@@ -449,12 +450,33 @@ TEST(Jobs, ShutdownDropsWhatHasNotStarted) {
     {
         const ServiceScope<Jobs> jobs{Jobs::CI{.workers = 1}};
         dropped.push_back(Jobs::i().run({.lane = JobLane::RENDER}, [&ran, value] { ++ran; }));
-        dropped.push_back(Jobs::i().run({.after = {dropped[0]}}, [&ran, value] { ++ran; }));
-        dropped.push_back(Jobs::i().run({.lane = JobLane::MAIN, .after = {dropped[1]}}, [&ran, value] { ++ran; }));
+        dropped.push_back(Jobs::i().run({.prio = JobPrio::BACKGROUND, .after = {dropped[0]}}, [&ran, value] { ++ran; }));
+        dropped.push_back(Jobs::i().run({.prio = JobPrio::BACKGROUND, .lane = JobLane::MAIN, .after = {dropped[1]}}, [&ran, value] { ++ran; }));
     }
     EXPECT_EQ(ran, 0);
     EXPECT_EQ(value.use_count(), 1);
     EXPECT_TRUE(std::ranges::all_of(dropped, [](const auto& hnd) { return hnd.done(); })) << "nobody waits for them forever";
+}
+
+/// It looks for something again and again, and nobody tells it to stop.
+TEST(Jobs, ShutdownEndsAJobThatStartsItselfAgain) {
+    constexpr int MANY = 1'000;
+    std::atomic<int> after_stop = 0;
+    std::function<void()> look;
+    {
+        const ServiceScope<Jobs> jobs{Jobs::CI{.workers = 1}};
+        look = [&] {
+            {
+                const std::scoped_lock lock(Jobs::i().mutex_);
+                after_stop += Jobs::i().stop_ ? 1 : 0;
+            }
+            if (after_stop < MANY) {
+                Jobs::i().run({}, look);
+            }
+        };
+        Jobs::i().run({}, look);
+    }
+    EXPECT_LT(after_stop, MANY);
 }
 
 TEST(Jobs, ShutdownDoesNotHangWhenAJobWaitsForALane) {
@@ -470,6 +492,34 @@ TEST(Jobs, ShutdownDoesNotHangWhenAJobWaitsForALane) {
         started.pass();
     }
     EXPECT_FALSE(ran);
+}
+
+TEST(Jobs, GoesOnWithoutThreadsAfterItHasStopped) {
+    Gate started;
+    std::atomic<bool> has_finished = false;
+    int has_run = 0;
+    const ServiceScope<Jobs> jobs{Jobs::CI{.workers = 1}};
+    (void)Jobs::i().run({}, [&] {
+        started.open();
+        Jobs::i().wait(Jobs::i().run({.lane = JobLane::RENDER}, [] {}));  // Nobody runs it any more.
+        has_finished = true;
+    });
+    started.pass();
+    const auto dropped = Jobs::i().run({.prio = JobPrio::BACKGROUND}, [] { ADD_FAILURE() << "nobody waits for it"; });
+    for (const auto prio : {JobPrio::NORMAL, JobPrio::FRAME}) {
+        Jobs::i().run({.prio = prio}, [&] { ++has_run; });
+    }
+
+    Jobs::i().stop();
+    EXPECT_TRUE(has_finished);
+    EXPECT_TRUE(dropped.done());
+    EXPECT_EQ(has_run, 2) << "somebody may be about to wait for them";
+
+    int later = 0;
+    EXPECT_TRUE(Jobs::i().run({}, [&] { ++later; }).done()) << "Who starts it does the work";
+    Jobs::i().parallelFor("test", 10, 1, [&](usize, usize) { ++later; });
+    EXPECT_EQ(later, 11);
+    Jobs::i().wait(Jobs::i().run({.lane = JobLane::RENDER}, [] {}));  // Nobody runs it, so this must not sleep.
 }
 
 TEST(Jobs, WithoutThreadsTheOrderIsAlwaysTheSame) {
