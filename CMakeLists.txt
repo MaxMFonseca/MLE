@@ -28,6 +28,7 @@ list(APPEND CMAKE_MODULE_PATH "${MLE_ROOT}/cmake")
 
 include(MLECompile)
 include(MLEResources)
+include(MLEText)
 include(MLEGame)
 
 add_subdirectory(external EXCLUDE_FROM_ALL)  # Builds only what the engine needs of it, and nothing of it gets into a release.
@@ -66,6 +67,7 @@ add_library(MLE STATIC ${MLE_SOURCES})
 mle_compile_options(MLE)
 target_link_libraries(MLE PUBLIC MLECore mle_external)
 mle_precompile(MLE Pch.h)
+mle_add_text(MLE mle/ui/Core.lua CORE)
 
 # A debug build has to keep up with the sound card too. In damaged files the numbers of the sound decoders overflow.
 set_source_files_properties(src/mle/external/MiniaudioImpl.cpp src/mle/external/QoaImpl.cpp src/mle/external/StbVorbisImpl.cpp

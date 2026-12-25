@@ -16,6 +16,7 @@
 #include "mle/core/Mods.h"
 #include "mle/core/Profiler.h"
 #include "mle/core/Words.h"
+#include "mle/math/Types.h"
 #include "mle/utils/RNG.h"
 #include "mle/utils/String.h"
 
@@ -961,6 +962,63 @@ std::optional<usize> Lua::placeOf(std::string_view path, const std::string& modu
         before += index->size();
     }
     return std::nullopt;
+}
+
+std::string Lua::whereIs(const sol::table& table, const std::string& key, const std::vector<sol::object>& functions) {
+    struct Source {
+        std::string file;
+        usize first_line = 0;
+        usize last_line = 0;
+    };
+    std::vector<Source> sources;
+    for (const auto& function : functions) {
+        lua_Debug info{};
+        function.push(sol_.lua_state());
+        lua_getinfo(sol_.lua_state(), ">S", &info);
+        sources.push_back({.file = lua::fileOf(info.source), .first_line = as<usize>(info.linedefined), .last_line = as<usize>(info.lastlinedefined)});
+    }
+    std::set<std::string> names;
+    for (const auto& [name, _] : table) {
+        names.insert(name.is<std::string>() ? name.as<std::string>() : fmt::format("[{}]", lua::toString(name)));
+    }
+
+    std::string file;
+    std::optional<lua::KeyIndex::InTable> best;
+    const auto look = [&](const std::string& label, usize first_line, usize last_line) {
+        const auto* const index = keyIndexOf(label);
+        const auto found = index != nullptr ? index->findInTables(key, names, first_line, last_line) : std::nullopt;
+        if (found && (!best || found->fits > best->fits)) {
+            best = found;
+            file = label;
+        }
+    };
+    const auto is_found = [&] { return best && best->fits > 0; };
+    for (const auto& source : sources) {
+        look(source.file, source.first_line, source.last_line);
+    }
+    for (usize i = 0; i < sources.size() && !is_found(); ++i) {
+        look(sources[i].file, 0, max<usize>());
+    }
+    for (usize i = 0; i < sources.size() && !is_found(); ++i) {
+        const auto module =
+            std::ranges::find_if(modules_, [&](const auto& m) { return std::ranges::contains(m.second.files, sources[i].file, &Files::File::label); });
+        for (const auto& [name, other] : modules_) {
+            const bool is_required = module != modules_.end() && module->second.needs.contains(name);
+            std::ranges::for_each(is_required ? other.files : std::vector<Files::File>{}, [&](const auto& f) { look(f.label, 0, max<usize>()); });
+        }
+    }
+    if (!best) {
+        return sources.empty() ? std::string{} : fmt::format("{}:{}", sources.front().file, sources.front().first_line);
+    }
+    return fmt::format("{}:{}{}", file, best->line, best->other_line > 0 ? fmt::format(" (or line {})", best->other_line) : "");
+}
+
+std::optional<Lua::Loading> Lua::loading() const {
+    if (running_.empty()) {
+        return std::nullopt;
+    }
+    const auto& last = running_.back();
+    return Loading{.module = last.module, .file = last.file, .is_patch = last.is_patch};
 }
 
 std::map<std::string, std::vector<Lua::Change>> Lua::history(const std::string& module, const std::set<std::string>& paths) {

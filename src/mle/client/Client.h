@@ -3,6 +3,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "Layer.h"
@@ -11,6 +12,7 @@
 #include "mle/core/ConCmd.h"
 #include "mle/core/Service.h"
 #include "mle/lua/Lua.h"
+#include "mle/ui/UI.h"
 #include "mle/utils/Stopwatch.h"
 #include "mle/utils/Utils.h"
 
@@ -51,6 +53,7 @@ class Client final {
     Lua lua_;
     sol::table client_table_;
     sol::table game_layer_table_;
+    std::optional<ServiceScope<UI>> ui_;
 
     std::unique_ptr<client::Layer> game_layer_;
     std::unique_ptr<client::Layer> next_game_layer_;

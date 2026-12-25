@@ -104,6 +104,22 @@ TEST(PartialWordMatch, MatchesCaseInsensitiveSubsequence) {
     EXPECT_TRUE(mle::partialWordMatch("Renderer", "RNR"));
 }
 
+TEST(PartialWordMatch, KnowsLargeLettersOfOtherAlphabets) {
+    for (const auto& [text, query] : std::vector<std::pair<std::string, std::string>>{
+             {"\u00C4therklinge", "\u00E4k"},
+             {"\u017D\u0130VOT", "\u017Eit"},
+             {"\u041E\u0433\u043D\u0435\u043D\u043D\u044B\u0439 \u0416\u0435\u0437\u043B", "\u043E\u0436\u0437"},
+             {"\u0407\u0436\u0430\u043A", "\u0457\u043A"},
+             {"\u039C\u0391\u0393\u039F\u03A3", "\u03BC\u03B3\u03C2"},
+             {"\u1EC4\u01A0", "\u1EC5\u01A1"},
+         }) {
+        EXPECT_TRUE(mle::partialWordMatch(text, query)) << text;
+        EXPECT_TRUE(mle::partialWordMatch(query, query)) << text;
+    }
+    EXPECT_FALSE(mle::partialWordMatch("\u0416", "\u0415"));
+    EXPECT_FALSE(mle::partialWordMatch("\u00C4", "a"));
+}
+
 TEST(PartialWordMatch, RequiresQueryOrder) {
     EXPECT_FALSE(mle::partialWordMatch("Hello World", "whd"));
 }

@@ -8,6 +8,7 @@
 #include "mle/client/Client.h"
 #include "mle/core/Files.h"
 #include "mle/lua/Lua.h"
+#include "mle/ui/UI.h"
 #include "mle/utils/String.h"
 
 /// mle/types.lua describes for editors what the engine adds to Lua. It has to be the same.
@@ -80,7 +81,14 @@ void compareWithEngine(Types types) {
     types.erase("Colors");  // They have hundreds of names.
     types.erase("Data");    // It is only there while a file is loading.
 
-    const std::set<std::string> others{"string", "table", "math", "coroutine", "bit", "Colors"};
+    // Scripts see an empty table in front of these, so that the UI knows who reads them.
+    std::set<std::string> others{"string", "table", "math", "coroutine", "bit", "Colors", "ui", "live"};
+    for (const auto& watched : UI::i().core_->watched_) {
+        others.insert(watched.name);
+        if (std::string_view{watched.name} != "cvars") {
+            compare(watched.name, watched.real.as<sol::table>(), types);
+        }
+    }
     for (const auto& [key, value] : lua.globals_) {
         const auto name = key.as<std::string>();
         if (value.get_type() != sol::type::table || others.contains(name) || name.starts_with("sol.")) {
@@ -117,7 +125,7 @@ class ComparingLayer final : public client::Layer {
         const auto code_r = Files::i().readText("mle/types.lua");
         ASSERT_TRUE(code_r.has_value());
         EXPECT_TRUE(Client::i().lua().run(fmt::format("local function never_runs() {}\nend", *code_r)).has_value()) << "It is valid Lua";
-        compareWithEngine(readTypes(*code_r));
+        compareWithEngine(readTypes(std::string_view{*code_r}.substr(0, code_r->find("\n--- The UI\n"))));  // It has a test of its own.
         Client::i().requestStop();
     }
 };

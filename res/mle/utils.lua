@@ -33,7 +33,7 @@ end
 function table.merged(base, changes)
 	local ret = table.deep_copy(base)
 	for key, value in pairs(changes) do
-		if type(value) == "table" and type(ret[key]) == "table" and #value == 0 and next(value) ~= nil then
+		if type(value) == "table" and type(rawget(ret, key)) == "table" and #value == 0 and next(value) ~= nil then
 			ret[key] = table.merged(ret[key], value)
 		else
 			ret[key] = table.deep_copy(value)
@@ -49,6 +49,36 @@ function table.contains(t, wanted)
 		end
 	end
 	return false
+end
+
+-- The place of a value in a list, or nil.
+function table.find(list, wanted)
+	for place, value in ipairs(list) do
+		if value == wanted then
+			return place
+		end
+	end
+	return nil
+end
+
+-- A new list with the values for which fn(value) says true.
+function table.where(list, fn)
+	local ret = {}
+	for _, value in ipairs(list) do
+		if fn(value) then
+			ret[#ret + 1] = value
+		end
+	end
+	return ret
+end
+
+-- A new list with fn(value) for each value.
+function table.map(list, fn)
+	local ret = {}
+	for _, value in ipairs(list) do
+		ret[#ret + 1] = fn(value)
+	end
+	return ret
 end
 
 function math.clamp(value, min, max)

@@ -304,6 +304,43 @@ TEST_F(LuaTest, AnErrorInsideOfAnErrorHandler) {
     EXPECT_EQ(eval<int>("select(2, xpcall(function(...) return select('#', ...) end, print, 1, 2, 3))"), 3);
 }
 
+TEST_F(LuaTest, KnowsTheFileThatIsLoading) {
+    std::string seen;
+    lua_.setGlobal("look", [&] {
+        const auto loading = lua_.loading();
+        seen += loading ? fmt::format("{} {} {}\n", loading->module, loading->file, loading->is_patch) : "nothing\n";
+    });
+    write("inner", "look() return 1");
+    write("main", "require('inner') look() return {}");
+    write("main.patch", "look()");
+    ASSERT_TRUE(lua_.require("main").has_value());
+    ASSERT_TRUE(lua_.run("look()").has_value());
+    EXPECT_EQ(seen, "inner inner.lua false\nmain main.lua false\nmain main.patch.lua true\nnothing\n");
+}
+
+TEST_F(LuaTest, KnowsWhereAFunctionHasWrittenAKey) {
+    write("parts", "return {\n  { height = 5 },\n}");
+    write("main", R"(local parts = require("parts")
+local before = { width = 1, height = 2 }
+return function()
+    return { width = 3, color = "red" }
+end)");
+    const auto make = eval("require('main')");
+    const auto where = [&](const std::string& table, const std::string& key) { return lua_.whereIs(eval(table).as<sol::table>(), key, {make}); };
+    EXPECT_EQ(where("{ width = 3 }", "width"), "main.lua:4");
+    EXPECT_EQ(where("{ width = 3, height = 2 }", "height"), "main.lua:2");
+    EXPECT_EQ(where("{ radius = 3 }", "radius"), "main.lua:3");  // Nowhere, so it is where the function begins.
+    write("main", "local parts = require('parts')\nreturn function() return parts[1] end");
+    lua_.reload({"main.lua"});
+    EXPECT_EQ(lua_.whereIs(eval("{ height = 5 }").as<sol::table>(), "height", {eval("require('main')")}), "parts.lua:2");
+
+    // Both write a color, but the names fit to that in the second one.
+    write("inner", "return function(o)\n    return { color = o.color, border = 2, radius = 3 }\nend");
+    write("outer", "return function()\n    return { color = 'rde', width = 3 }\nend");
+    EXPECT_EQ(lua_.whereIs(eval("{ color = 'rde', width = 3 }").as<sol::table>(), "color", {eval("require('inner')"), eval("require('outer')")}),
+              "outer.lua:2");
+}
+
 TEST_F(LuaTest, SurvivesEndlessRecursion) {
     write("main", "local function f() return 1 + f() end\nreturn f()");
     EXPECT_FALSE(lua_.require("main").has_value());

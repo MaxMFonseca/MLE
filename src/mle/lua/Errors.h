@@ -19,7 +19,7 @@ struct Place {
     /// "ai.lua:12: " or nothing
     [[nodiscard]] std::string prefix() const;
 };
-/// The line of Lua that runs. While a C++ function runs, that is the one that has called it.
+/// The line of Lua that runs. While a function of the engine runs, that is the one that has called it.
 [[nodiscard]] Place currentPlace(lua_State* L);
 /// Whether a message starts with "ai.lua:12:".
 [[nodiscard]] bool hasPlace(std::string_view message);

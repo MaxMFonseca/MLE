@@ -330,6 +330,9 @@ TEST_F(BindingsTest, HelpersForTablesNumbersAndText) {
         "M[1] == 1 and M.x.y == 2 and #M.x.z == 1 and M.x.z[1] == 9 and M.w == 4",
         "A.x.y == 1 and A.w == nil",
         "table.contains({ 1, 2 }, 2) and not table.contains({ 1, 2 }, 3)",
+        "table.find({ 'a', 'b' }, 'b') == 2 and table.find({}, 1) == nil",
+        "#table.where({ 1, 5, 3 }, function(n) return n > 2 end) == 2 and table.where({ 1, 5 }, function(n) return n > 2 end)[1] == 5",
+        "table.map({ 1, 2 }, function(n) return n * 2 end)[2] == 4 and #table.map({}, tostring) == 0",
         "math.clamp(5, 1, 3) == 3 and math.clamp(-5, 1, 3) == 1 and math.clamp(2, 1, 3) == 2",
         "math.lerp(10, 20, 0.25) == 12.5",
         "math.round(2.5) == 3 and math.round(-2.4) == -2 and math.round(7, 5) == 5",
@@ -345,6 +348,10 @@ TEST_F(BindingsTest, HelpersForTablesNumbersAndText) {
         "table.deep_copy(setmetatable({}, Meta)).y == 5",
         "N.w ~= C.w and N.x ~= A.x",  // Nobody who changes the new one changes the others.
     });
+    EXPECT_TRUE(
+        lua_.run("Strict = setmetatable({}, { __index = function(_, key) error(key) end }) S = table.merged(Strict, { hover = { a = 1 } })").has_value())
+        << "a table that has no other keys gets a new one";
+    check({"S.hover.a == 1"});
     for (const auto* call : {"('abc'):split('')", "string.split('abc')"}) {
         EXPECT_EQ(errorOf(call), "console:1: the text between two parts is missing, like string.split(text, \",\")") << call;
     }

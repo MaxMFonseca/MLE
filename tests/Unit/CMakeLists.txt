@@ -6,6 +6,7 @@ mle_compile_options(Unit)
 mle_windows_manifest(Unit)
 mle_precompile(Unit Pch.h)
 target_compile_options(Unit PRIVATE -fno-access-control)
+target_compile_definitions(Unit PRIVATE "MLE_TEST_RES=\"${CMAKE_CURRENT_SOURCE_DIR}/res\"")
 target_include_directories(Unit PRIVATE ..)
 mle_add_resources(Unit)
 

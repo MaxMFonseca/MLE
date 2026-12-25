@@ -67,6 +67,8 @@ class Mods final {
 
     /// Everything that was wrong with mods and their files since the start, for the menu.
     [[nodiscard]] const std::vector<std::string>& problems() const { return problems_; }
+    /// Of the running game, like "1.2"
+    [[nodiscard]] const std::string& gameVersion() const { return game_version_; }
     /// Why all mods are off when the last start has not worked, or nothing.
     [[nodiscard]] const std::string& safeStart() const { return safe_start_; }
 

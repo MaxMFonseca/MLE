@@ -149,11 +149,11 @@ class Lexer final {
 /// function.
 class KeyIndex::Parser final {
   public:
-    /// Without entries it only looks for double keys, which is faster.
-    Parser(std::string_view source, std::string_view module, std::vector<Entry>* entries) :
+    /// Without an index it only looks for double keys, which is faster.
+    Parser(std::string_view source, std::string_view module, KeyIndex* index) :
         tokens_(Lexer{source}.run()),
         module_(module),
-        entries_(entries) {}
+        index_(index) {}
 
     std::vector<DoubleKey> run() {
         while (!done()) {
@@ -190,9 +190,9 @@ class KeyIndex::Parser final {
     }
 
     void enter(const Path& path, usize line, const Path& source = {}) {
-        if (entries_ != nullptr && !path.empty() && path != source) {
+        if (index_ != nullptr && !path.empty() && path != source) {
             const bool is_certain = blocks_.empty() && unclear_ == 0 && std::ranges::none_of(path, isAny);
-            entries_->push_back({.path = path, .source = source, .line = line, .is_certain = is_certain});
+            index_->entries_.push_back({.path = path, .source = source, .line = line, .is_certain = is_certain});
         }
     }
 
@@ -422,8 +422,12 @@ class KeyIndex::Parser final {
     /// From { to behind the matching }
     void table(const Path& path) {
         next();
+        const usize number = index_ != nullptr ? index_->tables_.size() : 0;
+        if (index_ != nullptr) {
+            index_->tables_.emplace_back();  // In front of those that are in it
+        }
         std::map<std::string, usize> lines;
-        usize position = 0;
+        std::vector<usize> positions;  // The lines of what has no name
         while (!done() && !is("}")) {
             const usize at = line();
             std::optional<std::string> name;
@@ -434,15 +438,15 @@ class KeyIndex::Parser final {
                 name = index();
                 i_ += is("=") ? 1 : 0;
             } else {
-                ++position;
+                positions.push_back(at);
             }
             if (name && !isAny(*name)) {
                 checkIsNew(lines, *name, at);
             }
             Path key;
-            if (entries_ != nullptr && !path.empty()) {
+            if (index_ != nullptr && !path.empty()) {
                 key = path;
-                key.push_back(name ? std::move(*name) : fmt::format("[{}]", position));
+                key.push_back(name ? std::move(*name) : fmt::format("[{}]", positions.size()));
             }
             enter(key, at);
             expression(key);
@@ -452,6 +456,12 @@ class KeyIndex::Parser final {
             i_ += is("}") ? 0 : 1;
         }
         next();
+        if (index_ != nullptr) {
+            for (usize i = 0; i < positions.size(); ++i) {
+                lines.emplace(fmt::format("[{}]", i + 1), positions[i]);
+            }
+            index_->tables_[number] = std::move(lines);
+        }
     }
 
     /// From [ to behind the matching ]. Returns the key.
@@ -513,7 +523,7 @@ class KeyIndex::Parser final {
 
     std::vector<Token> tokens_;
     std::string_view module_;
-    std::vector<Entry>* entries_;
+    KeyIndex* index_;
     usize i_ = 0;
 
     Path result_{""};                                                       // What the file returns
@@ -527,7 +537,7 @@ class KeyIndex::Parser final {
 };
 
 KeyIndex::KeyIndex(std::string_view source, std::string_view module) {
-    Parser{source, module, &entries_}.run();
+    Parser{source, module, this}.run();
 }
 
 std::vector<KeyIndex::DoubleKey> KeyIndex::findDoubleKeys(std::string_view source) {
@@ -602,6 +612,24 @@ std::vector<TextInCode> findTexts(std::string_view source) {
         }
     }
     return ret;
+}
+
+std::optional<KeyIndex::InTable> KeyIndex::findInTables(const std::string& key, const std::set<std::string>& names, usize first_line, usize last_line) const {
+    std::optional<InTable> best;
+    for (const auto& lines : tables_) {
+        const auto it = lines.find(key);
+        if (it == lines.end() || it->second < first_line || it->second > last_line) {
+            continue;
+        }
+        const auto common = std::ranges::count_if(lines, [&](const auto& other) { return names.contains(other.first); });
+        const isize fits = (2 * common) - as<isize>(lines.size());  // What only the file has speaks against it.
+        if (!best || fits > best->fits) {
+            best = {.line = it->second, .fits = fits};
+        } else if (fits == best->fits && best->line != it->second) {
+            best->other_line = it->second;
+        }
+    }
+    return best;
 }
 
 std::vector<std::string> splitPath(std::string_view path) {

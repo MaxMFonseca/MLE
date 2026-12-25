@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 
+#include "CVars.h"
 #include "Convert.h"
 #include "Lua.h"
 #include "mle/utils/Stopwatch.h"
@@ -165,6 +166,7 @@ void addBindings(Lua& lua) {
     addRect<i32>(lua, "Recti");
     addColor(lua);
     addStopwatch(lua);
+    addCVars(lua);
     lua.getGlobal("string").as<sol::table>()["partial_match"] = &partialWordMatch;
 }
 }  // namespace mle::lua

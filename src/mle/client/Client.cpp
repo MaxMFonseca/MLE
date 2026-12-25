@@ -17,6 +17,7 @@
 #include "mle/gpu/Pipelines.h"
 #include "mle/input/Input.h"
 #include "mle/input/LuaInput.h"
+#include "mle/ui/UI.h"
 #include "mle/utils/String.h"
 #include "mle/window/Window.h"
 
@@ -34,6 +35,7 @@ void Client::init() {
         Client::i().requestStop();
         return 0;
     }};
+    client_table_.raw_set("version", Mods::i().gameVersion());
     lua_.setGlobal("C", client_table_);
 
     Input::i().setLua(&lua_);
@@ -52,6 +54,7 @@ void Client::init() {
     });
     why_cmd_ = std::make_unique<ConCmd>("why", "Says which files have made a value: why weapon.cinder_bow.damage",
                                         [this](const ConArgs& args) { printHistory(args); });
+    ui_.emplace(UI::CI{.lua = &lua_});
 }
 
 void Client::printHistory(const ConArgs& args) {
@@ -76,6 +79,7 @@ void Client::printHistory(const ConArgs& args) {
 }
 
 void Client::shutdown() {
+    ui_.reset();
     Audio::i().setLua(nullptr);
     Input::i().setLua(nullptr);
     MLE_I("The client ran for {:.1f}s", running_sw_.elapsedSecFloat());
@@ -139,6 +143,9 @@ void Client::update(const client::UpdateTiming& timing) {
     Input::i().end();
 
     reloadFiles();
+    const auto window = Window::i().state();
+    UI::i().resize(window.size, window.scale);
+    UI::i().update(timing.fixed_dt);
     lua_.collectGarbage(std::chrono::microseconds{gc_budget_us_.get()});
 }
 
@@ -159,6 +166,7 @@ void Client::reloadFiles() {
     Input::i().reload(files);
     Audio::i().reload(files);
     game_layer_->reload(files);
+    UI::i().runAll();
 }
 
 void Client::checkNextGameLayer() {

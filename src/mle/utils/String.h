@@ -39,7 +39,8 @@ Expected<T> strTo(std::string_view s) {
 /// Only A to Z.
 std::string toLower(std::string_view s);
 
-/// True when the letters of the query are in the text in the same order: "hwd" finds "Hello World".
+/// True when the letters of the query are in the text in the same order: "hwd" finds "Hello World". Upper and lower case are the same in
+/// Latin, Greek and Cyrillic.
 bool partialWordMatch(std::string_view text, std::string_view query);
 std::vector<std::string> searchPartialWords(const std::vector<std::string>& items, std::string_view query);
 
@@ -47,6 +48,8 @@ std::vector<std::string> searchPartialWords(const std::vector<std::string>& item
 std::string_view closestMatch(std::string_view word, std::span<const std::string> options);
 
 // Text that is not valid Unicode gets U+FFFD, the usual question mark, in the broken places.
+/// Reads the character at i and moves i behind it.
+char32 nextChar(std::string_view s, usize& i);
 std::string toUtf8(std::u32string_view s);
 std::u32string toUtf32(std::string_view s);
 

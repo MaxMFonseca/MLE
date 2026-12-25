@@ -1,0 +1,2 @@
+
+live.character = { name = "Wisp" }

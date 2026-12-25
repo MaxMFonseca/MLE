@@ -1,0 +1,88 @@
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "TestUtils.h"
+#include "mle/client/Client.h"
+#include "mle/ui/Box.h"
+#include "mle/ui/TestUI.h"
+#include "mle/ui/UI.h"
+#include "mle/utils/File.h"
+#include "mle/utils/Stopwatch.h"
+#include "mle/window/Window.h"
+
+namespace {
+/// Shows a screen, and changes its file while the game runs.
+class ScreenLayer final : public client::Layer {
+  public:
+    explicit ScreenLayer(std::vector<std::string>& seen) :
+        seen_(seen) {}
+
+    void init() override {
+        std::filesystem::create_directories(file_.parent_path());
+        save("");
+    }
+
+    void shutdown() override {
+        std::filesystem::remove_all(file_.parent_path());
+        Client::i().lua().clearErrors();
+    }
+
+    void update(const client::UpdateTiming& /*timing*/) override {
+        // What the last update has shown
+        const u32 n = TestUI::find("gold");
+        std::string text;
+        if (n != ui::NONE) {
+            for (const auto& letter : UI::i().tree_[n].spec.letters) {
+                text += as<char>(letter.code);
+            }
+            EXPECT_EQ(UI::i().window_, Window::i().state().size);
+            EXPECT_EQ(ui::boxOf(UI::i().tree_, n, UI::i().screen()).end(), UI::i().screen()) << "it was laid out for this window";
+        }
+        if (!text.empty() && (seen_.empty() || seen_.back() != text)) {
+            seen_.push_back(text);
+            ++gold_;
+        }
+        if (seen_.size() == 3 && !is_changed_) {
+            is_changed_ = true;
+            save(" .. \" gold\"");
+        }
+        UI::i().set("gold", gold_);
+        if (!screen_ && Files::i().has("test/gold.lua")) {
+            screen_ = UI::i().open("test/gold");
+        }
+        if (text.ends_with(" gold") || watch_.elapsedSec() > 20.0F) {
+            Client::i().requestStop();
+        }
+    }
+
+  private:
+    void save(std::string_view more) const {
+        const auto code = fmt::format(
+            "return ui.component(function() return {{ at = \"bottom_right\", name = \"gold\", text = C.version .. \": \" .. live.gold{} }} end)", more);
+        EXPECT_EQ(writeFileAtomic(file_, code), Result::OK);
+    }
+
+  private:
+    std::vector<std::string>& seen_;
+    Path file_ = testDir() / "game/test/gold.lua";
+    std::optional<ui::ScreenHnd> screen_;
+    Stopwatch watch_;
+    int gold_ = 5;
+    bool is_changed_ = false;
+};
+}  // namespace
+
+TEST(UI, ShowsWhatTheGameSetsAndWhatItsFilesSay) {
+    std::vector<std::string> seen;
+    Client::i().pushGameLayer(std::make_unique<ScreenLayer>(seen));
+    Client::i().run();
+    ASSERT_GE(seen.size(), 4U);
+    EXPECT_EQ(seen[0], "1.4: 5");
+    EXPECT_EQ(seen[1], "1.4: 6");
+    EXPECT_EQ(seen[2], "1.4: 7");
+    EXPECT_TRUE(seen.back().ends_with(" gold")) << seen.back();
+    EXPECT_EQ(UI::i().tree_.count(), 0U) << "The handle of the layer is gone, and the screen with it";
+}

@@ -10,8 +10,8 @@
 namespace mle {
 namespace {
 constexpr char32 BROKEN_CHAR = 0xFFFD;
+}  // namespace
 
-/// Decodes the character at i and moves i behind it.
 char32 nextChar(std::string_view s, usize& i) {
     const auto first = as<u8>(s[i++]);
     if (first < 0x80) {
@@ -53,6 +53,7 @@ char32 nextChar(std::string_view s, usize& i) {
     return cp;
 }
 
+namespace {
 /// How many letters are missing, too many, wrong or swapped with the next one.
 usize countTypos(std::string_view a, std::string_view b) {
     std::vector<usize> row(b.size() + 1);
@@ -77,6 +78,47 @@ usize countTypos(std::string_view a, std::string_view b) {
 char lower(char c) {
     return c >= 'A' && c <= 'Z' ? as<char>(c + ('a' - 'A')) : c;
 }
+
+/// The small letter for one of Latin, Greek and Cyrillic.
+char32 smallLetter(char32 c) {
+    if (c < 0x80) {
+        return as<char32>(lower(as<char>(c)));
+    }
+    // Those that lie elsewhere: Turkish, Azerbaijani, Vietnamese, Greek with accents, and the sigma at the end of a word
+    static constexpr std::array<std::pair<char32, char32>, 12> SINGLE{{{0x130, 'i'},
+                                                                       {0x178, 0xFF},
+                                                                       {0x18F, 0x259},
+                                                                       {0x1A0, 0x1A1},
+                                                                       {0x1AF, 0x1B0},
+                                                                       {0x386, 0x3AC},
+                                                                       {0x38C, 0x3CC},
+                                                                       {0x38E, 0x3CD},
+                                                                       {0x38F, 0x3CE},
+                                                                       {0x3C2, 0x3C3},
+                                                                       {0x4C0, 0x4CF},
+                                                                       {0x1E9E, 0xDF}}};
+    if (const auto* const it = std::ranges::find(SINGLE, c, &std::pair<char32, char32>::first); it != SINGLE.end()) {
+        return it->second;
+    }
+    // Unicode has all others in rows: first all large ones and then all small ones, or pairs of both.
+    struct Row {
+        char32 first, last;
+        u32 distance;  // To the small letter
+    };
+    static constexpr std::array ROWS{
+        Row{0xC0, 0xD6, 32},   Row{0xD8, 0xDE, 32},   Row{0x100, 0x137, 1},  Row{0x139, 0x148, 1},   Row{0x14A, 0x177, 1},
+        Row{0x179, 0x17E, 1},  Row{0x1CD, 0x1DC, 1},  Row{0x1DE, 0x1EF, 1},  Row{0x1F8, 0x21F, 1},   Row{0x222, 0x233, 1},
+        Row{0x388, 0x38A, 37}, Row{0x391, 0x3AB, 32}, Row{0x400, 0x40F, 80}, Row{0x410, 0x42F, 32},  Row{0x460, 0x481, 1},
+        Row{0x48A, 0x4BF, 1},  Row{0x4C1, 0x4CE, 1},  Row{0x4D0, 0x52F, 1},  Row{0x1E00, 0x1E95, 1}, Row{0x1EA0, 0x1EFF, 1},
+    };
+    for (const auto& row : ROWS) {
+        if (c >= row.first && c <= row.last) {
+            const bool is_small = row.distance == 1 && (c - row.first) % 2 == 1;
+            return is_small ? c : c + row.distance;
+        }
+    }
+    return c;
+}
 }  // namespace
 
 std::vector<std::string_view> split(std::string_view s, char delim, bool keep_empty) {
@@ -100,12 +142,14 @@ std::string toLower(std::string_view s) {
 }
 
 bool partialWordMatch(std::string_view text, std::string_view query) {
-    for (const char c : text) {
-        if (!query.empty() && lower(c) == lower(query.front())) {
-            query.remove_prefix(1);
+    usize in_query = 0;
+    for (usize i = 0; i < text.size() && in_query < query.size();) {
+        usize next = in_query;
+        if (smallLetter(nextChar(text, i)) == smallLetter(nextChar(query, next))) {
+            in_query = next;
         }
     }
-    return query.empty();
+    return in_query == query.size();
 }
 
 std::vector<std::string> searchPartialWords(const std::vector<std::string>& items, std::string_view query) {

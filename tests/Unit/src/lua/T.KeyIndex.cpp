@@ -323,6 +323,29 @@ TEST(KeyIndexTest, FindsTexts) {
     EXPECT_EQ(found(""), "");
 }
 
+TEST(KeyIndexTest, FindsTheTableWithTheMostKeysInCommon) {
+    const lua::KeyIndex index{R"(local first = { text = "a", size = 1 }
+return function(o)
+    return { text = "b", color = "red",
+        { text = "c", size = 3, on_click = function() o.text = { other = 1 } end },
+        { size = 4 },
+        { text = "c", size = 5 },
+    }
+end)",
+                              "data"};
+    const auto lines = [&](const std::string& key, const std::set<std::string>& names, usize first = 0, usize last = 100) {
+        const auto found = index.findInTables(key, names, first, last);
+        return found ? fmt::format("{} {}", found->line, found->other_line) : "?";
+    };
+    EXPECT_EQ(lines("text", {"text", "color", "[1]", "[2]", "[3]"}), "3 0");
+    EXPECT_EQ(lines("size", {"text", "size", "on_click"}), "4 0");
+    EXPECT_EQ(lines("size", {"text", "size"}), "1 6") << "two are equally good";
+    EXPECT_EQ(lines("size", {"text", "size"}, 2, 8), "6 0");
+    EXPECT_EQ(lines("size", {"size"}), "5 0") << "the others have a text, and this one does not";
+    EXPECT_EQ(lines("on_click", {}), "4 0");
+    EXPECT_EQ(lines("width", {"width"}), "?");
+}
+
 TEST(KeyIndexTest, SplitsAndJoinsPaths) {
     using Names = std::vector<std::string>;
     const std::map<std::string, Names> paths{

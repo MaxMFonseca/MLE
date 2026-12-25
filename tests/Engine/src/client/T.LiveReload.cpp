@@ -35,14 +35,16 @@ class EditedLayer final : public client::Layer {
 
     void update(const client::UpdateTiming& /*timing*/) override {
         ++updates_;
+        // Another test may have left a module whose file is gone, and every reload says so.
         const auto& errors = Client::i().lua().errors();
+        const auto error = std::ranges::find_if(errors, [](const std::string& text) { return text.starts_with("enemies/wolf.lua"); });
         if (!enemy_.valid() && Files::i().has("enemies/wolf.lua")) {
             enemy_ = Client::i().lua().require("enemies/wolf")->as<sol::table>();
             EXPECT_EQ(speed(), 1);
             save("return { speed = }");
-        } else if (!seen_.error && !errors.empty()) {
+        } else if (!seen_.error && error != errors.end()) {
             seen_.error = true;
-            EXPECT_TRUE(errors[0].starts_with("enemies/wolf.lua:1: unexpected symbol near '}'")) << errors[0];
+            EXPECT_TRUE(error->starts_with("enemies/wolf.lua:1: unexpected symbol near '}'")) << *error;
             EXPECT_EQ(speed(), 1);
             updates_at_error_ = updates_;
         } else if (seen_.error && !is_fixed_ && updates_ > updates_at_error_ + 5) {

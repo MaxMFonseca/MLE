@@ -125,6 +125,8 @@ class Lua final {
 
     /// The one a value or a running function belongs to.
     static Lua& of(lua_State* L);
+    /// For code that works with the stack
+    [[nodiscard]] lua_State* state() const { return sol_.lua_state(); }
 
     /// Whether the file of a module is running right now. It may run several times, so it must not do anything but make its value.
     [[nodiscard]] bool isLoading() const { return !running_.empty(); }
@@ -137,6 +139,19 @@ class Lua final {
     /// To show keys of a module in the order in which its files have them, which Lua itself forgets: a key that comes later has a larger number,
     /// and what a patch adds comes after everything of the file. Nothing when no file says where it is.
     [[nodiscard]] std::optional<usize> placeOf(std::string_view path, const std::string& module);
+    /// The same for a key in a table that one of these functions has made, most likely the first one. It looks into the functions, then into
+    /// their files, then into those that these require. "ui/bar.lua:12 (or line 14)" when two tables fit, and where the first function begins
+    /// when none does.
+    [[nodiscard]] std::string whereIs(const sol::table& table, const std::string& key, const std::vector<sol::object>& functions);
+
+    /// The file that runs right now
+    struct Loading {
+        std::string module;  ///< "ui/bar"
+        std::string file;    ///< "mods/bob_frost/ui/bar.patch.lua"
+        bool is_patch = false;
+    };
+    /// Nothing while no file runs.
+    [[nodiscard]] std::optional<Loading> loading() const;
 
     /// What a value of a module was after one of its files has run.
     struct Change {

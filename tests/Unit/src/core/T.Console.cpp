@@ -102,6 +102,73 @@ TEST_F(CVarTest, KnowsTheNamesOfEnums) {
     EXPECT_EQ(v.get(), TestQuality::HIGH);
 }
 
+TEST_F(CVarTest, GoesBackToItsDefault) {
+    CVar<int> v{"test.v", 5, ""};
+    ASSERT_EQ(v.set(7), Result::OK);
+    v.reset();
+    EXPECT_EQ(v.get(), 5);
+}
+
+TEST_F(CVarTest, AnotherDefaultCountsUntilSomebodyChooses) {
+    CVar<int> v{"test.v", 5, ""};
+    v.setDefault(6);
+    EXPECT_EQ(v.get(), 6);
+    ASSERT_EQ(v.set(5), Result::OK);
+    v.setDefault(7);
+    EXPECT_EQ(v.get(), 5);
+    EXPECT_EQ(v.defaultToString(), "7");
+    v.reset();
+    v.setDefault(8);
+    EXPECT_EQ(v.get(), 8);
+}
+
+TEST_F(CVarTest, TellsWhatAPageOfSettingsNeeds) {
+    const CVar<bool> flag{"test.flag", false, ""};
+    EXPECT_EQ(flag.info().type, CVarInfo::Type::BOOL);
+    EXPECT_FALSE(flag.info().step.has_value());
+
+    const CVar<f32> volume{"test.volume", 1.0F, "", {.min = 0.1F, .max = 2.0F, .step = 0.25F}};
+    EXPECT_EQ(volume.info().type, CVarInfo::Type::NUMBER);
+    EXPECT_EQ(volume.info().min, 0.1);
+    EXPECT_EQ(volume.info().max, 2.0);
+    EXPECT_EQ(volume.info().step, 0.25);
+    const CVar<u32> fps{"test.fps", 60, "", {.max = 1000}};
+    EXPECT_FALSE(fps.info().min.has_value());
+    EXPECT_EQ(fps.info().step, 1.0);
+
+    using Names = std::vector<std::string>;
+    const CVar<TestQuality> quality{"test.quality", TestQuality::LOW, ""};
+    EXPECT_EQ(quality.info().type, CVarInfo::Type::ENUM);
+    EXPECT_EQ(quality.info().choices, (Names{"low", "high", "very_high"}));
+
+    CVar<std::string> language{"test.language", "en", "", {.choices = {"en"}}};
+    EXPECT_EQ(language.info().type, CVarInfo::Type::TEXT);
+    EXPECT_EQ(language.info().choices, Names{"en"});
+    language.setChoices({"de", "en"});
+    EXPECT_EQ(language.info().choices, (Names{"de", "en"}));
+    const CVar<std::string> named{"test.named", "en", "", {.choices = {"en"}, .named = true}};
+    EXPECT_EQ(named.info().type, CVarInfo::Type::ENUM);
+}
+
+TEST_F(CVarTest, OnePlaceHearsOfEveryChange) {
+    CVar<int> a{"test.a", 1, ""};
+    CVar<int> b{"test.b", 1, ""};
+    std::vector<std::string> heard;
+    b.onChange([&] { heard.emplace_back("own"); });
+    Console::i().onAnyChange([&](const std::string& name) { heard.push_back(name); });
+    ASSERT_EQ(b.set(2), Result::OK);
+    ASSERT_EQ(b.set(3), Result::OK);
+    a.reset();
+    Console::i().dispatchChanges();
+    EXPECT_EQ(heard, (std::vector<std::string>{"test.a", "own", "test.b"}));
+    Console::i().dispatchChanges();
+    EXPECT_EQ(heard.size(), 3U);
+    Console::i().onAnyChange({});
+    ASSERT_EQ(a.set(5), Result::OK);
+    Console::i().dispatchChanges();
+    EXPECT_EQ(heard.size(), 3U);
+}
+
 TEST_F(CVarTest, WritesNumbersSoTheyReadBackTheSame) {
     CVar<f32> v{"test.v", 0.0F, ""};
     for (const f32 value : {0.1F, 1.0F / 3.0F, 1e-20F, 16'777'216.0F, -2.5F}) {

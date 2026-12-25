@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -26,6 +27,8 @@ class Console final {
 
     /// Calls the change callbacks. Main thread, once per update.
     void dispatchChanges();
+    /// There is one place that hears of every change, with the name of the CVar, right after its own callback. An empty function ends that.
+    void onAnyChange(std::function<void(const std::string& name)> cb) { on_any_change_ = std::move(cb); }
 
     /// Runs the commands from the command line that exist by now. Main thread, once per update, when everything has started.
     void runCommandLine();
@@ -38,6 +41,8 @@ class Console final {
     /// Forgets values that wait for a CVar and the settings file.
     void reset();
 
+    /// The CVar with this name, or nullptr. For the main thread, because they come and go there.
+    [[nodiscard]] CVarBase* find(std::string_view name) const;
     /// Names of all CVars and commands that match, like the terminal search does.
     [[nodiscard]] std::vector<std::string> search(std::string_view query) const;
 
@@ -61,6 +66,7 @@ class Console final {
     mutable std::mutex mutex_;  // Never held while a callback or command runs.
     std::map<std::string, CVarBase*, std::less<>> vars_;
     std::map<std::string, ConCmd*, std::less<>> cmds_;
+    std::function<void(const std::string& name)> on_any_change_;
 
     using Values = std::map<std::string, std::string, std::less<>>;
     Values settings_;                                                      // Names that no CVar has are kept too.

@@ -9,7 +9,7 @@ namespace {
 class EngineEnvironment : public ::testing::Environment {
   public:
     EngineEnvironment(int argc, char** argv) :
-        ci_{.argc = argc, .argv = argv, .name = "EngineTests", .layers = {{.name = "game", .path = testDir() / "game", .watched = true}}} {}
+        ci_{.argc = argc, .argv = argv, .name = "EngineTests", .version = "1.4", .layers = {{.name = "game", .path = testDir() / "game", .watched = true}}} {}
 
     void SetUp() override {
         std::filesystem::create_directories(testDir() / "game");

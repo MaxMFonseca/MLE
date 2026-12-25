@@ -856,12 +856,12 @@ TEST(LuaReload, AModuleThatIsGone) {
 TEST(LuaReload, AModuleThatIsNotThereYet) {
     Zoo w;
     w.start();
-    EXPECT_FALSE(w.lua->require("ui/Settings").has_value());
+    EXPECT_FALSE(w.lua->require("ui/Shop").has_value());
     std::ignore = w.lua->require("data");
     w.touch("game/weapons/bow.lua");
     w.update();
-    EXPECT_EQ(w.errors(), "there is no file \"ui/Settings.lua\"\n");
-    w.write("game/ui/Settings.lua", "return {}\n");
+    EXPECT_EQ(w.errors(), "there is no file \"ui/Shop.lua\"\n");
+    w.write("game/ui/Shop.lua", "return {}\n");
     w.update();
     EXPECT_EQ(w.errors(), "");
 }

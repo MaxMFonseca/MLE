@@ -90,6 +90,11 @@ struct Actions::Entry {
             markChanged();
             return Result::OK;
         }
+        void reset() override {
+            actions_.bind(entry_, entry_.def.bindings);
+            markChanged();
+        }
+        [[nodiscard]] CVarInfo info() const override { return {.type = CVarInfo::Type::BINDING}; }
 
       private:
         Actions& actions_;

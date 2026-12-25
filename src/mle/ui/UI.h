@@ -1,0 +1,142 @@
+#pragma once
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "Fonts.h"
+#include "Images.h"
+#include "Keys.h"
+#include "Layout.h"
+#include "LuaCore.h"
+#include "Tree.h"
+#include "mle/core/CVar.h"
+#include "mle/core/ConCmd.h"
+#include "mle/core/Consts.h"
+#include "mle/core/Service.h"
+#include "mle/lua/TableWriter.h"
+#include "mle/math/Types.h"
+#include "mle/utils/Types.h"
+#include "mle/utils/Utils.h"
+
+namespace mle {
+class Lua;
+class UI;
+
+namespace ui {
+/// A screen stays open as long as this lives.
+class ScreenHnd final {
+  public:
+    MLE_NO_COPY(ScreenHnd)
+
+    ScreenHnd() = default;
+    ScreenHnd(ScreenHnd&& other) noexcept :
+        module_(std::exchange(other.module_, {})),
+        opened_(other.opened_) {}
+    ScreenHnd& operator=(ScreenHnd&& other) noexcept {
+        if (this != &other) {
+            close();
+            module_ = std::exchange(other.module_, {});
+            opened_ = other.opened_;
+        }
+        return *this;
+    }
+    ~ScreenHnd() { close(); }
+
+    /// Does nothing when somebody else has opened the same screen again since then.
+    void close();
+
+  private:
+    friend class mle::UI;
+    ScreenHnd(std::string module, u32 opened) :
+        module_(std::move(module)),
+        opened_(opened) {}
+
+  private:
+    std::string module_;
+    u32 opened_ = 0;  // Every opening has another number.
+};
+}  // namespace ui
+
+/// The screens of a game. A screen is a Lua function that returns a table. Belongs to the main thread.
+///
+/// main_menu_ = UI::i().open("ui/main_menu");
+/// UI::i().set("gold", gold);  // Lua reads it as live.gold
+class UI final {
+    MLE_SERVICE(UI)
+
+  public:
+    struct CreateInfo {
+        Lua* lua = nullptr;  ///< Has to live longer.
+    };
+    using CI = CreateInfo;
+
+    void init(const CI& ci);
+    void shutdown();
+
+    /// Shows what <module>.lua returns, over the screens that are open already, as long as the handle lives. When the file is wrong, there is
+    /// a message, and the screen comes as soon as it is right. A screen is open once, and whoever opens it last owns it. Scripts can do it too,
+    /// with ui.open("ui/pause") and ui.close().
+    [[nodiscard]] ui::ScreenHnd open(const std::string& module);
+
+    /// Lua reads it as live.<name>. Call it in every update: what is the same as last time only costs a comparison. Takes a value, a function
+    /// that writes a table, or a list and a function that writes one item, like lua::TableWriter::put().
+    template <typename... Args>
+    void set(std::string_view name, Args&&... args) {
+        lua::Record& record = recordOf(name);
+        if (record.set(std::forward<Args>(args)...)) {
+            core_->set(name, record);
+        }
+    }
+
+    // For the main loop
+    /// The size of the window in pixels, and how much larger than usual the system wants text to be.
+    void resize(vec2u window, f32 desktop_scale);
+    /// After the game has set its data. dt: seconds
+    void update(f32 dt);
+    /// Everything is described and read again, because files have changed. State and places in scroll areas stay.
+    void runAll();
+
+  private:
+    friend class ui::ScreenHnd;
+    friend class TestUI;
+
+    void close(const std::string& module, u32 opened);
+    lua::Record& recordOf(std::string_view name);
+
+    /// How many units the screen has. One is a pixel when it has 1920 x 1080.
+    [[nodiscard]] vec2f screen() const;
+    void layOut();
+    void readTheme();
+    void readLanguages();
+    void printLive();
+
+  private:
+    static constexpr f32 MAX_SCALE = 1.5F;
+
+    CVar<f32> scale_{"ui.scale", 1.0F, "How large everything in the UI is", {.saved = true, .min = 0.7F, .max = MAX_SCALE, .step = 0.05F}};
+    CVar<f32> hud_margin_{"ui.hud_margin",
+                          0.02F,
+                          "Room between the HUD and the edge of the screen, a part of its size",
+                          {.saved = true, .min = 0.0F, .max = 0.1F, .step = 0.01F}};
+    CVar<std::string> language_{"ui.language", "en", "Language of all texts", {.saved = true, .named = true}};
+    CVar<bool> check_{"ui.check", IS_DEBUG_BUILD, "Finds screens that do not show what is true, once per second"};
+    ConCmd live_cmd_{"ui.live", "Lists what scripts can read as live.<name>, and who has set it", [this](const ConArgs&) { printLive(); }};
+
+    Lua* lua_ = nullptr;
+    vec2u window_{1920, 1080};
+    f32 desktop_scale_ = 1.0F;
+    f32 since_check_ = 0.0F;
+
+    ui::Fonts fonts_;
+    ui::Images images_;
+    ui::Tree tree_;
+    ui::Layout layout_{tree_, fonts_, images_};
+    std::unique_ptr<ui::Keys> keys_;
+    std::unique_ptr<ui::LuaCore> core_;
+    std::map<std::string, lua::Record, std::less<>> records_;  // For set()
+};
+}  // namespace mle

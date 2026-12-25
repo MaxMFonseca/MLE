@@ -49,6 +49,11 @@ std::vector<std::string> namesIn(lua_State* L, int table) {
     return names;
 }
 
+/// Lua code that is a part of the engine's C++ code
+bool isInternal(const lua_Debug& info) {
+    return std::string_view{info.source}.starts_with("=mle");
+}
+
 /// Replaces the name of a type, but not a part of a longer name.
 void replaceType(std::string& text, std::string_view from, std::string_view to) {
     usize at = 0;
@@ -334,7 +339,7 @@ Place currentPlace(lua_State* L) {
     for (int level = 0; lua_getstack(L, level, &info) != 0 && lua_getinfo(L, "Slf", &info) != 0; ++level) {
         const lua_CFunction function = lua_tocfunction(L, -1);
         lua_pop(L, 1);
-        if (info.currentline > 0) {
+        if (info.currentline > 0 && !isInternal(info)) {
             return {.file = fileOf(info.source), .line = info.currentline};
         }
         if (is_called && (function == &Lua::requireFromLua || function == &Lua::tryRequireFromLua || function == &Lua::requireAllFromLua)) {

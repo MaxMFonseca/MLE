@@ -1,0 +1,18 @@
+Data.en["menu.play"] = "Play"
+Data.en["menu.achievements"] = "Achievements"
+Data.en["menu.gallery"] = "Gallery"
+Data.en["menu.settings"] = "Settings"
+Data.en["menu.credits"] = "Credits"
+Data.en["menu.quit"] = "Quit"
+
+Data.en["relics.modifiers"] = "Relic modifiers"
+Data.en["relics.tier"] = "Tier {n}"
+Data.en["collection.filter"] = "Filter ..."
+Data.en["collection.nothing"] = "Nothing is called that."
+Data.en["crafting.start"] = "Craft"
+Data.en["chest.open"] = "Open"
+Data.en["tree.points"] = "{n} points"
+
+Data.en["input.game.dash"] = "Dash"
+Data.en["input.game.skill_1"] = "First skill"
+Data.en["input.game.skill_2"] = "Second skill"

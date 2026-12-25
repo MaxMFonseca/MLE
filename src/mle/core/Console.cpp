@@ -114,15 +114,13 @@ Result Console::run(std::string_view line) {
 
     // Commands and CVars are destroyed on the main thread, which is this one, so they outlive the lock.
     ConCmd* cmd = nullptr;
-    CVarBase* var_ref = nullptr;
     {
         std::scoped_lock lock(mutex_);
         if (const auto it = cmds_.find(name); it != cmds_.end()) {
             cmd = it->second;
-        } else if (const auto vit = vars_.find(name); vit != vars_.end()) {
-            var_ref = vit->second;
         }
     }
+    CVarBase* const var_ref = find(name);
     if (cmd != nullptr) {
         cmd->cb_(ConArgs{rest});
         return Result::OK;
@@ -151,22 +149,18 @@ void Console::dispatchChanges() {
     {
         std::scoped_lock lock(mutex_);
         for (const auto& [name, var] : vars_) {
-            if (var->changed_.exchange(false, std::memory_order_acquire) && var->on_change_) {
+            if (var->changed_.exchange(false, std::memory_order_acquire) && (var->on_change_ || on_any_change_)) {
                 changed.push_back(name);
             }
         }
     }
 
     for (const auto& name : changed) {
-        CVarBase* var = nullptr;
-        {
-            std::scoped_lock lock(mutex_);
-            if (const auto it = vars_.find(name); it != vars_.end()) {
-                var = it->second;
-            }
-        }
-        if (var != nullptr && var->on_change_) {
+        if (auto* const var = find(name); var != nullptr && var->on_change_) {
             var->on_change_();
+        }
+        if (on_any_change_) {
+            on_any_change_(name);
         }
     }
 }
@@ -248,6 +242,12 @@ void Console::reset() {
     args_.clear();
     args_result_.clear();
     queued_.clear();
+}
+
+CVarBase* Console::find(std::string_view name) const {
+    std::scoped_lock lock(mutex_);
+    const auto it = vars_.find(name);
+    return it != vars_.end() ? it->second : nullptr;
 }
 
 std::vector<std::string> Console::search(std::string_view query) const {

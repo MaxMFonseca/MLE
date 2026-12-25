@@ -1,5 +1,7 @@
 #pragma once
 
+#include <limits>
+#include <map>
 #include <optional>
 #include <set>
 #include <span>
@@ -34,6 +36,16 @@ class KeyIndex final {
     };
     [[nodiscard]] static std::vector<DoubleKey> findDoubleKeys(std::string_view source);
 
+    struct InTable {
+        usize line = 0;
+        usize other_line = 0;  ///< Of the same key in another table that fits as well, or 0.
+        isize fits = 0;        ///< How many more names speak for this table than against it
+    };
+    /// The line of a key in the { } that has the most names in common with these, somewhere between two lines. Places in a list have names like
+    /// "[1]". For tables that nobody can reach by a path, because a function has made them.
+    [[nodiscard]] std::optional<InTable> findInTables(const std::string& key, const std::set<std::string>& names, usize first_line = 0,
+                                                      usize last_line = std::numeric_limits<usize>::max()) const;
+
   private:
     class Parser;
     using Path = std::vector<std::string>;
@@ -50,6 +62,7 @@ class KeyIndex final {
     [[nodiscard]] std::set<usize> entriesOf(std::span<const std::string> path, usize& steps) const;
 
     std::vector<Entry> entries_;
+    std::vector<std::map<std::string, usize>> tables_;  // The lines of the keys in each { }
 };
 
 /// A text in Lua code: "weapons/bow.glb"

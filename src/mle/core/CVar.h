@@ -1,17 +1,30 @@
 #pragma once
 
 #include <atomic>
+#include <cmath>
 #include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "Result.h"
+#include "mle/utils/Enum.h"
 #include "mle/utils/String.h"
 #include "mle/utils/Utils.h"
 
 namespace mle {
+/// What a page of settings has to know to show a CVar and to change it.
+struct CVarInfo {
+    enum class Type : u8 { BOOL, NUMBER, ENUM, TEXT, BINDING };  // BINDING: keys of an action
+    Type type = Type::TEXT;
+    std::optional<f64> min{};
+    std::optional<f64> max{};
+    std::optional<f64> step{};           ///< How far one press of a key moves it. Whole numbers always have one.
+    std::vector<std::string> choices{};  ///< All values of an enum, or what the options say.
+};
+
 /// A named value the player, the terminal or the command line can change while the game runs.
 class CVarBase {
   public:
@@ -25,6 +38,9 @@ class CVarBase {
     [[nodiscard]] virtual std::string defaultToString() const = 0;
     /// Changes the value, or returns the reason why the text is not allowed.
     virtual Result setFromString(std::string_view text) = 0;
+    /// Back to the default.
+    virtual void reset() = 0;
+    [[nodiscard]] virtual CVarInfo info() const = 0;
 
     /// Called on the main thread at the start of the update after a change, however often it changed.
     void onChange(std::move_only_function<void()> cb) { on_change_ = std::move(cb); }
@@ -94,9 +110,12 @@ Expected<T> parseCVar(std::string_view text) {
 
 template <typename T>
 struct CVarOptions {
-    bool saved = false;      ///< Kept in settings.cfg.
-    std::optional<T> min{};  ///< Smaller values are refused.
-    std::optional<T> max{};  ///< Larger values are refused.
+    bool saved = false;                  ///< Kept in settings.cfg.
+    std::optional<T> min{};              ///< Smaller values are refused.
+    std::optional<T> max{};              ///< Larger values are refused.
+    std::optional<T> step{};             ///< How far one press of a key moves it on a page of settings.
+    std::vector<std::string> choices{};  ///< The texts that a page of settings offers. Others are allowed too.
+    bool named = false;                  ///< The choices are names like those of an enum, and a page shows a translation of them.
 };
 
 /// CVar<u32> target_fps_{"renderer.target_fps", 0, "0 is unlimited", {.saved = true, .max = 1000}};
@@ -133,9 +152,26 @@ class CVar final : public CVarBase {
             return Result::OUT_OF_RANGE;
         }
         value_.store(std::move(value));
+        chosen_.store(true, std::memory_order_relaxed);
         markChanged();
         return Result::OK;
     }
+
+    void reset() override {
+        value_.store(default_);
+        chosen_.store(false, std::memory_order_relaxed);
+        markChanged();
+    }
+
+    // These two belong to the main thread.
+    /// For one that is only known when the program runs, like the language of the system. It is the value too, until somebody chooses one.
+    void setDefault(T value) {
+        default_ = std::move(value);
+        if (!chosen_.load(std::memory_order_relaxed)) {
+            reset();
+        }
+    }
+    void setChoices(std::vector<std::string> choices) { options_.choices = std::move(choices); }
 
     [[nodiscard]] std::string toString() const override { return format(get()); }
     [[nodiscard]] std::string defaultToString() const override { return format(default_); }
@@ -146,6 +182,30 @@ class CVar final : public CVarBase {
             return value_r.error();
         }
         return set(std::move(value_r).value());
+    }
+
+    [[nodiscard]] CVarInfo info() const override {
+        CVarInfo ret{.choices = options_.choices};
+        if constexpr (std::is_same_v<T, bool>) {
+            ret.type = CVarInfo::Type::BOOL;
+        } else if constexpr (std::is_enum_v<T>) {
+            ret.type = CVarInfo::Type::ENUM;
+            for (const auto name : detail::ENUM_NAMES<T>) {
+                if (!name.empty()) {
+                    ret.choices.push_back(toLower(name));
+                }
+            }
+        } else if constexpr (std::is_arithmetic_v<T>) {
+            // Through the text, so that 0.1F is 0.1
+            const auto number = [](const std::optional<T>& v) { return v.transform([](T n) { return strTo<f64>(format(n)).value_or(0.0); }); };
+            ret.type = CVarInfo::Type::NUMBER;
+            ret.min = number(options_.min);
+            ret.max = number(options_.max);
+            ret.step = options_.step || std::is_floating_point_v<T> ? number(options_.step) : std::optional{1.0};
+        } else {
+            ret.type = options_.named ? CVarInfo::Type::ENUM : CVarInfo::Type::TEXT;
+        }
+        return ret;
     }
 
   private:
@@ -161,5 +221,6 @@ class CVar final : public CVarBase {
     detail::CVarStorage<T> value_;
     T default_;
     CVarOptions<T> options_;
+    std::atomic<bool> chosen_ = false;  // Not the default only because nobody has said anything
 };
 }  // namespace mle
