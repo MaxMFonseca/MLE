@@ -51,6 +51,8 @@ template <typename T>
 consteval std::string_view typeName() {
     std::string_view name = __PRETTY_FUNCTION__;
     name.remove_prefix(name.rfind("T = ") + 4);
+    constexpr std::string_view NO_NAME = "(anonymous namespace)::";
+    name.remove_prefix(name.contains(NO_NAME) ? name.rfind(NO_NAME) + NO_NAME.size() : 0);
     name = name.substr(0, name.find_first_of(" *&]"));
     return name.substr(name.rfind(':') + 1);
 }

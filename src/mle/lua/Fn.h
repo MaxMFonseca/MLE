@@ -9,6 +9,10 @@
 #include "Lua.h"
 
 namespace mle::lua {
+namespace detail {
+class BatchMemory;
+}
+
 /// A Lua function that C++ keeps and calls. When it fails, that is logged with file, line and stack, and the game goes on.
 ///
 /// const lua::Fn on_hit{table.raw_get<sol::object>("on_hit")};
@@ -50,10 +54,15 @@ class Fn final {
         }
     }
 
+    /// nil when it is empty.
+    [[nodiscard]] sol::object value() const { return fn_; }
+
     /// Where it starts, like "ui/Menu.lua:12".
     [[nodiscard]] std::string where() const;
 
   private:
+    friend class detail::BatchMemory;
+
     void set(const sol::object& value);
     void reportError(const std::string& message) const;
 

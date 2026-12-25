@@ -1,7 +1,10 @@
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <functional>
 #include <map>
 #include <numeric>
+#include <string>
 #include <vector>
 
 #include "TestUtils.h"
@@ -83,6 +86,15 @@ TEST(RNG, WorksWithTheLargestRanges) {
         large |= rng.rngu(0, max<u64>()) > max<u64>() / 2;
     }
     EXPECT_TRUE(negative && positive && large);
+
+    int below_zero = 0;
+    for (int i = 0; i < 100; ++i) {
+        const f32 v = rng.rngf(-max<f32>(), max<f32>());
+        EXPECT_TRUE(std::isfinite(v));
+        below_zero += v < 0.0F ? 1 : 0;
+    }
+    EXPECT_GT(below_zero, 20);
+    EXPECT_LT(below_zero, 80);
     EXPECT_GE(rng.rngu(max<u64>() - 1, max<u64>()), max<u64>() - 1);
 }
 
@@ -130,4 +142,59 @@ TEST(RNG, ShuffleKeepsEverything) {
         ++picked[rng.pick(std::span<const int>{v})];
     }
     EXPECT_EQ(picked.size(), v.size());
+}
+
+namespace {
+struct Drop {
+    char name;
+    f32 weight;
+};
+
+std::map<char, int> pickMany(std::span<const Drop> drops, int count) {
+    RNG rng{1};
+    std::map<char, int> ret;
+    for (int i = 0; i < count; ++i) {
+        const auto* drop = rng.pick(drops, &Drop::weight);
+        ++ret[drop != nullptr ? drop->name : '-'];
+    }
+    return ret;
+}
+}  // namespace
+
+TEST(RNG, PicksByWeight) {
+    const auto picked = pickMany(std::array{Drop{'a', 1.0F}, Drop{'b', 0.0F}, Drop{'c', 6.0F}, Drop{'d', 3.0F}}, 10'000);
+    EXPECT_EQ(picked.size(), 3U);
+    EXPECT_NEAR(picked.at('a'), 1'000, 100);
+    EXPECT_NEAR(picked.at('c'), 6'000, 200);
+    EXPECT_NEAR(picked.at('d'), 3'000, 200);
+}
+
+// Computed with another program, like the ranges.
+TEST(RNG, PicksByWeightStayTheSame) {
+    RNG rng{1};
+    std::array weights{0.1F, 2.5F, 0.0F, 1.0F, 7.0F};
+    std::string picked;
+    for (int i = 0; i < 20; ++i) {
+        picked += std::to_string(rng.pick(std::span{weights}, std::identity{}) - weights.data());
+    }
+    EXPECT_EQ(picked, "44311414114444444344");
+    EXPECT_EQ(rng.next(), 0x1f06d495U);
+}
+
+TEST(RNG, NeverPicksAWrongWeight) {
+    EXPECT_EQ(pickMany({}, 10), (std::map<char, int>{{'-', 10}}));
+    EXPECT_EQ(pickMany(std::array{Drop{'a', 0.0F}, Drop{'b', -1.0F}, Drop{'c', nan<f32>()}, Drop{'d', -inf<f32>()}}, 10), (std::map<char, int>{{'-', 10}}));
+    EXPECT_EQ(pickMany(std::array{Drop{'a', nan<f32>()}, Drop{'b', 0.001F}, Drop{'c', -5.0F}}, 10), (std::map<char, int>{{'b', 10}}));
+    // The largest numbers do not become infinite together.
+    EXPECT_EQ(pickMany(std::array{Drop{'a', 1.0F}, Drop{'b', inf<f32>()}, Drop{'c', max<f32>()}}, 1'000).size(), 2U);
+}
+
+TEST(RNG, RangesMayBeTheWrongWayAround) {
+    RNG a{1};
+    RNG b{1};
+    for (int i = 0; i < 100; ++i) {
+        EXPECT_EQ(a.rngi(3, -5), b.rngi(-5, 3));
+        EXPECT_EQ(a.rngu(9, 2), b.rngu(2, 9));
+        EXPECT_EQ(a.rngf(1.0F, -1.0F), b.rngf(-1.0F, 1.0F));
+    }
 }

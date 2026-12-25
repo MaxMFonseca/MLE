@@ -33,7 +33,16 @@ Linux is the main development platform. Windows is supported through Clang and t
 
 - LuaJIT for everything that is data or changes often. C++ reads tables with checks, and a mistake names its file, line and key.
 - Files load again as soon as they change, while the game runs.
+- One call lets a function think for all enemies: 1,000 of them take about 0.01 ms.
 - An error never stops the game.
+
+### Helpers for top-down games
+
+- The ground as a field of heights: the height and slope at every place, what the cursor points at, craters, and rooms made of models.
+- Who is near: circles, rectangles, beams and the nearest one, among 10,000 things that move.
+- Crowds that push each other apart, slide along walls and come to rest.
+- A camera that follows, turns, zooms, shakes and stays in the map, the same at every frame rate.
+- Smooth approach, easing curves, and random numbers that are the same on every system.
 
 ### Files and mods
 
@@ -330,6 +339,7 @@ src/mle/
   audio/      Events, music, buses, mixer, streams, sound files, and sound cards
   client/     Main loop and game layers
   core/       Startup, folders, files, mods, logging, crash reports, settings, saves, jobs, and profiler
+  game/       Helpers for top-down games
   gpu/        Vulkan device, memory, uploads, and frames
   input/      Keyboard, mouse, gamepads, actions, recordings, and text fields
   lua/        LuaJIT state, reading of tables, and C++/Lua bindings

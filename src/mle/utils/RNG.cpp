@@ -2,8 +2,8 @@
 
 #include <algorithm>
 #include <random>
+#include <utility>
 
-#include "mle/core/Assert.h"
 #include "mle/utils/Utils.h"
 
 namespace mle {
@@ -44,20 +44,28 @@ u64 RNG::below(u64 max) {
 }
 
 i64 RNG::rngi(i64 min, i64 max) {
-    MLE_ASSERT(min <= max);
+    if (min > max) {
+        std::swap(min, max);
+    }
     // Unsigned, because the distance can be larger than the largest i64.
     return as<i64>(as<u64>(min) + below(as<u64>(max) - as<u64>(min)));
 }
 
 u64 RNG::rngu(u64 min, u64 max) {
-    MLE_ASSERT(min <= max);
+    if (min > max) {
+        std::swap(min, max);
+    }
     return min + below(max - min);
 }
 
 f32 RNG::rngf(f32 min, f32 max) {
-    MLE_ASSERT(min <= max);
+    if (min > max) {
+        std::swap(min, max);
+    }
     // 24 bits are all a float has. The result can still round up to max.
-    const f32 v = min + ((max - min) * (as<f32>(next() >> 8U) * 0x1.0p-24F));
+    const f32 part = as<f32>(next() >> 8U) * 0x1.0p-24F;
+    const f32 size = max - min;  // Can be larger than the largest float.
+    const f32 v = size <= mle::max<f32>() ? min + (size * part) : (min * (1.0F - part)) + (max * part);
     return v < max ? v : std::max(min, std::nextafter(max, min));
 }
 

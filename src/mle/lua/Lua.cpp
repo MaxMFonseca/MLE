@@ -222,6 +222,8 @@ void Lua::init() {
         lua_pushcfunction(L, open);
         lua_call(L, 0, 0);
     }
+    // More room for compiled code. When it is full, LuaJIT throws all of it away, and without this 40 functions of a lua::Batch fill it.
+    sol_["jit"]["opt"]["start"]("maxtrace=8000", "maxmcode=16384");
     const auto make_internals = sol_.load(lua::INTERNALS, "=mle", sol::load_mode::text).get<sol::protected_function>();
     const auto internals = make_internals(DATA, Words::DATA_MODULE, PATCH, &hasStackForScript, &functionOf).get<sol::table>();
     module_of_ = internals["module_of"];

@@ -33,7 +33,7 @@ include(MLEGame)
 add_subdirectory(external EXCLUDE_FROM_ALL)  # Builds only what the engine needs of it, and nothing of it gets into a release.
 
 # MLECore: no window, no Vulkan, no audio. Tools and fast tests need only this one.
-set(MLE_CORE_DIRS core utils math lua)
+set(MLE_CORE_DIRS core utils math lua game)
 
 file(GLOB_RECURSE MLE_SOURCES CONFIGURE_DEPENDS "src/mle/*.cpp" "src/mle/*.h")
 set(MLE_CORE_SOURCES ${MLE_SOURCES})

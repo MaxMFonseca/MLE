@@ -1,8 +1,18 @@
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <limits>
+#include <span>
+#include <tuple>
+#include <vector>
 
 #include "World.h"
 #include "Zip.h"
+#include "mle/game/Crowd.h"
+#include "mle/game/SpatialGrid.h"
+#include "mle/lua/Batch.h"
+#include "mle/math/Heightfield.h"
+#include "mle/utils/RNG.h"
 #include "mle/utils/Stopwatch.h"
 
 // They print times and check none, because every computer is different and often busy.
@@ -126,4 +136,193 @@ TEST(Times, GarbageOfManyMovingThings) {
                    budget.count(), time.elapsedMSFloat() / 1'000, longest, start / 1024, largest / 1024);
         EXPECT_LT(largest, 4 * start);
     }
+}
+TEST(Times, Heightfield) {
+    RNG rng{1};
+    // Hills of 14 units, and small bumps on them
+    std::vector<f32> heights;
+    for (int y = 0; y < 512; ++y) {
+        for (int x = 0; x < 512; ++x) {
+            heights.push_back((7.0F * std::sin(as<f32>(x) * 0.05F) * std::cos(as<f32>(y) * 0.04F)) + 7.0F + rng.rngf(0.0F, 0.1F));
+        }
+    }
+    const Heightfield::CI ci{.origin = {-128.0F, -128.0F}, .cell = 0.5F, .size = {512, 512}};
+    Heightfield ground;
+    fmt::print("A field of 512x512: {:.2f} ms", timeOf(20, [&] { ground = Heightfield{ci, heights}; }));
+
+    std::vector<vec2f> places;
+    std::vector<Ray3f> cursors;
+    std::vector<Ray3f> flat;
+    for (int i = 0; i < 1'000; ++i) {
+        const auto place = [&](f32 z) { return vec3f{places[as<usize>(i)] * 0.8F, z}; };
+        places.emplace_back(rng.rngf(-128.0F, 128.0F), rng.rngf(-128.0F, 128.0F));
+        cursors.push_back(Ray3f::fromTo(place(0.0F) + vec3f{0.0F, -8.0F, 35.0F}, place(0.0F) + vec3f{rng.rngf(-15.0F, 15.0F), rng.rngf(-8.0F, 8.0F), 0.0F}));
+        flat.push_back(Ray3f::fromTo(place(14.05F), {rng.rngf(-128.0F, 128.0F), rng.rngf(-128.0F, 128.0F), 14.05F}));
+    }
+    f32 sum = 0.0F;
+    const auto cast = [&](const std::vector<Ray3f>& rays) {
+        return timeOf(20, [&] {
+            for (const auto& ray : rays) {
+                sum += ground.raycast(ray).value_or(0.0F);
+            }
+        });
+    };
+    fmt::print(", 1,000 rays of a cursor: {:.3f} ms, 1,000 flat rays along the hilltops: {:.3f} ms", cast(cursors), cast(flat));
+    fmt::print(", 1,000 heights: {:.4f} ms, a crater of 20x20: {:.4f} ms\n",
+               timeOf(20,
+                      [&] {
+                          for (const auto& p : places) {
+                              sum += ground.height(p);
+                          }
+                      }),
+               timeOf(20, [&] { ground.set({100, 100, 20, 20}, std::vector<f32>(400, -2.0F)); }));
+    EXPECT_NE(sum, 0.0F);
+}
+
+TEST(Times, SpatialGrid) {
+    constexpr u64 COUNT = 10'000;
+    constexpr f32 HALF = 60.0F;  // Two things on three square units
+    RNG rng{1};
+    struct Thing {
+        vec2f pos;
+        vec2f velocity;
+        f32 radius;
+    };
+    std::vector<Thing> things(COUNT);
+    for (auto& t : things) {
+        t = {.pos = {rng.rngf(-HALF, HALF), rng.rngf(-HALF, HALF)}, .velocity = {rng.rngf(-5.0F, 5.0F), rng.rngf(-5.0F, 5.0F)}, .radius = rng.rngf(0.3F, 0.6F)};
+    }
+    SpatialGrid grid;
+    const auto move = [&] {
+        for (u64 i = 0; i < COUNT; ++i) {
+            things[i].pos = glm::clamp(things[i].pos + (things[i].velocity / 60.0F), -HALF, HALF);
+            grid.set({.id = i, .pos = things[i].pos, .radius = things[i].radius});
+        }
+    };
+    move();
+    usize found = 0;
+    const auto count = [&](const SpatialGrid::Thing& /*thing*/) { ++found; };
+    const auto for_all = [&](const auto& search) {
+        return timeOf(20, [&] {
+            for (const auto& t : things) {
+                search(t);
+            }
+        });
+    };
+    fmt::print("10,000 things: to move all of them {:.2f} ms", timeOf(100, move));
+    fmt::print(", who touches each of them {:.2f} ms", for_all([&](const Thing& t) { grid.overlap({t.pos, t.radius}, 1, count); }));
+    fmt::print(", a shot from each of them {:.2f} ms", for_all([&](const Thing& t) {
+                   grid.along(t.pos, t.pos + (t.velocity * 0.1F), 0.1F, 1, [&](const auto& /*thing*/, f32 /*distance*/) { return ++found == 0; });
+               }));
+    fmt::print(", the nearest one to each of them {:.2f} ms\n", for_all([&](const Thing& t) {
+                   found += grid.nearest(t.pos, 10.0F, 1, [&](const auto& other) { return other.pos != t.pos; }).has_value() ? 1 : 0;
+               }));
+    EXPECT_NE(found, 0U);
+}
+
+TEST(Times, Crowd) {
+    // The sides of 25 pillars
+    std::vector<Wall> walls;
+    for (int i = 0; i < 25; ++i) {
+        const vec2f pos{(i % 5 * 8) - 17, (i / 5 * 8) - 17};
+        const std::array corners{pos, pos + vec2f{2.0F, 0.0F}, pos + vec2f{2.0F, 2.0F}, pos + vec2f{0.0F, 2.0F}};
+        for (usize k = 0; k < 4; ++k) {
+            walls.push_back({.from = corners[k], .to = corners[(k + 1) % 4]});
+        }
+    }
+    for (const u64 count : {500U, 2'000U}) {
+        RNG rng{3};
+        std::vector<CircleBody> bodies;
+        bodies.reserve(count);
+        for (u64 i = 0; i < count; ++i) {
+            bodies.push_back({.id = i, .pos = {rng.rngf(-20.0F, 20.0F), rng.rngf(-20.0F, 20.0F)}, .radius = 0.4F});
+        }
+        const auto step = [&] {
+            for (auto& b : bodies) {
+                b.move = b.pos * (-0.05F / std::max(0.05F, glm::length(b.pos)));
+            }
+            separate(bodies, walls);
+        };
+        fmt::print("{} bodies that walk to one point: spread out {:.2f} ms", count, timeOf(10, step));
+        for (int i = 0; i < 300; ++i) {
+            step();
+        }
+        fmt::print(", in a heap {:.2f} ms", timeOf(20, step));
+        for (auto& b : bodies) {
+            b.pos = {5.0F, 5.0F};
+        }
+        fmt::print(", the first step when all start in the same place {:.1f} ms\n", timeOf(1, [&] { separate(bodies, walls); }));
+    }
+}
+
+TEST(Times, LuaForManyEnemies) {
+    struct Mind {
+        f32 x = 0.0F;
+        f32 y = 0.0F;
+        f32 vx = 0.0F;
+        f32 vy = 0.0F;
+        f32 speed = 0.0F;
+        f32 cooldown = 0.0F;
+        bool attacks = false;
+    };
+    World w;
+    w.write("game/enemy.lua", R"lua(local M = {}
+function M.single(x, y, speed, cooldown, px, py, dt)
+	local dx, dy = px - x, py - y
+	local distance = math.sqrt(dx * dx + dy * dy)
+	cooldown = math.max(0, cooldown - dt)
+	if distance < 1.5 then
+		if cooldown <= 0 then return 0, 0, 1.2, true end
+		return 0, 0, cooldown, false
+	end
+	return dx / distance * speed, dy / distance * speed, cooldown, false
+end
+function M.think(e, px, py, dt)
+	local dx, dy = px - e.x, py - e.y
+	local distance = math.sqrt(dx * dx + dy * dy)
+	e.cooldown = math.max(0, e.cooldown - dt)
+	if distance >= 1.5 then
+		e.vx, e.vy = dx / distance * e.speed, dy / distance * e.speed
+	elseif e.cooldown <= 0 then
+		e.cooldown, e.attacks = 1.2, true
+	end
+end
+return M)lua");
+    w.start();
+    const auto module = w.lua->require("enemy")->as<sol::table>();
+    const lua::Fn think{module["think"]};
+    const auto single = module["single"].get<sol::protected_function>();
+    RNG rng{1};
+    std::vector<Mind> enemies(1'000);
+    for (auto& e : enemies) {
+        e = {.x = rng.rngf(-9.0F, 9.0F), .y = rng.rngf(-9.0F, 9.0F), .speed = rng.rngf(1.0F, 5.0F), .cooldown = rng.rngf()};
+    }
+    auto decided = enemies;
+    // A Fn returns one value, so this is what is below it.
+    const f32 calls = timeOf(200, [&] {
+        for (auto& e : decided) {
+            const auto result = single(e.x, e.y, e.speed, e.cooldown, 1.0F, 2.0F, 0.0F);
+            std::tie(e.vx, e.vy, e.cooldown, e.attacks) = result.get<std::tuple<f32, f32, f32, bool>>();
+        }
+    });
+    lua::Batch<Mind> batch{*w.lua,
+                           {{"x", &Mind::x},
+                            {"y", &Mind::y},
+                            {"vx", &Mind::vx},
+                            {"vy", &Mind::vy},
+                            {"speed", &Mind::speed},
+                            {"cooldown", &Mind::cooldown},
+                            {"attacks", &Mind::attacks}}};
+    std::span<Mind> rows;
+    const f32 together = timeOf(200, [&] {
+        rows = batch.rows(enemies.size());
+        std::ranges::copy(enemies, rows.begin());
+        batch.run(think, 1.0F, 2.0F, 0.0F);
+    });
+    fmt::print("1,000 enemies think in Lua: {:.4f} ms with a call for each, {:.4f} ms in a batch\n", calls, together);
+    for (usize i = 0; i < enemies.size(); ++i) {
+        EXPECT_EQ(rows[i].vx, decided[i].vx);
+        EXPECT_EQ(rows[i].vy, decided[i].vy);
+    }
+    EXPECT_EQ(w.errors(), "");
 }
