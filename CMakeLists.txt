@@ -42,7 +42,7 @@ list(FILTER MLE_CORE_SOURCES INCLUDE REGEX "/src/mle/(${MLE_CORE_REGEX})/")
 list(REMOVE_ITEM MLE_SOURCES ${MLE_CORE_SOURCES})
 
 add_library(MLECore STATIC ${MLE_CORE_SOURCES})
-target_include_directories(MLECore PUBLIC src)
+target_include_directories(MLECore PUBLIC src res)  # In res are headers that shaders include too.
 mle_compile_options(MLECore)
 target_link_libraries(MLECore PUBLIC mle_external_core)
 mle_precompile(MLECore PchCore.h)

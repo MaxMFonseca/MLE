@@ -189,10 +189,12 @@ void Jobs::runLane(JobLane lane) {
     MLE_ASSERT(runsHere(lane));
 
     std::unique_lock lock(mutex_);
-    // Not those that are started meanwhile, or a job that starts itself again would never let the frame go on.
-    auto queue = std::exchange(lanes_.at(std::to_underlying(lane) - 1), {});
-    while (const auto job = pop(queue)) {
-        execute(job, lock);
+    if (auto& jobs = lanes_.at(std::to_underlying(lane) - 1); !jobs.empty()) {  // Because a new queue needs memory, and this runs every frame.
+        // Not those that are started meanwhile, or a job that starts itself again would never let the frame go on.
+        auto queue = std::exchange(jobs, {});
+        while (const auto job = pop(queue)) {
+            execute(job, lock);
+        }
     }
     if (worker_count_ == 0) {
         runWithoutThreads(lock);

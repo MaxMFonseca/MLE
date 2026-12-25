@@ -27,10 +27,12 @@ function(mle_compile_shaders target dir out_dir)
     endforeach()
     add_custom_command(
       OUTPUT "${output}"
-      COMMAND "${MLE_GLSLANG}" --quiet -V "-I${dir}" ${ARGN} --depfile "${includes}" -o "${output}" "${shader}"
+      COMMAND "${MLE_GLSLANG}" --quiet --target-env vulkan1.3 -V $<$<CONFIG:Debug>:-g> "-I${dir}" ${ARGN}
+              --depfile "${includes}" -o "${output}" "${shader}"
       DEPENDS "${shader}"
       DEPFILE "${includes}"
       COMMENT "Shader ${name}"
+      COMMAND_EXPAND_LISTS
       VERBATIM)
     list(APPEND outputs "${output}")
   endforeach()
@@ -67,6 +69,9 @@ function(mle_add_layer target name dir installed)
   add_dependencies(${target} ${shaders})
   set_property(TARGET ${target} PROPERTY MLE_SHADER_INCLUDES "-I${dir}" ${below})
 
+  # Structs that C++ and shaders share are in headers there: #include "shaders/water.h"
+  target_include_directories(${target} PRIVATE "${dir}")
+
   set_property(TARGET ${target} APPEND_STRING PROPERTY MLE_LAYERS "${name} = ${dir}\n${name} = ${compiled}\n")
   set_property(TARGET ${target} APPEND_STRING PROPERTY MLE_INSTALLED_LAYERS "${name} = ${installed}\n")
 
@@ -79,9 +84,9 @@ function(mle_add_layer target name dir installed)
         message(SEND_ERROR "${file} is a link, and players would not get the file it leads to. Put the file itself there")
       endif()
     endforeach()
-    # Without what a player does not need
+    # Without what a player does not need. The files that shaders include stay, because the shaders of mods include them too.
     set(excluded "")
-    foreach(pattern ".*" "*.vert" "*.frag" "*.comp" "*.geom" "*.tesc" "*.tese" "*.glsl")
+    foreach(pattern ".*" "*.vert" "*.frag" "*.comp" "*.geom" "*.tesc" "*.tese")
       list(APPEND excluded PATTERN "${pattern}" EXCLUDE)
     endforeach()
     install(DIRECTORY "${dir}/" "${compiled}/" DESTINATION "${installed}" COMPONENT ${target} ${excluded})

@@ -1,0 +1,60 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/heap.glsl"
+#include "shaders/test.h"
+
+MLE_PUSH(FormatsPC, pc)
+layout(local_size_x = 2) in;
+
+// The numbers are those of Fmt.
+#define FLOATS(number, name) \
+    case number: \
+        return mleLoad(name, pc.image, pixel);
+#define INTEGERS(number, name) \
+    case number: \
+        return vec4(mleLoad(name, pc.image, pixel));
+
+vec4 load(ivec2 pixel) {
+    switch (pc.format) {
+        FLOATS(1, R8)
+        FLOATS(2, RG8)
+        FLOATS(3, RGBA8)
+        FLOATS(7, A2B10G10R10)
+        FLOATS(8, R11G11B10F)
+        INTEGERS(9, R16_UINT)
+        INTEGERS(10, RG16_UINT)
+        INTEGERS(11, RGBA16_UINT)
+        INTEGERS(12, R32_UINT)
+        INTEGERS(13, RG32_UINT)
+        INTEGERS(14, RGBA32_UINT)
+        FLOATS(15, R16F)
+        FLOATS(16, RG16F)
+        FLOATS(17, RGBA16F)
+        FLOATS(18, R32F)
+        FLOATS(19, RG32F)
+        FLOATS(20, RGBA32F)
+    }
+    return vec4(-1);
+}
+
+void main() {
+    const ivec2 pixel = ivec2(gl_LocalInvocationID.xy);
+    const vec4 value = pixel.x == 0 ? vec4(1, 0, 1, 0) : vec4(0, 1, 0, 1);
+    switch (pc.todo) {
+        case WRITE_FLOATS:
+            mleStore(pc.image, pixel, value);
+            break;
+        case WRITE_INTEGERS:
+            mleStore(pc.image, pixel, uvec4(value) * 60000);
+            break;
+        case READ_BACK:
+            pc.seen.data[pixel.x] = load(pixel);
+            break;
+        case WRITE_LARGE:
+            imageStore(mleImage(RGBA32_UINT, pc.image), pixel, uvec4(1, 2, 3, 4));
+            break;
+        case ADD_ONE:
+            imageAtomicAdd(mleImage(R32_UINT, pc.image), ivec2(1, 0), 1);
+            break;
+    }
+}

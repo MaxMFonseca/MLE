@@ -4,7 +4,6 @@
 #include <memory>
 #include <mutex>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "Format.h"
@@ -47,9 +46,10 @@ class Image final {
     MLE_NO_COPY_MOVE(Image)
     ~Image();
 
-    /// The layout after an upload. One without an upload starts as eUndefined. The image does not know its layout: whoever records the
-    /// commands does. Uploads into parts of an image expect this layout and leave it like that.
-    static constexpr auto UPLOADED = vk::ImageLayout::eShaderReadOnlyOptimal;
+    /// The layout after an upload, and the one for everything that only reads: shaders, and depth that is tested at the same time.
+    /// One without an upload starts as eUndefined. The image does not know its layout: whoever records the commands does. Uploads into parts
+    /// of an image expect this layout and leave it like that.
+    static constexpr auto UPLOADED = vk::ImageLayout::eReadOnlyOptimal;
 
     [[nodiscard]] const std::string& name() const { return ci_.name; }
     [[nodiscard]] Fmt format() const { return ci_.format; }
@@ -61,7 +61,15 @@ class Image final {
 
     /// A view of the whole image or a part. It lives as long as the image, and asking again is cheap. Any thread.
     /// All 6 sides of a cube make a cube, one layer makes a plain image, and more make an array.
-    [[nodiscard]] vk::ImageView view(ImageRange range = {}) const;
+    [[nodiscard]] vk::ImageView view(const ImageRange& range = {}) const;
+
+    // Numbers for mle/shaders/heap.glsl. They belong to the image for as long as it lives, and asking again is cheap. Any thread. The
+    // validation layer does not see it when the layout is another one than said here.
+
+    /// For shaders that read the image or a part of it. 0, the missing picture, until it is ready(). The layout has to be UPLOADED.
+    [[nodiscard]] TexId tex(const ImageRange& range = {}) const;
+    /// For compute shaders that write one mip of one layer. Only with ImageUse::STORAGE. The layout has to be eGeneral.
+    [[nodiscard]] ImgId img(u32 mip = 0, u32 layer = 0) const;
 
     /// The first upload has arrived. Changes only in Gpu::beginFrame(). Without an upload it is always true.
     [[nodiscard]] bool ready() const;
@@ -78,13 +86,23 @@ class Image final {
     /// Uploads may use the transfer queue.
     [[nodiscard]] bool shared() const;
 
+    struct View {
+        ImageRange range;
+        vk::ImageView vk;
+        TexId missing = 0;  // What shaders see with its number when the image is gone
+        TexId tex = 0;      // 0: nobody has asked for one.
+        ImgId img = 0;
+    };
+    /// Needs the lock.
+    View& findView(ImageRange range) const;
+
   private:
     ImageCI ci_;
     vk::Image image_;
     VmaAllocation allocation_ = nullptr;  // Null when the image belongs to somebody else.
 
     mutable std::mutex views_mutex_;
-    mutable std::vector<std::pair<ImageRange, vk::ImageView>> views_;
+    mutable std::vector<View> views_;
 
     UploadId first_upload_;
     std::atomic<u64> last_upload_ = 0;  // Still writes to it

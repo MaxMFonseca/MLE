@@ -4,6 +4,7 @@
 
 #include "Gpu.h"
 #include "mle/core/Logger.h"
+#include "mle/shaders/shared.h"
 #include "mle/utils/String.h"
 
 namespace mle {
@@ -99,9 +100,17 @@ Expected<ImageHnd> Image::create(const ImageCI& ci) {
 Image::~Image() {
     if (image_ && Gpu::running()) {  // Otherwise shutdown() has complained about it.
         auto& gpu = Gpu::i();
-        auto destroy = [device = gpu.device(), allocator = gpu.allocator(), image = image_, allocation = allocation_, views = std::move(views_)] {
-            for (const auto& [range, view] : views) {
-                device.destroyImageView(view);
+        auto destroy = [device = gpu.device(), allocator = gpu.allocator(), image = image_, allocation = allocation_, format = format(),
+                        views = std::move(views_)] {
+            for (const auto& view : views) {
+                if (view.tex != 0) {
+                    Gpu::i().heap().remove(Heap::Use::READ, view.tex, view.missing);
+                }
+                if (view.img != 0) {
+                    const u32 integers = format == Fmt::R32_UINT ? MLE_MISSING_IMG_UINT : MLE_MISSING_IMG_UINT4;
+                    Gpu::i().heap().remove(Heap::Use::WRITE, view.img, view.missing == MLE_MISSING_UINT ? integers : MLE_MISSING_IMG);
+                }
+                device.destroyImageView(view.vk);
             }
             if (allocation != nullptr) {
                 vmaDestroyImage(allocator, image, allocation);
@@ -115,29 +124,61 @@ bool Image::ready() const {
     return Gpu::i().ready(first_upload_);
 }
 
-vk::ImageView Image::view(ImageRange range) const {
+Image::View& Image::findView(ImageRange range) const {
     MLE_ASSERT(range.mip < ci_.mips && range.layer < ci_.layers, "image '{}' has {} mips and {} layers", ci_.name, ci_.mips, ci_.layers);
     range.mips = std::min(range.mips, ci_.mips - range.mip);
     range.layers = std::min(range.layers, ci_.layers - range.layer);
-
-    std::scoped_lock lock(views_mutex_);
-    const auto known = std::ranges::find(views_, range, &decltype(views_)::value_type::first);
+    const auto known = std::ranges::find(views_, range, &View::range);
     if (known != views_.end()) {
-        return known->second;
+        return *known;
     }
 
+    const auto& info = fmtInfo(ci_.format);
     const bool cube = ci_.cube && range.layers == ci_.layers && !range.array;
     const bool plain = range.layers == 1 && !range.array;
     const auto& gpu = Gpu::i();
     const auto view = unwrap(gpu.device().createImageView({
         .image = image_,
         .viewType = cube ? vk::ImageViewType::eCube : (plain ? vk::ImageViewType::e2D : vk::ImageViewType::e2DArray),
-        .format = fmtInfo(ci_.format).vk,
-        .subresourceRange = {fmtInfo(ci_.format).aspect, range.mip, range.mips, range.layer, range.layers},
+        .format = info.vk,
+        .subresourceRange = {info.aspect, range.mip, range.mips, range.layer, range.layers},
     }));
     const bool whole = range.mips == ci_.mips && range.layers == ci_.layers;
     gpu.setName(view, whole ? ci_.name : fmt::format("{} mip {}+{} layer {}+{}", ci_.name, range.mip, range.mips, range.layer, range.layers));
-    views_.emplace_back(range, view);
-    return view;
+
+    u32 missing = cube ? MLE_MISSING_CUBE : (plain ? MLE_MISSING : MLE_MISSING_ARRAY);
+    if (info.aspect == vk::ImageAspectFlagBits::eDepth && !cube) {
+        missing = plain ? MLE_MISSING_DEPTH : MLE_MISSING_DEPTH_ARRAY;
+    } else if (info.integer) {
+        missing = MLE_MISSING_UINT;
+    }
+    return views_.emplace_back(range, view, missing);
+}
+
+vk::ImageView Image::view(const ImageRange& range) const {
+    std::scoped_lock lock(views_mutex_);
+    return findView(range).vk;
+}
+
+TexId Image::tex(const ImageRange& range) const {
+    if (!ready()) {
+        return 0;
+    }
+    std::scoped_lock lock(views_mutex_);
+    auto& view = findView(range);
+    if (view.tex == 0) {
+        view.tex = Gpu::i().heap().add(Heap::Use::READ, view.vk);
+    }
+    return view.tex;
+}
+
+ImgId Image::img(u32 mip, u32 layer) const {
+    MLE_CHECK(ci_.use.have(ImageUseFlagBits::STORAGE), "image '{}' was created without ImageUse::STORAGE", ci_.name);
+    std::scoped_lock lock(views_mutex_);
+    auto& view = findView({.mip = mip, .mips = 1, .layer = layer, .layers = 1});
+    if (view.img == 0) {
+        view.img = Gpu::i().heap().add(Heap::Use::WRITE, view.vk);
+    }
+    return view.img;
 }
 }  // namespace mle

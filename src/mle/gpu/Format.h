@@ -51,7 +51,8 @@ struct FmtInfo {
     u32 block_bytes = 0;
     u32 block_size = 1;  ///< Width and height of a block in pixels, 1 without compression.
     vk::ImageAspectFlags aspect = vk::ImageAspectFlagBits::eColor;
-    bool srgb = false;  ///< Shaders read and write linear values, and the card converts them.
+    bool srgb = false;     ///< Shaders read and write linear values, and the card converts them.
+    bool integer = false;  ///< Shaders read whole numbers, and only without a filter.
 };
 [[nodiscard]] const FmtInfo& fmtInfo(Fmt format);
 

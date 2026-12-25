@@ -14,6 +14,7 @@
 #include "mle/core/Mods.h"
 #include "mle/core/Profiler.h"
 #include "mle/core/Words.h"
+#include "mle/gpu/Pipelines.h"
 #include "mle/input/Input.h"
 #include "mle/input/LuaInput.h"
 #include "mle/utils/String.h"
@@ -152,6 +153,7 @@ void Client::reloadFiles() {
         return;
     }
     Mods::i().check(files);
+    Pipelines::i().reload(files);
     // Whoever has read data.lua wants to know that it has run again, although only weapons/bow.lua is new.
     std::ranges::copy(lua_.reload(files), std::back_inserter(files));
     Input::i().reload(files);

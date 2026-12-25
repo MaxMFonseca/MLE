@@ -1,0 +1,21 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/heap.glsl"
+#include "shaders/test.h"
+
+layout(constant_id = 0) const int QUALITY = 1;
+layout(constant_id = 1) const uint COUNT = 2;
+layout(constant_id = 2) const float SCALE = 0.5;
+layout(constant_id = 3) const bool FANCY = false;
+layout(constant_id = 10) const uint GROUP = 4;
+layout(local_size_x = 4, local_size_x_id = 10, local_size_y = 2) in;
+
+MLE_PUSH(ConstantsPC, pc)
+
+void main() {
+    if (gl_LocalInvocationIndex == 0) {
+        atomicAdd(pc.groups.data[0], 1);
+        pc.groups.data[1] = gl_WorkGroupSize.x;
+        pc.values.data[0] = vec4(QUALITY, COUNT, SCALE, FANCY ? 1 : 0);
+    }
+}

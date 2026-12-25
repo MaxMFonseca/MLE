@@ -50,11 +50,5 @@ target_link_libraries(mle_external INTERFACE SDL3::SDL3)
 # Vulkan headers and VMA: graphics. Nothing links to Vulkan, the engine loads it when it starts.
 target_include_directories(mle_external SYSTEM INTERFACE Vulkan-Headers/include VulkanMemoryAllocator/include)
 
-# SPIRV-Reflect: reads shader interfaces
-set(SPIRV_REFLECT_STATIC_LIB ON CACHE BOOL "" FORCE)
-set(SPIRV_REFLECT_EXECUTABLE OFF CACHE BOOL "" FORCE)
-add_subdirectory(SPIRV-Reflect SYSTEM)
-target_link_libraries(mle_external INTERFACE spirv-reflect-static)
-
 # Header-only: miniaudio (sound cards, WAV, FLAC, MP3), QOA (music)
 target_include_directories(mle_external SYSTEM INTERFACE miniaudio qoa)

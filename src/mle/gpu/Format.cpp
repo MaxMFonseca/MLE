@@ -21,12 +21,12 @@ constexpr auto TABLE = [] {
     set(Fmt::A2B10G10R10, {.vk = eA2B10G10R10UnormPack32, .block_bytes = 4});
     set(Fmt::R11G11B10F, {.vk = eB10G11R11UfloatPack32, .block_bytes = 4});
 
-    set(Fmt::R16_UINT, {.vk = eR16Uint, .block_bytes = 2});
-    set(Fmt::RG16_UINT, {.vk = eR16G16Uint, .block_bytes = 4});
-    set(Fmt::RGBA16_UINT, {.vk = eR16G16B16A16Uint, .block_bytes = 8});
-    set(Fmt::R32_UINT, {.vk = eR32Uint, .block_bytes = 4});
-    set(Fmt::RG32_UINT, {.vk = eR32G32Uint, .block_bytes = 8});
-    set(Fmt::RGBA32_UINT, {.vk = eR32G32B32A32Uint, .block_bytes = 16});
+    set(Fmt::R16_UINT, {.vk = eR16Uint, .block_bytes = 2, .integer = true});
+    set(Fmt::RG16_UINT, {.vk = eR16G16Uint, .block_bytes = 4, .integer = true});
+    set(Fmt::RGBA16_UINT, {.vk = eR16G16B16A16Uint, .block_bytes = 8, .integer = true});
+    set(Fmt::R32_UINT, {.vk = eR32Uint, .block_bytes = 4, .integer = true});
+    set(Fmt::RG32_UINT, {.vk = eR32G32Uint, .block_bytes = 8, .integer = true});
+    set(Fmt::RGBA32_UINT, {.vk = eR32G32B32A32Uint, .block_bytes = 16, .integer = true});
 
     set(Fmt::R16F, {.vk = eR16Sfloat, .block_bytes = 2});
     set(Fmt::RG16F, {.vk = eR16G16Sfloat, .block_bytes = 4});

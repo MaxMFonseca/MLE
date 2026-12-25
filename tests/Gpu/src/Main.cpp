@@ -1,15 +1,22 @@
 #include <algorithm>
+#include <array>
 #include <cstring>
+#include <fstream>
+#include <glm/gtc/packing.hpp>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <vector>
 
 #include "GpuTest.h"
+#include "World.h"
 #include "mle/core/Core.h"
-#include "mle/gpu/Readback.h"
+#include "mle/core/Paths.h"
+#include "mle/utils/File.h"
 
 namespace {
 std::optional<ServiceScope<Gpu>> gpu_;
+std::optional<ServiceScope<Pipelines>> pipelines_;
 std::vector<ValidationMessage> messages_;
 std::function<vk::Result(const vk::SubmitInfo2&)> on_submit_;
 PFN_vkQueueSubmit2 driver_submit_ = nullptr;
@@ -22,6 +29,11 @@ VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, u32 count, const VkSubmitIn
 void startGpu() {
     gpu_.emplace(Gpu::CI{.app = "GpuTests", .headless = true, .validation = Validation::REQUIRED});
     MLE_CHECK(gpu_->result(), "{}", Gpu::error());
+    pipelines_.emplace();
+}
+void stopGpu() {
+    pipelines_.reset();
+    gpu_.reset();
 }
 
 void takeMessages() {
@@ -47,12 +59,24 @@ class GpuEnvironment : public ::testing::Environment {
     }
 
     void SetUp() override {
-        core_ = std::make_unique<Core>(Core::CI{.argc = as<int>(args_.size()), .argv = args_.data(), .name = "GpuTests"});
+        // Two mods of the player, for tests that write files.
+        std::vector<Files::Layer> mods;
+        for (const std::string mod : {"ann", "bob"}) {
+            const auto dir = testDir() / "mod" / mod;
+            std::filesystem::create_directories(dir);
+            mods.push_back({.name = "mods/" + mod, .path = dir, .watched = true});
+        }
+        core_ = std::make_unique<Core>(Core::CI{
+            .argc = as<int>(args_.size()),
+            .argv = args_.data(),
+            .name = "GpuTests",
+            .layers = std::move(mods),
+        });
         threads::setCurrent(ThreadRole::RENDER, "main");
         startGpu();
     }
     void TearDown() override {
-        gpu_.reset();
+        stopGpu();
         failForMessages();
         threads::setCurrent(ThreadRole::MAIN, "main");
         core_.reset();
@@ -75,8 +99,20 @@ void expectMessage(std::string_view id) {
     EXPECT_GT(expected, 0U) << "No message " << id;
 }
 
+void expectCrash(const std::function<void()>& f, std::string_view text) {
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    const auto& dir = Paths::i().crashes();
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    EXPECT_DEATH(f(), "Crash report");
+    const auto reports = unwrap(getEntriesInDirectory(dir));
+    ASSERT_FALSE(reports.empty());
+    const auto report = unwrap(readFileString(reports.front()));
+    EXPECT_TRUE(report.contains(text)) << report;
+}
+
 WithoutGpu::WithoutGpu() {
-    gpu_.reset();
+    stopGpu();
 }
 WithoutGpu::~WithoutGpu() {
     startGpu();
@@ -165,6 +201,168 @@ void expectPixels(const Image& image, std::span<const u8> pixels) {
     EXPECT_TRUE(pixels.empty());
 }
 
+ImageHnd halfImage(ImageCI ci, const PixelFn& pixel) {
+    std::vector<u64> pixels;
+    for (u32 mip = 0; mip < ci.mips; ++mip) {
+        for (u32 layer = 0; layer < ci.layers; ++layer) {
+            const auto extent = mipExtent(ci.extent, mip);
+            for (u32 y = 0; y < extent.y; ++y) {
+                for (u32 x = 0; x < extent.x; ++x) {
+                    pixels.push_back(glm::packHalf4x16(pixel(x, y, mip, layer)));
+                }
+            }
+        }
+    }
+    ci.format = Fmt::RGBA16F;
+    auto ret = unwrap(Gpu::i().upload(ci, toBytes(pixels)));
+    EXPECT_TRUE(Gpu::i().waitUploads(FOREVER).has_value());
+    runFrame([](GpuFrame&) {});
+    return ret;
+}
+
+std::vector<vec4f> readHalves(const Image& image, u32 mip, u32 layer) {
+    std::vector<vec4f> ret;
+    std::ranges::transform(readValues<u64>(image, mip, layer), std::back_inserter(ret), [](u64 pixel) { return glm::unpackHalf4x16(pixel); });
+    return ret;
+}
+
+std::vector<vec4f> probe(const std::vector<Probe>& probes) {
+    const auto pipeline = Pipelines::i().add<ProbePC>(ComputeCI{.name = "Probe", .shader = "shaders/probe.comp"});
+    const auto results = unwrap(Gpu::i().create(BufferCI{.name = "Results", .size = probes.size() * sizeof(vec4f)}));
+    runFrame([&](GpuFrame& frame) {
+        const auto memory = frame.alloc<Probe>(probes.size());
+        std::ranges::copy(probes, memory.cpu);
+        Commands cmd{frame.cmd()};
+        cmd.bind(pipeline, {.probes = memory.gpu, .results = results->address(), .first = 0, .count = as<u32>(probes.size())});
+        cmd.dispatchPixels({probes.size(), 1});
+    });
+    return readValues<vec4f>(*results);
+}
+
+void transition(vk::CommandBuffer cmd, const Image& image, vk::ImageLayout from, vk::ImageLayout to, std::optional<u32> mip) {
+    constexpr auto ALL = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite;
+    const vk::ImageMemoryBarrier2 barrier{
+        .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+        .srcAccessMask = ALL,
+        .dstStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+        .dstAccessMask = ALL,
+        .oldLayout = from,
+        .newLayout = to,
+        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .image = image.vk(),
+        .subresourceRange = {fmtInfo(image.format()).aspect, mip.value_or(0), mip ? 1 : image.mips(), 0, image.layers()},
+    };
+    cmd.pipelineBarrier2({.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
+}
+
+Canvas::Canvas(vec2u size, usize colors, bool depth) :
+    size_(size) {
+    ImageCI ci{.name = "Canvas", .format = Fmt::RGBA16F, .extent = size, .use = ImageUseFlagBits::TARGET};
+    for (usize i = 0; i < colors; ++i) {
+        colors_.push_back(unwrap(Gpu::i().create(ci)));
+    }
+    if (depth) {
+        ci.format = Fmt::D32F;
+        depth_ = unwrap(Gpu::i().create(ci));
+    }
+}
+
+void Canvas::draw(const std::function<void(Commands&)>& record, const vec4f& clear_color, std::optional<f32> clear_depth) const {
+    runFrame([&](GpuFrame& frame) {
+        std::vector<vk::RenderingAttachmentInfo> colors;
+        const auto target = [&](const Image& image, vk::ImageLayout layout, const vk::ClearValue& value) {
+            transition(frame.cmd(), image, vk::ImageLayout::eUndefined, layout);
+            return vk::RenderingAttachmentInfo{
+                .imageView = image.view(),
+                .imageLayout = layout,
+                .loadOp = vk::AttachmentLoadOp::eClear,
+                .storeOp = vk::AttachmentStoreOp::eStore,
+                .clearValue = value,
+            };
+        };
+        const vk::ClearValue color{.color = {.float32 = std::array{clear_color.x, clear_color.y, clear_color.z, clear_color.w}}};
+        std::ranges::transform(colors_, std::back_inserter(colors),
+                               [&](const ImageHnd& image) { return target(*image, vk::ImageLayout::eColorAttachmentOptimal, color); });
+        vk::RenderingAttachmentInfo depth;
+        if (depth_ && clear_depth) {
+            depth = target(*depth_, vk::ImageLayout::eDepthAttachmentOptimal, {.depthStencil = {.depth = *clear_depth}});
+        } else if (depth_) {
+            depth = {
+                .imageView = depth_->view(),
+                .imageLayout = Image::UPLOADED,
+                .loadOp = vk::AttachmentLoadOp::eLoad,
+                .storeOp = vk::AttachmentStoreOp::eNone,
+            };
+        }
+        Commands cmd{frame.cmd()};
+        cmd.viewport({{}, vec2f{size_}});
+        cmd.scissor({{}, vec2i{size_}});
+        cmd.vk().beginRendering({
+            .renderArea = {.extent = {size_.x, size_.y}},
+            .layerCount = 1,
+            .colorAttachmentCount = as<u32>(colors.size()),
+            .pColorAttachments = colors.data(),
+            .pDepthAttachment = depth_ ? &depth : nullptr,
+        });
+        record(cmd);
+        cmd.vk().endRendering();
+        for (const auto& image : colors_) {
+            transition(frame.cmd(), *image, vk::ImageLayout::eColorAttachmentOptimal, Image::UPLOADED);
+        }
+        if (depth_ && clear_depth) {
+            transition(frame.cmd(), *depth_, vk::ImageLayout::eDepthAttachmentOptimal, Image::UPLOADED);
+        }
+    });
+}
+
+std::vector<Corner> quad(vec2f from, vec2f to, const vec4f& color, f32 depth) {
+    std::vector<Corner> ret;
+    for (const vec2f pos : {from, vec2f{from.x, to.y}, to, from, to, vec2f{to.x, from.y}}) {
+        ret.push_back({.pos = pos, .depth = depth, .color = color});
+    }
+    return ret;
+}
+
+ModFiles::ModFiles(const std::vector<std::pair<std::string, std::string>>& files, const std::string& mod) :
+    dir_(testDir() / "mod" / mod) {
+    for (const auto& [name, content] : files) {
+        write(name, content);
+    }
+    tell();
+}
+ModFiles::~ModFiles() {
+    std::filesystem::remove_all(dir_);
+    std::filesystem::create_directories(dir_);
+    tell();
+    waitForPipelines();  // The next test has nothing to do with them.
+}
+void ModFiles::write(const std::string& name, std::string_view content) {
+    static auto time = std::filesystem::file_time_type::clock::now();
+    const auto path = dir_ / name;
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream{path, std::ios::binary} << content;
+    std::filesystem::last_write_time(path, time += 1s);
+}
+void ModFiles::tell() const {
+    threads::setCurrent(ThreadRole::MAIN, "main");  // Only this one may ask for changed files.
+    Pipelines::i().reload(World::takeChanged());
+    threads::setCurrent(ThreadRole::RENDER, "main");
+}
+
+void waitForPipelines() {
+    auto& pipelines = Pipelines::i();
+    Jobs::i().wait(pipelines.load_cache_);
+    for (const auto& pipeline : pipelines.pipelines_) {
+        Jobs::i().wait(pipeline.last_job);
+    }
+    Jobs::i().wait(pipelines.save_cache_);
+}
+void restartPipelines() {
+    pipelines_.reset();
+    pipelines_.emplace();
+}
+
 void copy(vk::CommandBuffer cmd, vk::Buffer from, u64 from_offset, vk::Buffer to, u64 to_offset, u64 size) {
     const vk::BufferCopy2 region{.srcOffset = from_offset, .dstOffset = to_offset, .size = size};
     cmd.copyBuffer2({.srcBuffer = from, .dstBuffer = to, .regionCount = 1, .pRegions = &region});
@@ -206,6 +404,19 @@ void clear(vk::CommandBuffer cmd, const Image& image) {
 // Graphics drivers never free all of their memory, and a report about them helps nobody.
 extern "C" const char* __asan_default_options() {  // NOLINT(bugprone-reserved-identifier, readability-identifier-naming)
     return "detect_leaks=0";
+}
+
+// The driver and the validation layer are not built for the checks of threads, so nobody sees their own locks and counters. For the driver only
+// these functions, because a copy by the card at the wrong moment is worth a report.
+extern "C" const char* __tsan_default_suppressions() {  // NOLINT(bugprone-reserved-identifier, readability-identifier-naming)
+    return "race:libVkLayer_khronos_validation.so\n"
+           "race:pthread_mutex_destroy\n"
+           "race:pthread_cond_destroy\n"
+           "race:calloc\n"
+           "race:realloc\n"
+           "race:interceptor_free$\n"
+           "race:interceptor_strcmp$\n"
+           "race:pthread_barrier_destroy\n";
 }
 
 int main(int argc, char** argv) {

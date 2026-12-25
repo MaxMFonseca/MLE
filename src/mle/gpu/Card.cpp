@@ -44,7 +44,9 @@ constexpr std::array FEATURES = {
     FEATURE(core.features, shaderStorageImageExtendedFormats),
     FEATURE(v11, shaderDrawParameters),
     FEATURE(v11, storageBuffer16BitAccess),
+    FEATURE(v11, uniformAndStorageBuffer16BitAccess),
     FEATURE(v12, storageBuffer8BitAccess),
+    FEATURE(v12, uniformAndStorageBuffer8BitAccess),
     FEATURE(v12, descriptorIndexing),
     FEATURE(v12, runtimeDescriptorArray),
     FEATURE(v12, shaderSampledImageArrayNonUniformIndexing),
@@ -60,6 +62,7 @@ constexpr std::array FEATURES = {
     FEATURE(v13, synchronization2),
     FEATURE(v13, dynamicRendering),
     FEATURE(v13, maintenance4),
+    FEATURE(v13, robustImageAccess),          // Beyond the edge of an image, shaders read black and write nothing.
     FEATURE(v13, shaderTerminateInvocation),  // What `discard` in a shader becomes.
 };
 

@@ -55,6 +55,9 @@ Linux is the main development platform. Windows is supported through Clang and t
 - Vulkan 1.3 with one queue for graphics and compute, and a second one for uploads on cards that have it.
 - Memory for each frame, and images and buffers that any thread can destroy at any time.
 - Uploads from any thread and of any size, while frames run.
+- Shaders read images by their numbers and buffers by their addresses, so nothing has to be bound for a single draw. A struct for both C++ and shaders is written once.
+- Shaders are compiled to pipelines in the background. A mod can replace them, and the one of the game stands in for a broken one.
+- A shader that changes is compiled again while the game runs, also when it only includes a changed file. With a mistake in it the old one stays, and the message has the file and the line.
 - Checks of the graphics card with clear messages for players, and a report for support.
 
 ### Window and input
@@ -340,14 +343,14 @@ src/mle/
   client/     Main loop and game layers
   core/       Startup, folders, files, mods, logging, crash reports, settings, saves, jobs, and profiler
   game/       Helpers for top-down games
-  gpu/        Vulkan device, memory, uploads, and frames
+  gpu/        Vulkan device, memory, uploads, frames, images by number, and pipelines
   input/      Keyboard, mouse, gamepads, actions, recordings, and text fields
   lua/        LuaJIT state, reading of tables, and C++/Lua bindings
   math/       GLM-backed math and shapes
   utils/      Shared containers and utilities
   window/     SDL3 window, displays, and gamepads
 
-res/          Lua files, fonts, and textures of the engine, all in mle/
+res/          Lua files, shaders, fonts, and textures of the engine, all in mle/
 tests/Unit/   Logic tests, no window needed
 tests/Gpu/    Tests of the graphics code, no window needed
 tests/Stress/ Damaged files, many threads, and times

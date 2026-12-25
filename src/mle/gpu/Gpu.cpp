@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "mle/core/CrashHandler.h"
+#include "mle/core/Jobs.h"
 #include "mle/core/Logger.h"
 #include "mle/core/Paths.h"
 #include "mle/core/Profiler.h"
@@ -102,6 +103,7 @@ std::string Gpu::start(const CI& ci) {
         return "There is not enough free memory. Please close other programs.";
     }
     uploader_ = std::make_unique<Uploader>(std::move(*ring_r));
+    heap_ = std::make_unique<Heap>();
 
     const auto text = fmt::format("{}, driver {} {}, {} of memory", card_.name(), std::string_view{card_.props12.driverName},
                                   std::string_view{card_.props12.driverInfo}, bytesToString(card_.videoMemory()));
@@ -120,6 +122,8 @@ void Gpu::shutdown() {
         for (auto& frame : frames_) {
             frame.memory_.reset();
         }
+        collect(true);  // Images give their numbers back.
+        heap_.reset();
         collect(true);
         const auto names = namesOfAll(allocator_);
         MLE_ASSERT(names.empty(), "still there when the graphics card is stopped: {}", names);
@@ -254,6 +258,7 @@ Result Gpu::beginFrame(std::chrono::nanoseconds timeout) {
     frame.cmd_ = queue().begin("Frame");
     frame.used_ = 0;
     frame_open_ = true;
+    Jobs::i().runLane(JobLane::RENDER);
     return Result::OK;
 }
 

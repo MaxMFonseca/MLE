@@ -14,6 +14,7 @@
 #include "Buffer.h"
 #include "Card.h"
 #include "Frame.h"
+#include "Heap.h"
 #include "Image.h"
 #include "Queue.h"
 #include "Uploader.h"
@@ -29,8 +30,9 @@ namespace mle {
 ///
 /// check(gpu.beginFrame());
 /// auto& frame = gpu.frame();
-/// const auto camera = frame.alloc<Camera>();
-/// ... frame.cmd() ...
+/// const auto goblins = frame.alloc<Goblin>(count);
+/// Commands cmd{frame.cmd()};
+/// ...
 /// const auto point_r = gpu.endFrame();
 class Gpu final {
     MLE_SERVICE(Gpu)
@@ -76,6 +78,7 @@ class Gpu final {
 
     /// Waits until the card has finished the frame before the last one. After a TIMEOUT nothing has changed, and it can be called again.
     /// Only here uploads become ready and old memory is freed, so frames have to go on without a picture too, like in a minimised window.
+    /// In the end it runs the jobs of JobLane::RENDER, which can use frame().
     Result beginFrame(std::chrono::nanoseconds timeout = PATIENCE);
     /// The one between beginFrame() and endFrame().
     [[nodiscard]] GpuFrame& frame();
@@ -103,6 +106,8 @@ class Gpu final {
     [[nodiscard]] vk::Device device() const { return device_; }
     [[nodiscard]] const GpuCard& card() const { return card_; }
     [[nodiscard]] const GpuExtras& extras() const { return extras_; }
+    /// The numbers of images and the layout of pipelines. Commands and Pipelines use it.
+    [[nodiscard]] Heap& heap() { return *heap_; }
 
     struct Memory {
         u64 used = 0;       ///< By our buffers and images
@@ -183,5 +188,6 @@ class Gpu final {
     std::vector<Retired> dead_;  // For collect(), so it does not need new memory every time
 
     std::unique_ptr<Uploader> uploader_;
+    std::unique_ptr<Heap> heap_;
 };
 }  // namespace mle

@@ -9,6 +9,7 @@
 #include "mle/client/Client.h"
 #include "mle/core/Core.h"
 #include "mle/gpu/Gpu.h"
+#include "mle/gpu/Pipelines.h"
 #include "mle/input/Input.h"
 #include "mle/window/Window.h"
 
@@ -27,6 +28,7 @@ class Engine final {
 
   private:
     struct Rest {
+        ServiceScope<Pipelines> pipelines;
         ServiceScope<Input> input;
         ServiceScope<Audio> audio;
         ServiceScope<Client> client;

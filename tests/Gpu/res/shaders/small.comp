@@ -1,0 +1,13 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/heap.glsl"
+
+struct Small {
+    u16 a;
+    u16 b;
+    vec3f c;
+};
+MLE_PUSH(Small, pc)
+layout(local_size_x = 1) in;
+
+void main() {}

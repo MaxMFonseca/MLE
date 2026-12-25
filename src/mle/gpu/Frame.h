@@ -8,9 +8,9 @@ namespace mle {
 /// Memory that the CPU writes and the card reads, for one frame.
 template <typename T>
 struct FrameData {
-    T* cpu = nullptr;           ///< Only for writing. Reading it is very slow.
-    vk::DeviceAddress gpu = 0;  ///< For shaders
-    vk::Buffer buffer;          ///< The same place again, for indices, indirect draws and uniforms. Another alloc() can have another buffer.
+    T* cpu = nullptr;   ///< Only for writing. Reading it is very slow.
+    GpuPtr<T> gpu{};    ///< For shaders
+    vk::Buffer buffer;  ///< The same place again, for indices and indirect draws. Another alloc() can have another buffer.
     u64 offset = 0;
 };
 
@@ -41,6 +41,7 @@ class GpuFrame final {
     }
 
   private:
+    friend class Commands;
     friend class Gpu;
 
     static constexpr u64 ALIGNMENT = 256;  // No card wants more for uniforms.
@@ -56,6 +57,7 @@ class GpuFrame final {
     GpuPoint point_;  // When the card has finished it
 
     BufferHnd memory_;
+    vk::DescriptorSet view_set_;  // Of memory_, for Commands::view()
     u64 used_ = 0;
 };
 }  // namespace mle

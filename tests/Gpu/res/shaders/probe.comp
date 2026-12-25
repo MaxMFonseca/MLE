@@ -1,0 +1,43 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/heap.glsl"
+#include "shaders/test.h"
+
+MLE_PUSH(ProbePC, pc)
+layout(local_size_x = 64) in;
+
+vec4 read(Probe p) {
+    switch (p.how) {
+        case READ_2D:
+            return mleTex2D(p.image, p.smp, p.at.xy);
+        case READ_2D_MIP:
+            return mleTex2D(p.image, p.smp, p.at.xy, p.mip);
+        case READ_2D_ARRAY:
+            return mleTex2DArray(p.image, p.smp, p.at.xyz, p.mip);
+        case READ_CUBE:
+            return mleTexCube(p.image, p.smp, p.at.xyz, p.mip);
+        case READ_SHADOW:
+            return vec4(mleShadow2D(p.image, p.at.xy, p.at.z));
+        case READ_SHADOW_ARRAY:
+            return vec4(mleShadow2DArray(p.image, p.at.xyz, p.at.w));
+        case READ_PIXEL:
+            return mleFetch2D(p.image, ivec2(p.at.xy), int(p.mip));
+        case READ_PIXEL_UINT:
+            return vec4(mleFetch2DUint(p.image, ivec2(p.at.xy), int(p.mip)));
+        case READ_GATHER:
+            return textureGather(mleSampler2D(p.image, p.smp), p.at.xy, 0);
+        case READ_2D_CHANGE:
+            return mleTex2D(p.image, p.smp, p.at.xy, vec2(p.mip, 0), vec2(0, p.mip));
+        case READ_2D_ARRAY_CHANGE:
+            return mleTex2DArray(p.image, p.smp, p.at.xyz, vec2(p.mip, 0), vec2(0, p.mip));
+    }
+    return vec4(-1);
+}
+
+void main() {
+    // Every number in one group can be another one.
+    const uint i = gl_GlobalInvocationID.x;
+    if (i < pc.count) {
+        pc.results.data[i] = read(pc.probes.data[pc.first + i]);
+    }
+}

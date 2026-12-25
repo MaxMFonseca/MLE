@@ -49,7 +49,7 @@ Expected<BufferHnd> Buffer::create(const BufferCI& ci, Kind kind) {
     BufferHnd ret{new Buffer(ci)};  // The constructor is private
     VkBuffer buffer = nullptr;
     VmaAllocationInfo result{};
-    const auto res = vk::Result{vmaCreateBuffer(gpu.allocator(), info, &memory, &buffer, &ret->allocation_, &result)};
+    const auto res = vk::Result{vmaCreateBufferWithAlignment(gpu.allocator(), info, &memory, ADDRESS_ALIGNMENT, &buffer, &ret->allocation_, &result)};
     if (res != vk::Result::eSuccess) {
         MLE_E("No memory for buffer '{}' with {}: {}", ci.name, bytesToString(ci.size), vk::to_string(res));
         return std::unexpected(gpu.failed(res));

@@ -7,7 +7,7 @@ mle_windows_manifest(Gpu)
 mle_precompile(Gpu Pch.h)
 target_compile_options(Gpu PRIVATE -fno-access-control)
 target_include_directories(Gpu PRIVATE ..)
-mle_add_resources(Gpu)
+mle_add_resources(Gpu RES res)
 
 add_test(NAME Gpu COMMAND Gpu)
 mle_test_properties(Gpu LABELS gpu TIMEOUT 300)

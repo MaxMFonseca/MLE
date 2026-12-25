@@ -4,8 +4,6 @@
 #include <vector>
 
 #include "GpuTest.h"
-#include "mle/core/Paths.h"
-#include "mle/utils/File.h"
 
 TEST(Lifetime, AnotherThreadDestroysWhatFramesUse) {
     auto& gpu = Gpu::i();
@@ -97,12 +95,5 @@ TEST(LifetimeDeathTest, NamesWhatIsLeftAtTheEnd) {
         leave();  // No reason to end the game of a player with a crash.
         return;
     }
-    GTEST_FLAG_SET(death_test_style, "threadsafe");
-    const auto& dir = Paths::i().crashes();
-    std::filesystem::remove_all(dir);
-    std::filesystem::create_directories(dir);
-    EXPECT_DEATH(leave(), "Crash report");
-    const auto reports = unwrap(getEntriesInDirectory(dir));
-    ASSERT_FALSE(reports.empty());
-    EXPECT_TRUE(unwrap(readFileString(reports.front())).contains("Mesh.Goblin"));
+    expectCrash(leave, "Mesh.Goblin");
 }

@@ -6,6 +6,7 @@
 #include "World.h"
 #include "mle/client/Client.h"
 #include "mle/core/Console.h"
+#include "mle/gpu/Pipelines.h"
 #include "mle/utils/File.h"
 #include "mle/utils/Stopwatch.h"
 
@@ -69,6 +70,33 @@ class EditedLayer final : public client::Layer {
     int updates_at_error_ = 0;
     bool is_fixed_ = false;
 };
+
+/// Has a pipeline before anybody has written its shader.
+class ShaderLayer final : public client::Layer {
+  public:
+    explicit ShaderLayer(ComputePipeline<> pipeline) :
+        pipeline_(pipeline) {}
+
+    void init() override {
+        std::filesystem::create_directories(file_.parent_path());
+        EXPECT_EQ(writeFileAtomic(file_, "#version 460\nvoid main() {}\n"), Result::OK);
+    }
+    void shutdown() override {
+        std::filesystem::remove_all(file_.parent_path());
+        Client::i().lua().clearErrors();  // The test before this one has removed its files too.
+    }
+
+    void update(const client::UpdateTiming& /*timing*/) override {
+        if (pipeline_.ready() || watch_.elapsedSec() > 20.0F) {
+            EXPECT_EQ(Console::i().run("stop"), Result::OK);
+        }
+    }
+
+  private:
+    ComputePipeline<> pipeline_;
+    Path file_ = testDir() / "game/shaders/live.comp";
+    Stopwatch watch_;
+};
 }  // namespace
 
 TEST(LiveReload, ATypoShowsAnErrorAndTheGameKeepsRunning) {
@@ -78,6 +106,16 @@ TEST(LiveReload, ATypoShowsAnErrorAndTheGameKeepsRunning) {
     EXPECT_TRUE(seen.error);
     EXPECT_TRUE(seen.new_speed);
     EXPECT_EQ(seen.reloads, 3) << "The new file, the typo and the correction";
+}
+
+TEST(LiveReload, ANewShaderIsCompiledWhileTheGameRuns) {
+    EXPECT_EQ(Console::i().run("gpu.compile_shaders 1"), Result::OK);
+    const auto pipeline = Pipelines::i().add(ComputeCI{.name = "Live", .shader = "shaders/live.comp"});
+    EXPECT_EQ(pipeline.waitReady(), Result::FAILED_TO_CREATE);
+    Client::i().pushGameLayer(std::make_unique<ShaderLayer>(pipeline));
+    Client::i().run();
+    EXPECT_TRUE(pipeline.ready());
+    EXPECT_EQ(Console::i().run(IS_DEBUG_BUILD ? "gpu.compile_shaders 1" : "gpu.compile_shaders 0"), Result::OK);
 }
 
 TEST(LiveReload, TheConsoleRunsLua) {
