@@ -491,6 +491,7 @@ tests/Engine/ Tests that start the engine, with and without a window
 tests/pictures/ What they should draw
 tests/Game/   A small game and its release
 tests/Listen/ A program that plays your music in both sound formats
+tests/kit/    Tools for tests: scenes with exactly known light
 cmake/        Build functions: shaders, cooked files, layers, releases, LuaJIT, games
 scripts/      Short commands around the CMake presets
 docs/         How to write screens (ui.md), code style, and settings for Doxygen

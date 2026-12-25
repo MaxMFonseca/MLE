@@ -35,11 +35,13 @@ add_subdirectory(external EXCLUDE_FROM_ALL)  # Builds only what the engine needs
 
 # MLECore: no window, no Vulkan, no audio. Tools and fast tests need only this one.
 set(MLE_CORE_DIRS core utils math lua game cook)
+set(MLE_CORE_FILES lighting/CascadeMath)
 
 file(GLOB_RECURSE MLE_SOURCES CONFIGURE_DEPENDS "src/mle/*.cpp" "src/mle/*.h")
 set(MLE_CORE_SOURCES ${MLE_SOURCES})
 list(JOIN MLE_CORE_DIRS "|" MLE_CORE_REGEX)
-list(FILTER MLE_CORE_SOURCES INCLUDE REGEX "/src/mle/(${MLE_CORE_REGEX})/")
+list(JOIN MLE_CORE_FILES "|" MLE_CORE_FILE_REGEX)
+list(FILTER MLE_CORE_SOURCES INCLUDE REGEX "/src/mle/((${MLE_CORE_REGEX})/|(${MLE_CORE_FILE_REGEX})\\.)")
 list(REMOVE_ITEM MLE_SOURCES ${MLE_CORE_SOURCES})
 
 # Without the optimiser, cooking a game takes minutes. And a * b + c has to be the same everywhere, also where the processor can do it in one

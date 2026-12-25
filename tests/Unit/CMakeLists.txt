@@ -1,7 +1,7 @@
 file(GLOB_RECURSE sources CONFIGURE_DEPENDS "src/*.cpp" "src/*.h")
 
 add_executable(Unit ${sources})
-target_link_libraries(Unit PRIVATE MLE GTest::gtest_main bc7decomp)
+target_link_libraries(Unit PRIVATE MLE MLELightKit GTest::gtest_main bc7decomp)
 mle_compile_options(Unit)
 mle_windows_manifest(Unit)
 mle_precompile(Unit Pch.h)
