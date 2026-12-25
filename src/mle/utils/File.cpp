@@ -16,6 +16,7 @@
 #include "mle/utils/Windows.h"
 #else
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -209,6 +210,31 @@ Result writeFileAtomic(const Path& path, std::span<const u8> bytes, const Path& 
 
 Result writeFileAtomic(const Path& path, std::string_view text, const Path& backup) {
     return writeFileAtomic(path, std::span{rAs<const u8*>(text.data()), text.size()}, backup);
+}
+
+Expected<FileHnd> lockFile(const Path& path) {
+    auto file = openFile(path, true);
+    if (!file) {
+        MLE_E("Failed to create file: {}: {}", path, lastError());
+        return std::unexpected(Result::FAILED_TO_OPEN);
+    }
+    const auto lock = [&](bool wait) {
+#ifdef _WIN32
+        OVERLAPPED place{};
+        return LockFileEx(rAs<HANDLE>(_get_osfhandle(_fileno(file.get()))), LOCKFILE_EXCLUSIVE_LOCK | (wait ? 0 : LOCKFILE_FAIL_IMMEDIATELY), 0, 1, 0,
+                          &place) != 0;
+#else
+        return flock(fileno(file.get()), wait ? LOCK_EX : LOCK_EX | LOCK_NB) == 0;
+#endif
+    };
+    if (!lock(false)) {
+        MLE_I("Another program uses {}. This one waits for it", path.parent_path());
+        if (!lock(true)) {
+            MLE_E("Failed to lock {}: {}", path, lastError());
+            return std::unexpected(Result::FAILED_TO_OPEN);
+        }
+    }
+    return file;
 }
 
 Expected<std::vector<Path>> getEntriesInDirectory(const Path& path, bool recursive) {

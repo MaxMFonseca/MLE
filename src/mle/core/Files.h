@@ -39,8 +39,11 @@ class Files final {
     struct File {
         std::string name;   ///< "weapons/bow.glb"
         std::string label;  ///< For messages: "mods/bob_frost/weapons/bow.glb". Every file has another one.
-        usize layer = 0;    ///< The place of its layer, 0 is the lowest.
+        usize layer = 0;    ///< The place in layers() of the folder it is in, 0 is the lowest. A layer may have several folders.
         PackedFile packed;
+
+        /// This is not the file itself, but what a tool has made of it: ui/rect.frag.spv, weapons/bow.glb.cooked
+        [[nodiscard]] bool isMadeByTool() const { return packed.path != name; }
 
         bool operator==(const File&) const = default;
     };
@@ -63,7 +66,7 @@ class Files final {
     /// What to tell somebody who asks for a file that does not exist: there is no file "ui/Lgo.png", did you mean "ui/Logo.png"?
     [[nodiscard]] std::string whyMissing(std::string_view name, usize below = ALL_LAYERS) const;
 
-    /// Every file with this name, the highest first. The others only take the first one.
+    /// Every file with this name, the highest first, and in a layer the one that a tool has made. The others only take the first one.
     [[nodiscard]] std::vector<File> find(std::string_view name) const;
     [[nodiscard]] Expected<Bytes> read(const File& file) const;
 

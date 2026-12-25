@@ -49,5 +49,8 @@ class OpenFile final {
 Result writeFileAtomic(const Path& path, std::span<const u8> bytes, const Path& backup = {});
 Result writeFileAtomic(const Path& path, std::string_view text, const Path& backup = {});
 
+/// Locks a file, which is made for this, as long as the result exists. Another program that does the same waits.
+Expected<FileHnd> lockFile(const Path& path);
+
 Expected<std::vector<Path>> getEntriesInDirectory(const Path& path, bool recursive = false);
 }  // namespace mle

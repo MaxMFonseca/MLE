@@ -4,6 +4,7 @@
 #   mle = /home/me/my_game/build/debug/shaders/mle_shaders               its shaders, compiled
 #   game = /home/me/my_game/res                                          the files of the game
 #   game = /home/me/my_game/build/debug/shaders/MyGame_game_shaders
+#   game = /home/me/my_game/build/cooked/MyGame/game                     its models and pictures, cooked
 #
 # So a program reads its files where somebody edits them, and nothing is copied. cmake --install copies them, and writes a layers.txt
 # with folders next to the program.
@@ -49,17 +50,35 @@ function(mle_compile_shaders target dir out_dir)
   add_custom_target(${target} DEPENDS ${outputs})
 endfunction()
 
+# All presets share the cooked files, so only the first build of a game takes long.
+set(MLE_COOKED_DIR "${CMAKE_SOURCE_DIR}/build/cooked" CACHE PATH "Folder for cooked models and pictures")
+
+# mle_cook(<target> <dir> <out_dir>)
+# Cooks the models and pictures below dir into out_dir as <name>.cooked, whenever the target is built. It looks by itself for what has changed,
+# which takes a moment for thousands of files. A release gets the best quality.
+function(mle_cook target dir out_dir)
+  file(MAKE_DIRECTORY "${out_dir}")
+  add_custom_target(${target}
+    COMMAND MLECook build "${dir}" --out "${out_dir}" --quality $<IF:$<CONFIG:Release>,best,fast>
+    COMMENT "Cooking what has changed in ${dir}"
+    USES_TERMINAL
+    VERBATIM)
+endfunction()
+
 # mle_add_layer(<target> <name> <dir> <folder in a release>)
 function(mle_add_layer target name dir installed)
   get_filename_component(dir "${dir}" ABSOLUTE)
   if(NOT IS_DIRECTORY "${dir}")
     message(FATAL_ERROR "${target}: there is no folder ${dir}")
   endif()
-  # One set of engine shaders, shared by every program.
-  string(REPLACE "/" "_" shaders "${target}_${name}_shaders")
+  # The files of the engine are only made once, for every program.
+  string(REPLACE "/" "_" made "${target}_${name}")
+  set(cooked "${MLE_COOKED_DIR}/${target}/${name}")
   if(name STREQUAL "mle")
-    set(shaders mle_shaders)
+    set(made mle)
+    set(cooked "${MLE_COOKED_DIR}/mle")
   endif()
+  set(shaders ${made}_shaders)
   set(compiled "${CMAKE_BINARY_DIR}/shaders/${shaders}")
   # A shader includes files of its own layer and of those below.
   get_property(below TARGET ${target} PROPERTY MLE_SHADER_INCLUDES)
@@ -77,6 +96,12 @@ function(mle_add_layer target name dir installed)
 
   get_target_property(is_installed ${target} MLE_INSTALL)
   if(is_installed)
+    if(NOT TARGET ${made}_cooked)
+      mle_cook(${made}_cooked "${dir}" "${cooked}")
+    endif()
+    add_dependencies(${target} ${made}_cooked)
+    set_property(TARGET ${target} APPEND_STRING PROPERTY MLE_LAYERS "${name} = ${cooked}\n")
+
     # CMake copies a link as a link, and what it leads to is not on the computer of a player.
     file(GLOB_RECURSE files "${dir}/*")
     foreach(file IN LISTS files)
@@ -85,11 +110,34 @@ function(mle_add_layer target name dir installed)
       endif()
     endforeach()
     # Without what a player does not need. The files that shaders include stay, because the shaders of mods include them too.
+    set(patterns ".*" "*.vert" "*.frag" "*.comp" "*.geom" "*.tesc" "*.tese")
+    foreach(ending "[pP][nN][gG]" "[jJ][pP][gG]" "[jJ][pP][eE][gG]" "[gG][lL][bB]" "[gG][lL][tT][fF]")
+      list(APPEND patterns "*.${ending}" "*.${ending}.lua")
+    endforeach()
     set(excluded "")
-    foreach(pattern ".*" "*.vert" "*.frag" "*.comp" "*.geom" "*.tesc" "*.tese")
+    foreach(pattern IN LISTS patterns)
       list(APPEND excluded PATTERN "${pattern}" EXCLUDE)
     endforeach()
-    install(DIRECTORY "${dir}/" "${compiled}/" DESTINATION "${installed}" COMPONENT ${target} ${excluded})
+    string(REGEX REPLACE "([][+.*()^$?{}|\\\\])" "\\\\\\1" dir_pattern "${dir}")
+    list(APPEND excluded REGEX "^${dir_pattern}/cook\\.lua$" EXCLUDE)  # Another folder may have a file with this name.
+    # The last build may have been one of another preset, with the quality fast.
+    install(CODE "execute_process(COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} [[$<TARGET_FILE:MLECook>]] build [[${dir}]] --out [[${cooked}]]
+      --quality $<IF:$<CONFIG:Release>,best,fast> COMMAND_ERROR_IS_FATAL ANY)" COMPONENT ${target})
+    install(DIRECTORY "${dir}/" "${compiled}/" "${cooked}/" DESTINATION "${installed}" COMPONENT ${target} ${excluded})
+    # Files like wolf.bin, which only the model wolf.gltf needs. MLECook has written down which ones these are.
+    install(CODE "file(STRINGS [[${cooked}/.sources]] sources)
+      foreach(source IN LISTS sources)
+        file(REMOVE \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${installed}/\${source}\")
+      endforeach()" COMPONENT ${target})
+  endif()
+endfunction()
+
+# Puts the DLLs of everything that the target links next to it.
+function(mle_copy_dlls target)
+  if(WIN32)
+    add_custom_command(TARGET ${target} POST_BUILD
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different $<TARGET_RUNTIME_DLLS:${target}> $<TARGET_FILE_DIR:${target}>
+      COMMAND_EXPAND_LISTS)
   endif()
 endfunction()
 
@@ -115,11 +163,5 @@ function(mle_add_resources target)
     file(GENERATE OUTPUT "${installed}" CONTENT "$<TARGET_PROPERTY:${target},MLE_INSTALLED_LAYERS>")
     install(FILES "${installed}" DESTINATION . COMPONENT ${target})
   endif()
-
-  # DLLs of everything the target links.
-  if(WIN32)
-    add_custom_command(TARGET ${target} POST_BUILD
-      COMMAND "${CMAKE_COMMAND}" -E copy_if_different $<TARGET_RUNTIME_DLLS:${target}> $<TARGET_FILE_DIR:${target}>
-      COMMAND_EXPAND_LISTS)
-  endif()
+  mle_copy_dlls(${target})
 endfunction()

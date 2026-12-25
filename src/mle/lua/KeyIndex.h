@@ -52,6 +52,15 @@ class KeyIndex final {
     std::vector<Entry> entries_;
 };
 
+/// A text in Lua code: "weapons/bow.glb"
+struct TextInCode {
+    std::string text;  ///< As it is written, so \n are two letters.
+    usize line = 0;
+    bool is_begin = false;  ///< Something is added behind it with ..
+    bool is_end = false;    ///< It is added to something.
+};
+[[nodiscard]] std::vector<TextInCode> findTexts(std::string_view source);
+
 /// "wolf.attacks[2]" becomes "wolf", "attacks" and "[2]", and "events["ui.select"]" becomes "events" and "ui.select".
 [[nodiscard]] std::vector<std::string> splitPath(std::string_view path);
 /// The other way round, for one more name.

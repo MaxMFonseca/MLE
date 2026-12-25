@@ -1,13 +1,17 @@
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
+#include <fstream>
 #include <limits>
 #include <span>
 #include <tuple>
 #include <vector>
 
+#include "Glb.h"
 #include "World.h"
 #include "Zip.h"
+#include "mle/cook/Build.h"
 #include "mle/game/Crowd.h"
 #include "mle/game/SpatialGrid.h"
 #include "mle/lua/Batch.h"
@@ -325,4 +329,24 @@ return M)lua");
         EXPECT_EQ(rows[i].vy, decided[i].vy);
     }
     EXPECT_EQ(w.errors(), "");
+}
+
+TEST(Times, CookAFolder) {
+    const TempDir dir;
+    constexpr int COUNT = 3000;
+    for (int i = 0; i < COUNT; ++i) {
+        const auto path = dir / fmt::format("res/set_{}/{}.png", i / 100, i);
+        std::filesystem::create_directories(path.parent_path());
+        const auto bytes = png({16, 16}, std::vector<vec4u8>(256, {i % 256, i / 256, 0, 255}));
+        std::ofstream{path, std::ios::binary}.write(rAs<const char*>(bytes.data()), as<std::streamsize>(bytes.size()));
+        std::filesystem::last_write_time(path, std::filesystem::file_time_type::clock::now() - std::chrono::hours{1});
+    }
+    const ServiceScope<Jobs> jobs;
+    const cook::BuildInfo info{.from = dir / "res", .to = dir / "cooked"};
+    std::array<cook::BuildResult, 2> results;
+    const auto all = timeOf(1, [&] { results[0] = cook::buildFolder(info); });
+    const auto nothing = timeOf(5, [&] { results[1] = cook::buildFolder(info); });
+    fmt::print("Cook {} small pictures: {:.0f} ms, and again when nothing has changed: {:.0f} ms\n", COUNT, all, nothing);
+    EXPECT_EQ(results[0].cooked, as<usize>(COUNT));
+    EXPECT_EQ(results[1].cooked, 0U);
 }

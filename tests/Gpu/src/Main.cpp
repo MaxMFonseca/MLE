@@ -8,6 +8,10 @@
 #include <optional>
 #include <vector>
 
+#ifdef __linux__
+#include <dlfcn.h>
+#endif
+
 #include "GpuTest.h"
 #include "World.h"
 #include "mle/core/Core.h"
@@ -74,6 +78,11 @@ class GpuEnvironment : public ::testing::Environment {
         });
         threads::setCurrent(ThreadRole::RENDER, "main");
         startGpu();
+#ifdef __linux__
+        // The driver of NVIDIA can only be loaded 26 times, because each time takes some memory that glibc never gives back. The tests start more
+        // often. So it stays there, if it is there at all.
+        std::ignore = dlopen("libGLX_nvidia.so.0", RTLD_NOW | RTLD_NOLOAD);
+#endif
     }
     void TearDown() override {
         stopGpu();

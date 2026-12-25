@@ -61,13 +61,16 @@ TEST(Files, WhatToolsMakeHasTheNameOfItsSource) {
     w.mod("bob", "ui/line.frag", "source of bob");
     w.mod("carl", "ui/rect.frag", "source of carl");
     w.mod("carl", "ui/rect.frag.spv", "made by carl");
+    w.write("game/ui/logo.png", "source");
+    w.write("made/ui/logo.png.cooked", "cooked");
     w.layers.push_back({.name = "game", .path = w.dir / "made"});
     w.start();
     EXPECT_EQ(World::text("ui/rect.frag"), "made by carl");
+    EXPECT_EQ(World::text("ui/logo.png"), "cooked");
     EXPECT_EQ(World::text("ui/line.frag"), "source of bob") << "The file of a mod wins, although the one of the game is made already";
     EXPECT_EQ(labels("ui/rect.frag"), (Names{"mods/carl/ui/rect.frag.spv", "mods/carl/ui/rect.frag", "ui/rect.frag.spv", "ui/rect.frag"}));
     EXPECT_FALSE(Files::i().has("ui/rect.frag.spv"));
-    EXPECT_EQ(Files::i().list("ui"), (Names{"ui/line.frag", "ui/rect.frag"}));
+    EXPECT_EQ(Files::i().list("ui"), (Names{"ui/line.frag", "ui/logo.png", "ui/rect.frag"}));
     EXPECT_EQ(w.problems(), "");
 }
 

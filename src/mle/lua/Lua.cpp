@@ -240,8 +240,10 @@ void Lua::init() {
         setGlobal(name, sol::nil);
     }
 
-    // Without setGlobal(), where sol2 puts a function of its own around them. currentPlace() has to know them.
-    globals_.raw_set("require", &Lua::requireFromLua, "try_require", &Lua::tryRequireFromLua, Words::REQUIRE_ALL, &Lua::requireAllFromLua);
+    if (!alone_) {
+        // Without setGlobal(), where sol2 puts a function of its own around them. currentPlace() has to know them.
+        globals_.raw_set("require", &Lua::requireFromLua, "try_require", &Lua::tryRequireFromLua, Words::REQUIRE_ALL, &Lua::requireAllFromLua);
+    }
     setGlobal("print", &logFromLua<spdlog::level::info>);
     auto log = createTable();
     log["debug"] = &logFromLua<spdlog::level::debug>;
@@ -250,21 +252,32 @@ void Lua::init() {
     log["error"] = &logFromLua<spdlog::level::err>;
     setGlobal("log", log);
 
-    lua::addBindings(*this);
-
+    if (!alone_) {
+        lua::addBindings(*this);
+    }
     globals_[sol::metatable_key] = sol_.create_table_with("__index", &lua::readUnknownGlobal);
 
-    // This one fills string, table and math. After that nobody can change them any more, so it only counts at a start.
-    file_globals_ = globals_;
-    std::ignore = require("mle/utils");
-    modules_.clear();
-    internals["lock_libraries"].get<sol::protected_function>()(globals_);
+    if (!alone_) {
+        // This one fills string, table and math. After that nobody can change them any more, so it only counts at a start.
+        file_globals_ = globals_;
+        std::ignore = require("mle/utils");
+        modules_.clear();
+        internals["lock_libraries"].get<sol::protected_function>()(globals_);
+    }
     file_globals_ = createTable();
     file_globals_[sol::metatable_key] = sol_.create_table_with("__index", globals_, "__newindex", &lua::writeGlobal);
 
+    if (alone_) {
+        return;
+    }
     if (const auto colors_r = require("mle/colors")) {
         setGlobal("Colors", *colors_r);
     }
+}
+
+void Lua::initAlone() {
+    alone_ = true;
+    init();
 }
 
 Lua& Lua::of(lua_State* L) {
@@ -672,6 +685,26 @@ Expected<sol::object> Lua::run(const std::string& code) {
     return value;
 }
 
+Expected<sol::object> Lua::runFile(const std::string& file, std::string_view code) {
+    MLE_CHECK(alone_, "Files of the game are modules, see require()");
+    checkThread();
+    const bool ok = runCode(sol_.lua_state(), code, "@" + file, file_globals_);
+    auto value = sol::stack::pop<sol::object>(sol_.lua_state());
+    if (!ok) {
+        reportError(value.as<std::string>());
+        return std::unexpected(Result::LUA_ERROR);
+    }
+    const auto name = file.substr(0, file.rfind(LUA));
+    if (isTable(value)) {
+        module_of_.raw_set(value, name);
+    }
+    auto& module = modules_[name];
+    module.files = {{.name = file, .label = file, .packed = {}}};
+    module.value.object = sol::main_object{value};
+    key_indexes_.insert_or_assign(file, lua::KeyIndex{code, name});
+    return value;
+}
+
 std::vector<std::string> Lua::reload(const std::vector<std::string>& files) {
     checkThread();
     std::vector<std::string> names;
@@ -862,10 +895,10 @@ void Lua::reportError(const std::string& message) {
     const auto origin = [](std::string_view text) { return text.starts_with(Words::MODS) ? text.substr(0, text.find('/', Words::MODS.size())) : ""; };
     if (as<usize>(std::ranges::count(errors_, origin(message), origin)) < MAX_ERRORS) {
         errors_.push_back(message);
-        if (logged_.insert(message).second) {  // Its file may run again without another one that has a mistake.
+        if (!alone_ && logged_.insert(message).second) {  // Its file may run again without another one that has a mistake.
             MLE_E("{}", message);
         }
-    } else if (more_errors_.pass(1s)) {
+    } else if (!alone_ && more_errors_.pass(1s)) {
         MLE_E("One of more than {} mistakes: {}", MAX_ERRORS, message);
     }
 }
@@ -949,6 +982,9 @@ std::map<std::string, std::vector<Lua::Change>> Lua::history(const std::string& 
         bool works = false;
         Value value;
         for (const auto& file : files) {
+            if (alone_) {
+                break;  // It is not in Files, so it cannot run again.
+            }
             if (!runFile(sol_.lua_state(), name, file, value)) {
                 lua_pop(sol_.lua_state(), 1);  // A lower file that nobody needs may have mistakes.
                 continue;

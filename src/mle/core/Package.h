@@ -1,6 +1,8 @@
 #pragma once
 
 #include <expected>
+#include <fstream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,6 +29,7 @@ struct PackedFile {
 struct Package {
     std::vector<PackedFile> files;      ///< Sorted by path
     std::vector<std::string> problems;  ///< Of single files, for example "Mein Bogen.png cannot be used, ..."
+    std::string unread{};               ///< Something that the system could not read, so files are missing here. It is one of the problems too.
 
     bool operator==(const Package&) const = default;
 };
@@ -40,4 +43,29 @@ struct Package {
 [[nodiscard]] Expected<OpenFile> openPackedFile(const Path& package, const PackedFile& file);
 /// All of it. Fails when the checksum of a packed file is wrong.
 [[nodiscard]] Expected<Bytes> readPackedFile(const Path& package, const PackedFile& file);
+
+/// Makes a zip file for listPackage(). What is in there is not compressed, so every file can be read in parts, like music.
+class ZipWriter final {
+  public:
+    static constexpr u64 MAX_SIZE = max<u32>();
+
+    explicit ZipWriter(const Path& path) :
+        file_(path, std::ios::binary) {}
+
+    /// `path` is its place in there: "weapons/cinder_bow.lua". Look at sizeWith() first.
+    void add(const std::string& path, std::span<const u8> content);
+    /// Writes the end, without which this is no zip file. Fails when anything could not be written.
+    Result finish();
+
+    /// How large the zip file will be when there is one more file in it. More than MAX_SIZE is not possible.
+    [[nodiscard]] u64 sizeWith(std::string_view path, u64 content_size) const;
+
+  private:
+    void write(std::span<const u8> bytes);
+
+    std::ofstream file_;
+    u64 size_ = 0;
+    u16 count_ = 0;
+    std::string list_;  // Of all files. It comes at the end.
+};
 }  // namespace mle

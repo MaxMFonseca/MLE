@@ -308,6 +308,21 @@ TEST(KeyIndexTest, KnowsTheOrderOfTheKeys) {
     }
 }
 
+TEST(KeyIndexTest, FindsTexts) {
+    const auto found = [](std::string_view code) {
+        std::string ret;
+        for (const auto& [text, line, is_begin, is_end] : lua::findTexts(code)) {
+            ret += fmt::format("{}:{}{}{} ", line, is_end ? "..." : "", text, is_begin ? "..." : "");
+        }
+        return ret;
+    };
+    EXPECT_EQ(found("a = \"x.png\" -- \"y.png\"\nlocal b = { 'z',\n[[w]] }"), "1:x.png 2:z 3:w ");
+    EXPECT_EQ(found("a = \"ui/\" .. name .. \"_big\" .. '.png', \"b\""), "1:ui/... 1:..._big... 1:....png 1:b ");
+    EXPECT_EQ(found("say(\"it\\\"s\"):f(1.5)"), "1:it\\\"s ");
+    EXPECT_EQ(found("\"a"), "1:a ");
+    EXPECT_EQ(found(""), "");
+}
+
 TEST(KeyIndexTest, SplitsAndJoinsPaths) {
     using Names = std::vector<std::string>;
     const std::map<std::string, Names> paths{

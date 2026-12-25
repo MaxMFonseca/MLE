@@ -10,6 +10,7 @@
 #include <span>
 #include <utility>
 
+#include "Assert.h"
 #include "Logger.h"
 #include "Words.h"
 #include "mle/utils/String.h"
@@ -34,6 +35,12 @@ std::string toPlain(std::string name) {
 /// Returns why it could not look at everything in there, or nothing.
 std::error_code listFolder(const Path& dir, const std::string& prefix, Package& out) {
     std::error_code ec;
+    const auto check = [&](std::string_view path, const std::error_code& error) {
+        if (error && error != std::errc::no_such_file_or_directory) {
+            out.unread = fmt::format("{} cannot be opened: {}", path, error.message());
+            out.problems.push_back(out.unread);
+        }
+    };
     // Not a range-for: its ++ throws on an error, and MLE has no exceptions.
     for (std::filesystem::directory_iterator it{dir, ec}; !ec && it != decltype(it){}; it.increment(ec)) {
         const auto name = toPlain(toText(it->path().filename()));
@@ -45,9 +52,7 @@ std::error_code listFolder(const Path& dir, const std::string& prefix, Package& 
         if (!isGoodName(name)) {
             out.problems.push_back(badNameText(path));
         } else if (it->symlink_status(file_ec).type() == std::filesystem::file_type::directory) {
-            if (const auto folder_ec = listFolder(it->path(), path + '/', out)) {
-                out.problems.push_back(fmt::format("{}/ cannot be opened: {}", path, folder_ec.message()));
-            }
+            check(path + '/', listFolder(it->path(), path + '/', out));
         } else if (!file_ec && it->is_directory(file_ec)) {
             out.problems.push_back(fmt::format("{} is a link to a folder, and MLE does not follow links", path));
         } else if (it->is_regular_file(file_ec)) {
@@ -57,6 +62,7 @@ std::error_code listFolder(const Path& dir, const std::string& prefix, Package& 
                 out.files.push_back({.path = path, .stamp = as<u64>(time.time_since_epoch().count()), .size = size});
             }
         }
+        check(path, file_ec);
     }
     return ec;
 }
@@ -69,16 +75,28 @@ T numberAt(std::span<const u8> bytes, usize at) {
     return ret;
 }
 
+// What a zip file consists of. Each part begins with one of these numbers.
+constexpr u32 HEADER_BEGIN = 0x04034B50;  // In front of the content of a file
+constexpr u32 ENTRY_BEGIN = 0x02014B50;   // Of a file in the list
+constexpr u32 END_BEGIN = 0x06054B50;     // Behind the list
+constexpr usize HEADER_SIZE = 30;         // Without the name and other texts behind it, like the next one
+constexpr usize ENTRY_SIZE = 46;
+constexpr usize END_SIZE = 22;
+
+template <typename T>
+void addNumber(std::string& to, T number) {
+    to.append(rAs<const char*>(&number), sizeof(T));
+}
+
 const char* const BROKEN_ZIP = "this is no zip file, or only a part of one";
 const char* const LARGE_ZIP = "zip files of 4 GB and more do not work, make several smaller ones";
 constexpr u64 IN_64_BITS = std::numeric_limits<u32>::max();  // Then the real number is somewhere else, because it is too large.
 
 /// The list of all files in a zip file. It is at the end, and only the very last thing in there says where it begins.
 std::expected<Bytes, std::string> readZipList(OpenFile& zip) {
-    constexpr u64 END_SIZE = 22;
     constexpr u64 MAX_COMMENT = 65'535;  // Nothing else may come after the end.
 
-    Bytes tail(as<usize>(std::min(zip.size(), END_SIZE + MAX_COMMENT)));
+    Bytes tail(as<usize>(std::min<u64>(zip.size(), END_SIZE + MAX_COMMENT)));
     if (!zip.read(zip.size() - tail.size(), tail)) {
         return std::unexpected(BROKEN_ZIP);
     }
@@ -135,9 +153,6 @@ std::string readZipEntry(std::span<const u8> entry, u64 zip_size, PackedFile& fi
 
 /// Without folders, and without what belongs to other programs
 std::expected<std::vector<ZipEntry>, std::string> splitZipList(std::span<const u8> list) {
-    constexpr usize ENTRY_SIZE = 46;  // Without the name and two other texts behind it
-    constexpr u32 ENTRY_BEGIN = 0x02014B50;
-
     std::vector<ZipEntry> ret;
     while (!list.empty()) {
         if (list.size() < ENTRY_SIZE || numberAt<u32>(list, 0) != ENTRY_BEGIN) {
@@ -231,8 +246,7 @@ Expected<OpenFile> openZipEntry(const Path& zip, const PackedFile& file) {
         return zip_r;
     }
     // In front of the content is a header with the name and more, whose size is only known there.
-    constexpr u32 HEADER_BEGIN = 0x04034B50;
-    std::array<u8, 30> header{};
+    std::array<u8, HEADER_SIZE> header{};
     const auto size_r = zip_r->read(file.offset, header);
     if (!size_r || *size_r != header.size() || numberAt<u32>(header, 0) != HEADER_BEGIN) {
         return hasChanged(zip);
@@ -307,5 +321,59 @@ Expected<Bytes> readPackedFile(const Path& package, const PackedFile& file) {
         return hasChanged(package, file.path);
     }
     return bytes;
+}
+
+void ZipWriter::add(const std::string& path, std::span<const u8> content) {
+    MLE_CHECK(sizeWith(path, content.size()) <= MAX_SIZE, "{} does not fit into this zip file", path);
+    // Those that the header and the entry in the list have both
+    std::string facts;
+    addNumber<u16>(facts, 20);          // The version of the format
+    addNumber<u16>(facts, 0);           // No flags
+    addNumber<u16>(facts, 0);           // Not compressed
+    addNumber<u32>(facts, 33U << 16U);  // The first day of 1980, so that the same files always give the same zip file
+    addNumber(facts, checksum(content));
+    addNumber(facts, as<u32>(content.size()));
+    addNumber(facts, as<u32>(content.size()));
+    addNumber(facts, as<u16>(path.size()));
+    addNumber<u16>(facts, 0);  // No other texts
+
+    addNumber(list_, ENTRY_BEGIN);
+    addNumber<u16>(list_, 20);
+    list_ += facts + std::string(10, '\0');  // No comment, the first disk, and no rights
+    addNumber(list_, as<u32>(size_));
+    list_ += path;
+    ++count_;
+
+    std::string header;
+    addNumber(header, HEADER_BEGIN);
+    header += facts + path;
+    write({rAs<const u8*>(header.data()), header.size()});
+    write(content);
+}
+
+Result ZipWriter::finish() {
+    const u64 list_begin = size_;
+    std::string end = std::move(list_);
+    const auto list_size = as<u32>(end.size());
+    addNumber(end, END_BEGIN);
+    addNumber<u32>(end, 0);  // The first disk
+    addNumber(end, count_);
+    addNumber(end, count_);
+    addNumber(end, list_size);
+    addNumber(end, as<u32>(list_begin));
+    addNumber<u16>(end, 0);  // No comment
+    write({rAs<const u8*>(end.data()), end.size()});
+    file_.close();
+    return file_ ? Result::OK : Result::FAILED_TO_WRITE;
+}
+
+u64 ZipWriter::sizeWith(std::string_view path, u64 content_size) const {
+    const u64 size = size_ + HEADER_SIZE + path.size() + content_size + list_.size() + ENTRY_SIZE + path.size() + END_SIZE;
+    return count_ < max<u16>() ? size : max<u64>();
+}
+
+void ZipWriter::write(std::span<const u8> bytes) {
+    file_.write(rAs<const char*>(bytes.data()), as<std::streamsize>(bytes.size()));
+    size_ += bytes.size();
 }
 }  // namespace mle

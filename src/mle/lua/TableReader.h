@@ -72,7 +72,7 @@ class TableReader final {
     TableReader(const sol::object& table, std::string name);
     ~TableReader() = default;
 
-    /// This key has to be there.
+    /// This key has to be there. "[1]" is the first value of a list.
     template <typename T>
     void req(std::string_view key, T& out, const Limits& limits = {}) {
         const auto v = get(key);

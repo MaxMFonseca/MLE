@@ -8,6 +8,11 @@ struct Words {
     static constexpr std::string_view LUA = ".lua";
     static constexpr std::string_view PATCH = ".patch.lua";  ///< ui/Hud.patch.lua changes what ui/Hud.lua has made.
 
+    // For the cooker, see mle/cook. bow.glb.lua has the settings for bow.glb.
+    static constexpr std::string_view COOKED = ".cooked";
+    static constexpr std::string_view COOK_RULES = "cook.lua";
+    static constexpr std::string_view SHARED = "shared/";  ///< A folder with the pictures of all models in a folder of cooked files
+
     // Names of layers. cmake/MLEResources.cmake writes the first three into the layers.txt next to a program.
     static constexpr std::string_view ENGINE = "mle";
     static constexpr std::string_view GAME = "game";

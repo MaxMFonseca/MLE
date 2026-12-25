@@ -131,6 +131,12 @@ std::string_view endingOf(std::string_view name) {
     return point == std::string_view::npos ? std::string_view{} : name.substr(point);
 }
 
+/// weapons/bow.glb for weapons/bow.glb.lua, which has the settings for it, and nothing for other files. No module has a dot in its name.
+std::string_view ownerOf(std::string_view name) {
+    const auto owner = name.ends_with(Words::LUA) ? withoutEnding(name, Words::LUA) : std::string_view{};
+    return owner.substr(owner.rfind('/') + 1).contains('.') ? owner : std::string_view{};
+}
+
 /// "weapons/bob_frost_bow.lua" and "bob_frost/ice.png" are new files of bob_frost.
 bool isMarkedAsNew(std::string_view name, std::string_view id) {
     return std::ranges::any_of(split(name, '/'), [&](std::string_view part) {
@@ -378,8 +384,14 @@ std::string Mods::checkFile(std::span<const Files::File> files, usize i, const K
         const auto target = fmt::format("{}{}", withoutEnding(file.name, Words::PATCH), Words::LUA);
         return Files::i().has(target) ? std::string{} : fmt::format("{}: {}", file.label, Files::i().whyMissing(target, file.layer));
     }
-    if (mod == nullptr || (!file.name.contains('/') && !file.name.ends_with(Words::LUA))) {
+    if (mod == nullptr || file.name == Words::COOK_RULES || (!file.name.contains('/') && !file.name.ends_with(Words::LUA))) {
         return {};  // Nobody looks at mod.txt, a picture for the menu or something to read.
+    }
+    if (file.isMadeByTool() && file.name.starts_with(Words::SHARED)) {
+        return {};  // The cooker has made up this name.
+    }
+    if (const auto owner = ownerOf(file.name); !owner.empty()) {
+        return Files::i().has(owner) ? std::string{} : fmt::format("{}: {}", file.label, Files::i().whyMissing(owner));
     }
     return files.size() > 1 ? checkReplacement(files, i, *mod) : checkNewFile(file, *mod, known, is_first);
 }

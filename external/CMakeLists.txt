@@ -29,6 +29,16 @@ target_compile_definitions(mle_external_core INTERFACE ENTT_NOEXCEPTION)
 # stb: images, fonts, OGG, and unpacking of zip files
 target_include_directories(mle_external_core SYSTEM INTERFACE stb)
 
+# For cooking, with the same options as src/mle/cook. Without the optimiser it would take minutes, so a debug build has it too.
+# cgltf: reads glTF. meshoptimizer: levels of detail and the order of triangles. bc7enc: compresses pictures
+target_include_directories(mle_external_core SYSTEM INTERFACE cgltf)
+add_subdirectory(meshoptimizer SYSTEM)
+target_compile_options(meshoptimizer PRIVATE -ffp-contract=off $<$<CONFIG:Debug>:-O2>)
+add_library(bc7enc STATIC bc7enc/bc7enc.c)
+target_include_directories(bc7enc SYSTEM INTERFACE bc7enc)
+target_compile_options(bc7enc PRIVATE -w -ffp-contract=off $<$<CONFIG:Debug>:-O2>)
+target_link_libraries(mle_external_core INTERFACE meshoptimizer bc7enc)
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # std::stacktrace, and std::atomic of 16 bytes
   target_link_libraries(mle_external_core INTERFACE stdc++exp atomic)

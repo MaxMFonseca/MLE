@@ -4,7 +4,8 @@
 #   file(GLOB_RECURSE sources CONFIGURE_DEPENDS "src/*.cpp")
 #   mle_add_game(MyGame SOURCES ${sources} RES res DLC dlc/ice)
 #
-# Builds build/<preset>/bin/MyGame/MyGame, which reads its files where they are. A folder for players, without a build folder and sources:
+# Builds build/<preset>/bin/MyGame/MyGame, which reads its files where they are. Models and pictures are cooked for it, see mle_cook(). A folder
+# for players, without a build folder and sources:
 #
 #   cmake --install build/release --prefix MyGame-1.0                       with --component MyGame when the project has several games
 function(mle_add_game name)

@@ -34,3 +34,15 @@
 	path = external/VulkanMemoryAllocator
 	url = https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator
 	shallow = true
+[submodule "external/cgltf"]
+	path = external/cgltf
+	url = https://github.com/jkuhlmann/cgltf
+	shallow = true
+[submodule "external/meshoptimizer"]
+	path = external/meshoptimizer
+	url = https://github.com/zeux/meshoptimizer
+	shallow = true
+[submodule "external/bc7enc"]
+	path = external/bc7enc
+	url = https://github.com/richgel999/bc7enc
+	shallow = true

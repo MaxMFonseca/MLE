@@ -1,10 +1,13 @@
 #include <gtest/gtest.h>
 
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "mle/cook/File.h"
 #include "mle/core/Core.h"
+#include "mle/core/FileName.h"
 #include "mle/lua/Fn.h"
 #include "mle/lua/TableReader.h"
 
@@ -21,8 +24,14 @@ std::string expected_weapons_;
 
 struct Weapon {
     i32 damage = 0;
+    std::optional<FileName> model;
+    std::optional<FileName> icon;
 
-    void read(lua::TableReader& r) { r.req("damage", damage); }
+    void read(lua::TableReader& r) {
+        r.req("damage", damage);
+        r.opt("model", model);
+        r.opt("icon", icon);
+    }
 };
 
 struct GameData {
@@ -74,6 +83,17 @@ TEST_F(Game, HasAllOfItsFiles) {
         }
     }
     EXPECT_TRUE(Files::i().has("shaders/flash.frag"));
+
+    const auto& bow = data_r->weapons.at("bow");
+    const auto cooked = [](const std::optional<FileName>& name) { return Files::i().read(name->file()).value_or(Bytes{}); };
+    const auto icon = cooked(bow.icon);
+    const auto icon_r = cook::File::open(icon);
+    ASSERT_TRUE(icon_r.has_value()) << icon_r.error();
+    EXPECT_EQ(std::get<cook::TextureInfo>(icon_r->parts()[0].info).width, 16U) << "cook.lua wants this.";
+    const auto model = cooked(bow.model);
+    const auto model_r = cook::File::open(model);
+    ASSERT_TRUE(model_r.has_value()) << model_r.error();
+    EXPECT_NE(model_r->find("Bow", cook::Kind::MESH), nullptr);
 }
 
 /// Whatever a script calls in a wrong way, there is a message with the line and with what is wrong, and the game goes on.

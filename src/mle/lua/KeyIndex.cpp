@@ -592,6 +592,18 @@ std::set<usize> KeyIndex::entriesOf(std::span<const std::string> path, usize& st
     return ret;
 }
 
+std::vector<TextInCode> findTexts(std::string_view source) {
+    const auto tokens = Lexer{source}.run();
+    const auto is_join = [&](usize i) { return i < tokens.size() && tokens[i].type == Token::Type::OTHER && tokens[i].text == ".."; };
+    std::vector<TextInCode> ret;
+    for (usize i = 0; i < tokens.size(); ++i) {
+        if (tokens[i].type == Token::Type::TEXT) {
+            ret.push_back({.text = std::string{tokens[i].text}, .line = tokens[i].line, .is_begin = is_join(i + 1), .is_end = i > 0 && is_join(i - 1)});
+        }
+    }
+    return ret;
+}
+
 std::vector<std::string> splitPath(std::string_view path) {
     std::vector<std::string> names;
     while (!path.empty()) {

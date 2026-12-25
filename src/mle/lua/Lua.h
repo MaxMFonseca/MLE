@@ -39,6 +39,9 @@ class Lua final {
 
     /// Also runs the files mle/utils.lua and mle/colors.lua of the engine.
     void init();
+    /// Instead of init(), for files that are not in Files, like the settings of a tool: there is only runFile(), and scripts have nothing but
+    /// Lua itself. Mistakes are not logged, because the tool shows errors(). Every thread may have such a state.
+    void initAlone();
 
     /// What the file <name>.lua returns, or what it has written into Data. It only runs the first time.
     /// Lua has this function too, and try_require(name), which returns nil when there is no such file. require_all("weapons", "enemies") runs
@@ -47,6 +50,8 @@ class Lua final {
 
     /// Runs some code and returns its value: "1 + 2" and "return 1 + 2" are both 3.
     Expected<sol::object> run(const std::string& code);
+    /// Runs the text of a file that is not in Files, after initAlone(). When a TableReader finds a mistake in its value, it knows the line.
+    Expected<sol::object> runFile(const std::string& file, std::string_view code);
 
     /// Runs the modules of these files again, and all modules that this concerns, so everything is as after a new start. Returns the files
     /// that have worked.
@@ -273,6 +278,8 @@ class Lua final {
     std::set<std::string> logged_;                      // All that were in errors_ since the last reload
     detail::LogLimiter more_errors_;                    // For those that have no place in there
     std::map<std::string, lua::KeyIndex> key_indexes_;  // By file. Made for its first message, so they cost nothing without mistakes.
+
+    bool alone_ = false;
 
     bool collecting_ = false;
     usize next_collection_ = 0;  // Heap size

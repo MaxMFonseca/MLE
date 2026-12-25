@@ -361,6 +361,28 @@ TEST_F(TableReaderTest, SomethingThatIsNoTableHasOneMistake) {
     EXPECT_FALSE(lua::read<Weapon>(sol::object{}, "bow").has_value());
 }
 
+TEST_F(TableReaderTest, ReadsListsWithAPlaceForEachValue) {
+    struct Event {
+        f32 time = 0.0F;
+        std::string name;
+
+        void read(lua::TableReader& r) {
+            r.req("[1]", time, {.min = 0});
+            r.req("[2]", name);
+        }
+    };
+    write("events", "return {\n    { 0.5, 'hit' },\n    { 'hit', 0.5 },\n    { 1 },\n}");
+    const auto events_r = lua::read<std::vector<Event>>(*lua_.require("events"));
+    ASSERT_TRUE(events_r.has_value());
+    EXPECT_EQ(events_r->at(0).time, 0.5F);
+    EXPECT_EQ(events_r->at(0).name, "hit");
+    EXPECT_EQ(takeErrors(), (Errors{
+                                "events.lua:3: [2][1]: expected a number, got \"hit\"",
+                                "events.lua:3: [2][2]: expected a text, got 0.5",
+                                "events.lua:4: [3][2]: this key has to be there",
+                            }));
+}
+
 TEST_F(TableReaderTest, AStructWithAMistakeKeepsItsDefault) {
     struct Bow {
         Attack main{.damage = 5, .delay = 2};

@@ -269,6 +269,9 @@ TEST(Mods, NamesOfNewFiles) {
     w.mod("bob", "preview.png", "");
     w.mod("bob", "textures/source.blend", "");
     w.mod("bob", ".git/config", "");
+    w.mod("bob", "cook.lua", "return {}\n");
+    w.mod("bob", "textures/logo.png.lua", "return {}\n");  // Settings for his logo.png
+    w.mod("bob", "shared/0123456789abcdef.cooked", "");
     w.start();
     const std::string of_game = "game/mle/colour.patch.lua: there is no file \"mle/colour.lua\", did you mean \"mle/colors.lua\"?\n";
     EXPECT_EQ(w.problems(), of_game);
@@ -281,6 +284,7 @@ TEST(Mods, NamesOfNewFiles) {
     w.mod("bob", "nowhere/bob_x.png", "");
     w.mod("bob", "x.lua", "return 1\n");
     w.mod("bob", "textures/colors.patch.lua", "");
+    w.mod("carl", "textures/lgo.png.lua", "return {}\n");
     w.mod("anna", "Textures/logo.png", "");  // Not bob, because on Windows this is his folder textures.
     w.start();
     EXPECT_EQ(w.problems(), of_game +
@@ -291,7 +295,8 @@ TEST(Mods, NamesOfNewFiles) {
                                 "mods/bob/nowhere/bob_x.png: the game has no folder \"nowhere\"\n"
                                 "mods/bob/texture/bob_x.png: the game has no folder \"texture\", did you mean \"textures\"?\n"
                                 "mods/bob/textures/Other.png: there is no file \"textures/Other.png\", did you mean \"textures/other.png\"? A new file needs "
-                                "the id of the mod in its name, like textures/bob_Other.png (and 3 more like this in the same folder)\n");
+                                "the id of the mod in its name, like textures/bob_Other.png (and 3 more like this in the same folder)\n"
+                                "mods/carl/textures/lgo.png.lua: there is no file \"textures/lgo.png\", did you mean \"textures/logo.png\"?\n");
 }
 
 /// The editor of Windows adds a .txt that nobody sees, and many programs write .PNG.

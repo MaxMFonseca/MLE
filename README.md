@@ -50,6 +50,12 @@ Linux is the main development platform. Windows is supported through Clang and t
 - A mod replaces files, or changes what they have made with a few lines of Lua. Many mods can change the same weapon.
 - A broken mod never stops the game: it counts as if it was not there, and the message names the mod, the file and the line.
 
+### Models and pictures
+
+- glTF, PNG and JPEG files are cooked into what a graphics card reads: compressed pictures with all their mips, meshes with levels of detail, skeletons, sampled clips and materials.
+- Every build cooks what has changed. A game with thousands of files where nothing has changed takes a few hundredths of a second.
+- <code>MLECook check</code> finds names of files, clips and models in Lua files that do not exist.
+
 ### Graphics
 
 - Vulkan 1.3 with one queue for graphics and compute, and a second one for uploads on cards that have it.
@@ -158,7 +164,7 @@ file(GLOB_RECURSE sources CONFIGURE_DEPENDS "src/*.cpp")
 mle_add_game(MyGame SOURCES ${sources} RES res)
 ~~~
 
-<code>mle_add_game</code> links the engine, compiles the shaders below <code>res</code> and writes a <code>layers.txt</code> next to the executable, which is <code>build/&lt;preset&gt;/bin/MyGame/MyGame</code>. It says where the files are, so nothing is copied, and a changed file is in the running game after half a second. A folder for players: <code>cmake --install build/release --prefix MyGame-1.0</code>. The commands above work there too, after <code>source external/MLE/scripts/envsetup.sh</code> (<code>mle_test</code> once the game has tests). The whole <code>main</code> is:
+<code>mle_add_game</code> links the engine, compiles the shaders and cooks the models and pictures below <code>res</code>, and writes a <code>layers.txt</code> next to the executable, which is <code>build/&lt;preset&gt;/bin/MyGame/MyGame</code>. It says where the files are, so nothing is copied, and a changed file is in the running game after half a second, a model or picture after the next build. A folder for players: <code>cmake --install build/release --prefix MyGame-1.0</code>. The commands above work there too, after <code>source external/MLE/scripts/envsetup.sh</code> (<code>mle_test</code> once the game has tests). The whole <code>main</code> is:
 
 ~~~cpp
 #include "mle/Engine.h"
@@ -335,12 +341,62 @@ menu_ = Input::i().pushContext("menu", input::Context::EXCLUSIVE);
 
 A key goes to the topmost context that has a binding for it. The engine has the contexts <code>ui</code> for menus and <code>engine</code> for the terminal in <code>mle/input.lua</code>, and the file of a game can replace single actions of them. Mods change keys in <code>input.patch.lua</code>. Each action is a setting that the player can change: <code>input.game.dash = enter, pad:b</code>. <code>Input::capture()</code> waits for the next key, <code>bindings()</code>, <code>rebind()</code>, <code>conflicts()</code> and <code>reset()</code> are for the rest of such a screen, and scripts have the same functions in <code>C.input</code>.
 
+### Models and pictures
+
+The build makes <code>enemies/wolf.glb.cooked</code> from <code>enemies/wolf.glb</code> in the folder <code>build/cooked</code>, which all presets share. The preset <code>release</code> compresses the pictures again with the best quality, which takes minutes for a whole game. Nobody writes that ending: for the game, both are the file <code>enemies/wolf.glb</code>. What is inside of a file has a name behind a <code>#</code>, like the clip <code>enemies/wolf.glb#Run</code>. The pictures of models are in the folder <code>shared</code> there, each one once, also when a hundred models have it.
+
+In the engine z is up. The cooker turns models, so export them as every program does, with y up and the front along z: in the game they stand on the ground and look along -y, as in Blender.
+
+Rules for many files are in <code>res/cook.lua</code>. For each value, the first line counts that matches a file and has it:
+
+~~~lua
+return {
+    { match = "enemies/**.glb", triangles = 4000, max_texture = 1024 },
+    { match = "ui/**.png", format = "rgba8", mips = false },
+    { match = "terrain/*_normal.png", use = "normal" },
+}
+~~~
+
+| Setting | What it does |
+|---|---|
+| <code>triangles</code> | The most that a mesh may have |
+| <code>lods</code> | Levels of detail, 1 to 4 |
+| <code>max_texture</code> | The most pixels that a side of a picture may have |
+| <code>mips</code> | <code>false</code> for pictures that are always shown in their own size |
+| <code>format</code> | <code>"compressed"</code>, or <code>"rgba8"</code> where one sees the blocks |
+| <code>use</code> | What a picture file is for: <code>"color"</code>, <code>"normal"</code>, <code>"data"</code> or <code>"mask"</code>. In a model, its materials say this |
+| <code>premultiplied</code> | <code>false</code> leaves the colors of a picture file as they are, instead of multiplying them with alpha |
+
+A file next to a model has settings for this one only, and what the model itself cannot say:
+
+~~~lua
+-- res/enemies/wolf.glb.lua
+return {
+    triangles = 8000,
+    clips = { Bite = { loop = false, events = { { 0.42, "bite" } } } },
+    sockets = { mouth = { joint = "Head", position = { 0, 0.1, 0.2 }, rotation = { 0, 180, 0 } } },
+}
+~~~
+
+A socket without a <code>joint</code> belongs to the whole model, like the tip of a sword. Its numbers are in the axes of the file, so y is up there.
+
+The program that does it is <code>build/&lt;preset&gt;/bin/MLECook/MLECook</code>. It can do more:
+
+~~~bash
+MLECook list build/cooked/MyGame/game/enemies/wolf.glb.cooked    # clips, joints, triangles, sizes
+MLECook check build/debug/bin/MyGame/layers.txt                  # names in Lua files that lead to nothing
+MLECook pack res build/cooked/MyGame/game build/release/shaders/MyGame_game_shaders --out game.zip
+~~~
+
+The zip file can take the place of a folder in <code>layers.txt</code>, and has everything but the sources.
+
 ## Repository map
 
 ~~~text
 src/mle/
   audio/      Events, music, buses, mixer, streams, sound files, and sound cards
   client/     Main loop and game layers
+  cook/       Turns glTF, PNG and JPEG files into what the graphics card reads: textures, meshes, skeletons, clips
   core/       Startup, folders, files, mods, logging, crash reports, settings, saves, jobs, and profiler
   game/       Helpers for top-down games
   gpu/        Vulkan device, memory, uploads, frames, images by number, and pipelines
@@ -350,6 +406,7 @@ src/mle/
   utils/      Shared containers and utilities
   window/     SDL3 window, displays, and gamepads
 
+tools/        MLECook, the program around src/mle/cook
 res/          Lua files, shaders, fonts, and textures of the engine, all in mle/
 tests/Unit/   Logic tests, no window needed
 tests/Gpu/    Tests of the graphics code, no window needed
@@ -357,7 +414,7 @@ tests/Stress/ Damaged files, many threads, and times
 tests/Engine/ Tests that start the engine
 tests/Game/   A small game and its release
 tests/Listen/ A program that plays your music in both sound formats
-cmake/        Build functions: shaders, layers, releases, LuaJIT, games
+cmake/        Build functions: shaders, cooked files, layers, releases, LuaJIT, games
 scripts/      Short commands around the CMake presets
 docs/         Code style, and settings for Doxygen
 ~~~

@@ -3,6 +3,7 @@
 #include <thread>
 
 #include "LuaTest.h"
+#include "World.h"
 #include "mle/core/Logger.h"
 #include "mle/lua/TableReader.h"
 
@@ -444,4 +445,30 @@ TEST_F(LuaTest, WithEnoughTimeNothingIsFreedWhileAScriptRuns) {
         ASSERT_GT(lua_.heapSize(), before + 64'000) << "after " << i;
         lua_.collectGarbage(1h);
     }
+}
+
+/// For tools, which have no Files and no log
+TEST(LuaAlone, RunsTextsOfFiles) {
+    Lua lua;
+    lua.initAlone();
+    const Log log;
+    const auto value_r = lua.runFile("tools/a.lua", "local function double(x) return x * 2 end\nreturn { size = double(4),\n    name = 5 }");
+    ASSERT_TRUE(value_r.has_value());
+    lua::TableReader reader{*value_r, "a"};
+    int size = 0;
+    std::string name;
+    reader.req("size", size);
+    reader.req("name", name);
+    EXPECT_FALSE(reader.finish());
+    EXPECT_EQ(size, 8);
+    EXPECT_FALSE(lua.runFile("b.lua", "return 1 +").has_value());
+    EXPECT_FALSE(lua.runFile("c.lua", "return try_require('a')").has_value());
+    std::vector<std::string> errors;
+    std::ranges::transform(lua.errors(), std::back_inserter(errors), [](const auto& error) { return error.substr(0, error.find('\n')); });
+    EXPECT_EQ(errors, (std::vector<std::string>{
+                          "tools/a.lua:3: a.name: expected a text, got 5",
+                          "b.lua:1: unexpected symbol near '<eof>'",
+                          "c.lua:1: there is no global \"try_require\"",
+                      }));
+    EXPECT_EQ(log.text(), "");
 }

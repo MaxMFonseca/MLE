@@ -18,7 +18,7 @@ namespace mle {
 namespace {
 /// A tool makes ui/rect.frag.spv from ui/rect.frag. Both are the file ui/rect.frag, in another form. The one who loads it knows them by
 /// their first bytes.
-constexpr std::array<std::string_view, 1> MADE_BY_TOOLS{".spv"};
+constexpr std::array<std::string_view, 2> MADE_BY_TOOLS{".spv", Words::COOKED};
 
 std::string_view withoutToolEnding(std::string_view path) {
     for (const auto ending : MADE_BY_TOOLS) {

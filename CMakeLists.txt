@@ -33,13 +33,21 @@ include(MLEGame)
 add_subdirectory(external EXCLUDE_FROM_ALL)  # Builds only what the engine needs of it, and nothing of it gets into a release.
 
 # MLECore: no window, no Vulkan, no audio. Tools and fast tests need only this one.
-set(MLE_CORE_DIRS core utils math lua game)
+set(MLE_CORE_DIRS core utils math lua game cook)
 
 file(GLOB_RECURSE MLE_SOURCES CONFIGURE_DEPENDS "src/mle/*.cpp" "src/mle/*.h")
 set(MLE_CORE_SOURCES ${MLE_SOURCES})
 list(JOIN MLE_CORE_DIRS "|" MLE_CORE_REGEX)
 list(FILTER MLE_CORE_SOURCES INCLUDE REGEX "/src/mle/(${MLE_CORE_REGEX})/")
 list(REMOVE_ITEM MLE_SOURCES ${MLE_CORE_SOURCES})
+
+# Without the optimiser, cooking a game takes minutes. And a * b + c has to be the same everywhere, also where the processor can do it in one
+# step. Precompiled headers do not work with other options.
+set(MLE_FAST_SOURCES ${MLE_CORE_SOURCES})
+list(FILTER MLE_FAST_SOURCES INCLUDE REGEX "/src/mle/(cook/.*|utils/(StbImpl|Hash))\\.cpp$")
+set_source_files_properties(${MLE_FAST_SOURCES} PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;$<$<CONFIG:Debug>:-O2>" SKIP_PRECOMPILE_HEADERS ON)
+# In a damaged picture, stb copies zero bytes to nowhere, which harms nobody.
+set_property(SOURCE src/mle/utils/StbImpl.cpp APPEND PROPERTY COMPILE_OPTIONS -fno-sanitize=nonnull-attribute)
 
 add_library(MLECore STATIC ${MLE_CORE_SOURCES})
 target_include_directories(MLECore PUBLIC src res)  # In res are headers that shaders include too.
@@ -63,6 +71,8 @@ mle_precompile(MLE Pch.h)
 set_source_files_properties(src/mle/external/MiniaudioImpl.cpp src/mle/external/QoaImpl.cpp src/mle/external/StbVorbisImpl.cpp
   PROPERTIES COMPILE_OPTIONS "-O2;-fwrapv;-fno-sanitize=float-cast-overflow" SKIP_PRECOMPILE_HEADERS ON)
 set_source_files_properties(src/mle/audio/Dsp.cpp PROPERTIES COMPILE_OPTIONS "-O2" SKIP_PRECOMPILE_HEADERS ON)
+
+add_subdirectory(tools/MLECook EXCLUDE_FROM_ALL)  # Every game needs it for its build.
 
 if(MLE_BUILD_TESTS)
   enable_testing()

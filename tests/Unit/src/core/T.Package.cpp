@@ -81,6 +81,29 @@ TEST(Package, AFolderAndAZipFileAreTheSame) {
     EXPECT_EQ(describe(dir / "files.zip"), expected);
 }
 
+TEST(Package, MakesZipFiles) {
+    const TempDir dir;
+    const auto lines = manyLines(500);
+    ZipWriter zip{dir / "files.zip"};
+    const u64 expected_size = zip.sizeWith("weapons/bow.lua", lines.size());
+    zip.add("weapons/bow.lua", {rAs<const u8*>(lines.data()), lines.size()});
+    EXPECT_EQ(zip.sizeWith("a.txt", 0), expected_size + 30 + 5 + 46 + 5);
+    zip.add("a.txt", {});
+    EXPECT_EQ(zip.finish(), Result::OK);
+    EXPECT_EQ(describe(dir / "files.zip"), fmt::format("a.txt: \nweapons/bow.lua: {}\n", lines));
+    EXPECT_EQ(std::filesystem::file_size(dir / "files.zip"), expected_size + 30 + 5 + 46 + 5);
+
+    // Music is read in parts.
+    const auto package_r = listPackage(dir / "files.zip");
+    auto file_r = openPackedFile(dir / "files.zip", package_r->files[1]);
+    ASSERT_TRUE(file_r.has_value());
+    Bytes some(6);
+    EXPECT_EQ(file_r->read(7, some), 6U);
+    EXPECT_EQ(std::string(some.begin(), some.end()), "line 1");
+
+    EXPECT_EQ(ZipWriter{dir / "not/there.zip"}.finish(), Result::FAILED_TO_WRITE);
+}
+
 TEST(Package, ReadsWhatARealProgramHasMade) {
     const TempDir dir;
     save(dir / "real.zip", Zip::real());
@@ -302,9 +325,10 @@ TEST(Package, DoesNotFollowLinksToFolders) {
     std::filesystem::create_symlink(dir / "files/a/x.txt", dir / "files/link.txt");
     std::filesystem::create_symlink(dir / "nowhere", dir / "files/broken.txt");
     std::filesystem::create_symlink("loop.txt", dir / "files/loop.txt");
-    EXPECT_EQ(
-        describe(dir / "files"),
-        "a/x.txt: x\nlink.txt: x\na/circle is a link to a folder, and MLE does not follow links\nout is a link to a folder, and MLE does not follow links");
+    EXPECT_EQ(describe(dir / "files"),
+              fmt::format("a/x.txt: x\nlink.txt: x\na/circle is a link to a folder, and MLE does not follow links\nloop.txt cannot be opened: {}\n"
+                          "out is a link to a folder, and MLE does not follow links",
+                          std::make_error_code(std::errc::too_many_symbolic_link_levels).message()));
     // The folder itself may be a link, so that somebody can work on a mod elsewhere.
     std::filesystem::create_directory_symlink(dir / "secret", dir / "link");
     EXPECT_EQ(describe(dir / "link"), "secret.txt: secret\n");
@@ -339,7 +363,9 @@ TEST(Package, SaysWhatNobodyMayRead) {
     save(dir / "files/secret.txt", "secret");
     save(dir / "files/locked/x.txt", "x");
     save(dir / "all/x.txt", "x");
+    save(dir / "names/x.txt", "x");
     save(dir / "x.zip", Zip::real());
+    std::filesystem::permissions(dir / "names", std::filesystem::perms::owner_read);
     for (const auto* name : {"files/secret.txt", "files/locked", "all", "x.zip"}) {
         std::filesystem::permissions(dir / name, NONE);
     }
@@ -347,10 +373,13 @@ TEST(Package, SaysWhatNobodyMayRead) {
         const WithoutRootRights rights;
         EXPECT_EQ(describe(dir / "files"), "open.txt: open\nsecret.txt: FAILED_TO_OPEN\nlocked/ cannot be opened: Permission denied");
         EXPECT_EQ(describe(dir / "all"), "this folder cannot be opened: Permission denied");
+        EXPECT_EQ(describe(dir / "names"), "x.txt cannot be opened: Permission denied") << "Only the names of its files";
         EXPECT_EQ(describe(dir / "x.zip"), "this file cannot be opened");
+        EXPECT_EQ(listPackage(dir / "files")->unread, "locked/ cannot be opened: Permission denied");
     }
     std::filesystem::permissions(dir / "files/locked", std::filesystem::perms::owner_all);
     std::filesystem::permissions(dir / "all", std::filesystem::perms::owner_all);
+    std::filesystem::permissions(dir / "names", std::filesystem::perms::owner_all);
 }
 
 /// For example a folder in the network
