@@ -20,6 +20,7 @@ function(mle_test_properties)
 endfunction()
 
 add_subdirectory(Unit)    # Logic. Needs no window, no graphics card and no sound card.
+add_subdirectory(Gpu)     # The graphics card without a window. Every message of the Vulkan validation layer is a failure.
 add_subdirectory(Stress)  # Damaged files, many threads, and times to look at. Needs seconds.
 add_subdirectory(Engine)  # Starts the whole engine.
 add_subdirectory(Game)    # A small game, as others make them. Also what players get.

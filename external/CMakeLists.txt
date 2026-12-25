@@ -47,11 +47,8 @@ endif()
 add_subdirectory(SDL SYSTEM)
 target_link_libraries(mle_external INTERFACE SDL3::SDL3)
 
-# Vulkan and VMA: graphics
-find_package(Vulkan REQUIRED)
-find_path(VMA_INCLUDE_DIR vk_mem_alloc.h HINTS ${Vulkan_INCLUDE_DIR}/vma REQUIRED)
-target_link_libraries(mle_external INTERFACE Vulkan::Vulkan)
-target_include_directories(mle_external SYSTEM INTERFACE ${VMA_INCLUDE_DIR})
+# Vulkan headers and VMA: graphics. Nothing links to Vulkan, the engine loads it when it starts.
+target_include_directories(mle_external SYSTEM INTERFACE Vulkan-Headers/include VulkanMemoryAllocator/include)
 
 # SPIRV-Reflect: reads shader interfaces
 set(SPIRV_REFLECT_STATIC_LIB ON CACHE BOOL "" FORCE)

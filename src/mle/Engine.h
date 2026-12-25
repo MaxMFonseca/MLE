@@ -2,10 +2,12 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 #include "mle/audio/AudioEngine.h"
 #include "mle/client/Client.h"
 #include "mle/core/Core.h"
+#include "mle/gpu/Gpu.h"
 #include "mle/window/UserInputManager.h"
 #include "mle/window/Window.h"
 
@@ -15,19 +17,26 @@ class Engine final {
   public:
     MLE_NO_COPY_MOVE(Engine)
 
-    explicit Engine(const Core::CI& ci) :
-        core_(ci) {}
+    explicit Engine(const Core::CI& ci);
     ~Engine() = default;
 
+    /// False when this computer cannot draw the game. Then nothing after Gpu has started, and Gpu::error() tells the player why.
+    [[nodiscard]] bool running() const { return rest_.has_value(); }
+
   private:
+    struct Rest {
+        ServiceScope<UserInputManager> input;
+        ServiceScope<AudioEngine> audio;
+        ServiceScope<Client> client;
+    };
+
     Core core_;
     ServiceScope<Window> window_;
-    ServiceScope<UserInputManager> input_;
-    ServiceScope<AudioEngine> audio_;
-    ServiceScope<Client> client_;
+    ServiceScope<Gpu> gpu_;
+    std::optional<Rest> rest_;
 };
 
-/// Runs a game until it is closed. This is all a main() needs:
+/// Runs a game until it is closed, or tells the player why it cannot run. This is all a main() needs:
 ///
 /// int main(int argc, char** argv) {
 ///     return mle::run({.argc = argc, .argv = argv, .org = "Me", .name = "MyGame"}, [] { return std::make_unique<MyLayer>(); });

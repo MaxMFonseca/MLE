@@ -41,6 +41,13 @@ Linux is the main development platform. Windows is supported through Clang and t
 - A mod replaces files, or changes what they have made with a few lines of Lua. Many mods can change the same weapon.
 - A broken mod never stops the game: it counts as if it was not there, and the message names the mod, the file and the line.
 
+### Graphics
+
+- Vulkan 1.3 with one queue for graphics and compute, and a second one for uploads on cards that have it.
+- Memory for each frame, and images and buffers that any thread can destroy at any time.
+- Uploads from any thread and of any size, while frames run.
+- Checks of the graphics card with clear messages for players, and a report for support.
+
 ### Window, input and audio
 
 - SDL3 window, keyboard, mouse and text input.
@@ -49,12 +56,13 @@ Linux is the main development platform. Windows is supported through Clang and t
 ### Tests
 
 - <code>Unit</code> tests for the logic, which need no window or graphics card, and <code>Engine</code> tests that start the whole engine.
+- <code>Gpu</code> tests for the graphics code. They need no window, run on a software driver too, and every message of the Vulkan validation layer is a failure.
 - <code>Stress</code> tests with thousands of damaged files, with many threads, and with times to look at.
 - A small <code>Game</code> that is built and installed like every other one.
 
 ## Building
 
-You need Git, CMake 3.25 or newer, Ninja, Clang 19 or newer, the Vulkan SDK (with <code>glslangValidator</code> and VMA) and OpenAL. Linux also needs GNU Make for LuaJIT and the [development packages for SDL](https://github.com/libsdl-org/SDL/blob/main/docs/README-linux.md#build-dependencies); Windows needs Visual Studio with the C++ workload.
+You need Git, CMake 3.25 or newer, Ninja, Clang 19 or newer, the Vulkan SDK (for <code>glslangValidator</code> and the validation layer) and OpenAL. Linux also needs GNU Make for LuaJIT and the [development packages for SDL](https://github.com/libsdl-org/SDL/blob/main/docs/README-linux.md#build-dependencies); Windows needs Visual Studio with the C++ workload.
 
 ### Linux
 
@@ -104,6 +112,8 @@ Settings and commands are given the same way:
 ~~~bash
 mle_run -n MyGame -- --log.level.stdout debug --lua "1 + 2"
 ~~~
+
+On a computer without a graphics card, <code>--gpu.software</code> lets the processor draw, which is very slow.
 
 Settings, saves, logs and crash reports are in one user folder. Programs started by <code>mle_run</code> use <code>build/&lt;preset&gt;/user</code>. A game started by a player uses the folder of the system, for example <code>~/.local/share/&lt;org&gt;/&lt;name&gt;</code> or <code>%APPDATA%\&lt;org&gt;\&lt;name&gt;</code>. The environment variable <code>MLE_USER_DIR</code> replaces it.
 
@@ -212,6 +222,7 @@ src/mle/
   audio/      OpenAL playback, streaming, buses, and voice allocation
   client/     Main loop and game layers
   core/       Startup, folders, files, mods, logging, crash reports, settings, saves, jobs, and profiler
+  gpu/        Vulkan device, memory, uploads, and frames
   lua/        LuaJIT state, reading of tables, and C++/Lua bindings
   math/       GLM-backed math and shapes
   utils/      Shared containers and utilities
@@ -219,6 +230,7 @@ src/mle/
 
 res/          Lua files, fonts, and textures of the engine, all in mle/
 tests/Unit/   Logic tests, no window needed
+tests/Gpu/    Tests of the graphics code, no window needed
 tests/Stress/ Damaged files, many threads, and times
 tests/Engine/ Tests that start the engine
 tests/Game/   A small game and its release

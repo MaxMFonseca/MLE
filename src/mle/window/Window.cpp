@@ -34,9 +34,12 @@ void Window::init() {
         MLE_W("SDL_GetCurrentVideoDriver returned null.");
     }
 
-    u32 flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE;
-
-    window_ = SDL_CreateWindow("MLE APP", 1366, 768, flags);
+    window_ = SDL_CreateWindow("MLE APP", 1366, 768, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
+    if (!window_) {
+        // Without Vulkan there is a window too, for the message that tells the player about it.
+        MLE_E("No window with Vulkan: {}", SDL_GetError());
+        window_ = SDL_CreateWindow("MLE APP", 1366, 768, SDL_WINDOW_RESIZABLE);
+    }
     if (!window_) {
         MLE_CRASH("SDL_CreateWindow failed: {}", SDL_GetError());
     }
