@@ -79,6 +79,7 @@ struct Shot {
     std::vector<Lamp> lamps{};
     bool shadow = false;
     vec2f heights{0.0F, 3.0F};
+    bool ambient = true;
 };
 /// All passes of a shot, up to the light
 struct Lit {

@@ -9,6 +9,9 @@
 #include "mle/shaders/direct.h"
 
 namespace mle {
+/// The light of a day. A number that makes no sense counts as none, or it would make everything black.
+[[nodiscard]] vec3f safeLight(const Color& color, f32 power);
+
 /// Light of the sun and the sky. For the unit of all powers see lightColor().
 struct Daylight {
     vec3f sun_dir{0.0F, 0.0F, 1.0F};  ///< To the sun, in any length
@@ -54,6 +57,7 @@ class DirectLight final {
         std::span<const Lamp> lamps{};
         std::optional<SunShadow> shadow{};  ///< Without one, the sun shines through everything.
         bool source = false;                ///< Somebody needs Out::source.
+        bool ambient = true;                ///< With the light of the sky, as if nothing was in its way. RadianceCascades have a better one.
     };
     struct Out {
         // Both have the size of the G-buffer.

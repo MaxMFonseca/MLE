@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <span>
 
@@ -22,6 +23,12 @@ enum class GiQuality : u8 { OFF, LOW, MEDIUM, HIGH };
 namespace mle::cascades {
 inline constexpr u32 MIN_SIDE = 64;           ///< Pixels of the visible picture.
 inline constexpr vec2u MAX_SIZE{7680, 4320};  ///< The same, either way up.
+/// Whether a visible picture can have this size
+[[nodiscard]] constexpr bool isPossible(vec2u size) {
+    const u32 wide = std::max(size.x, size.y);
+    const u32 narrow = std::min(size.x, size.y);
+    return narrow >= MIN_SIDE && wide <= MAX_SIZE.x && narrow <= MAX_SIZE.y;
+}
 inline constexpr u32 USUAL_ROWS = 270;        ///< Texels from the top to the bottom of the visible picture, more or less.
 inline constexpr u32 MOST_TEXELS = 210'000;   ///< In the visible picture. Very wide ones get larger texels instead.
 

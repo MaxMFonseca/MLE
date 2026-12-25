@@ -137,7 +137,8 @@ Lit drawLit(Graph& g, DirectLight& direct, const Stage& stage, const Shot& shot)
     if (shot.shadow) {
         shadow = stage.cast(g, view, {.sun_dir = shot.day.sun_dir, .heights = shot.heights});
     }
-    const auto light = direct.draw(g, {.gbuffer = gbuffer, .view = view, .day = shot.day, .lamps = shot.lamps, .shadow = shadow, .source = true});
+    const auto light =
+        direct.draw(g, {.gbuffer = gbuffer, .view = view, .day = shot.day, .lamps = shot.lamps, .shadow = shadow, .source = true, .ambient = shot.ambient});
     return {.view = view, .gbuffer = gbuffer, .light = light};
 }
 
@@ -216,6 +217,12 @@ std::vector<vec4f> Pixels::read(const GpuPoint& point) const {
             case Fmt::RGBA8:
             case Fmt::RGBA8_SRGB:
                 ret[i] = glm::unpackUnorm4x8(number(u32{}));
+                break;
+            case Fmt::RG8:
+                ret[i] = vec4f{glm::unpackUnorm2x8(number(u16{})), 0.0F, 1.0F};
+                break;
+            case Fmt::D32F:
+                ret[i] = vec4f{number(f32{}), 0.0F, 0.0F, 1.0F};
                 break;
             default:
                 ADD_FAILURE() << "nobody has needed " << fmt::format("{}", format_) << " so far";

@@ -335,6 +335,18 @@ TEST(DirectLight, TheGuardBandChangesNothing) {
     EXPECT_LE(different, 5U) << "only at edges, where one of the two rays can miss something";
 }
 
+// For whoever has better light from all around
+TEST(DirectLight, CanLeaveOutTheAmbientLight) {
+    Stage stage;
+    stage.ground({.albedo = {1.0F, 0.5F, 0.25F}, .occlusion = 0.5F, .emission = {0.0F, 0.0F, 0.25F}});
+    Shot shot{.day = {.sun_power = 0.0F, .sky_power = 1.0F}};
+    EXPECT_NEAR(photograph(stage, shot).at({80, 45}).r, 0.5F, 0.01F);
+    shot.ambient = false;
+    const vec4f without = photograph(stage, shot).at({80, 45});
+    EXPECT_EQ(without.r, 0.0F);
+    EXPECT_NEAR(without.b, 0.25F, 0.01F);
+}
+
 TEST(DirectLight, WhereNothingIsThePictureIsTransparent) {
     Stage stage;
     stage.ball({}, vec3f{2.0F});

@@ -1,6 +1,7 @@
 #include "RadianceCascades.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 #include "mle/gpu/Gpu.h"
@@ -31,7 +32,7 @@ void addOutside(CascadeData& data, const RadianceCascades::In& in, const Layout&
         const vec2f place = layout.toTexels(px);
         const f32 radius = 0.775F * std::max(0.01F, light.half_width) / data.texel_size;  // An even line that is as wide as a ball
         const f32 share = outsideShare(place, radius, layout.size);
-        if (!(share > 0.001F)) {
+        if (!(share > 0.001F) || !std::isfinite(light.intensity.r + light.intensity.g + light.intensity.b)) {
             continue;
         }
         const CascadeOutsideData one{.center = light.center, .tall = light.half_height, .intensity = light.intensity * share, .place = place};

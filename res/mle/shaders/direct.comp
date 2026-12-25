@@ -3,7 +3,7 @@
 #include "mle/light.glsl"
 #include "mle/shaders/direct.h"
 
-// Sun, lamps and constant ambient on everything in the images of GBuffer
+// Sun, lamps and, if somebody wants it, constant ambient on everything in the images of GBuffer
 
 MLE_PUSH(DirectLightPC, pc)
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -18,7 +18,7 @@ void main() {
         const vec3 pos = worldPos(pixel, depth);
         const Reflector r = reflector(s, normalize(view.eye - pos));
         const Light light = lightAt(r, pos);
-        lit = vec4(s.emission + shade(light, s, r) + ambient(s), 1);
+        lit = vec4(s.emission + shade(light, s, r) + (pc.ambient != 0 ? ambient(s) : vec3(0)), 1);
         source += diffuseColor(s) * light.diffuse;
     }
     mleStore(pc.lit, pixel, vec4(cleanLight(lit.rgb), lit.a));

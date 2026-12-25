@@ -35,12 +35,11 @@ f32 insideAverage(f32 to_border, f32 radius) {
 
 Result validate(const Layout::CI& ci) {
     const vec2u size = ci.visible;
-    const vec2u sorted{std::max(size.x, size.y), std::min(size.x, size.y)};
-    if (sorted.y < MIN_SIDE || sorted.x > MAX_SIZE.x || sorted.y > MAX_SIZE.y) {
+    if (!isPossible(size)) {
         MLE_E("Indirect light: a picture of {}x{} pixels isn't possible, only {}x{} to {}x{}", size.x, size.y, MIN_SIDE, MIN_SIDE, MAX_SIZE.x, MAX_SIZE.y);
         return Result::OUT_OF_RANGE;
     }
-    if (ci.guard > sorted.y) {
+    if (ci.guard > std::min(size.x, size.y)) {
         MLE_E("Indirect light: a guard band of {} pixels is more than the smaller side of the picture, {}x{}", ci.guard, size.x, size.y);
         return Result::OUT_OF_RANGE;
     }

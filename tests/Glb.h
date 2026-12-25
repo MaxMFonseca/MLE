@@ -168,6 +168,46 @@ inline Glb orc(u16 side = 30, vec2u picture = {100, 80}) {
     return glb;
 }
 
+/// A square with these corners in the axes of the engine, against the clock when somebody looks at its front
+struct Square {
+    vec3f middle;
+    vec3f right;  // From the middle to the side, for u
+    vec3f down;   // For v
+};
+/// Adds them with a material of their own, the members of its JSON, and returns the primitive for a mesh.
+inline std::string addSquares(Glb& glb, const std::vector<Square>& list, std::string_view material) {
+    std::vector<vec3f> positions;
+    std::vector<vec3f> normals;
+    std::vector<vec2f> uvs;
+    std::vector<u16> indices;
+    for (const auto& [middle, right, down] : list) {
+        const auto first = positions.size();
+        for (const vec2f at : {vec2f{0, 0}, {0, 1}, {1, 1}, {1, 0}}) {
+            positions.push_back(inFile(middle + (right * ((at.x * 2.0F) - 1.0F)) + (down * ((at.y * 2.0F) - 1.0F))));
+            normals.push_back(inFile(glm::normalize(glm::cross(down, right))));
+            uvs.push_back(at);
+        }
+        std::ranges::transform(std::array{0, 1, 2, 0, 2, 3}, std::back_inserter(indices), [&](int i) { return as<u16>(first + i); });
+    }
+    return Glb::primitive({{"POSITION", glb.addValues(positions)}, {"NORMAL", glb.addValues(normals)}, {"TEXCOORD_0", glb.addValues(uvs)}},
+                          glb.addValues(indices), fmt::format(R"(,"material":{})", glb.addMaterial(material)));
+}
+inline Glb squares(const std::vector<Square>& list, std::string_view material) {
+    Glb glb;
+    glb.addMesh({addSquares(glb, list, material)});
+    glb.addNode(R"("name":"Squares","mesh":0)");
+    return glb;
+}
+/// From -1 to 1 on each axis
+inline Glb cube(std::string_view material) {
+    std::vector<Square> sides;
+    for (const vec3f normal : {vec3f{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}) {
+        const vec3f right{normal.y, normal.z, normal.x};
+        sides.push_back({.middle = normal, .right = right, .down = glm::cross(right, normal)});
+    }
+    return squares(sides, material);
+}
+
 /// Sources in memory
 struct Sources {
     std::map<std::string, Bytes> files;

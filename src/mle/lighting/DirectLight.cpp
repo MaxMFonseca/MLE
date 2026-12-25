@@ -16,13 +16,12 @@ GpuPtr<T> upload(std::span<const T> values) {
     std::ranges::copy(values, memory.cpu);
     return memory.gpu;
 }
+}  // namespace
 
-/// The light of a day. A number that makes no sense counts as none, or it would make everything black.
 vec3f safeLight(const Color& color, f32 power) {
     constexpr f32 MOST = 1e12F;                                              // Shaders cannot calculate with numbers that have no end.
     return glm::min(glm::max(vec3f{0.0F}, lightColor(color, power)), MOST);  // In this order, because it can be no number.
 }
-}  // namespace
 
 ViewData Lights::view(const Pass& p) const {
     ViewData ret = view_;
@@ -65,11 +64,11 @@ DirectLight::Out DirectLight::draw(Graph& g, const In& in) {
         out.source = g.image("LightSource", {.format = SOURCE, .extent = out.lit.extent()});
         pass.write(*out.source);
     }
-    pass.run([pipeline = pipeline_, gbuffer = in.gbuffer, out](Pass& p) {
+    pass.run([pipeline = pipeline_, gbuffer = in.gbuffer, ambient = in.ambient ? 1U : 0U, out](Pass& p) {
         ViewData view = out.lights.view(p);
         view.gbuffer = gbuffer.ids(p);
         p.view(view);
-        p.dispatch(pipeline, {.lit = p.img(out.lit), .source = out.source ? p.img(*out.source) : 0}, p.groups(out.lit));
+        p.dispatch(pipeline, {.lit = p.img(out.lit), .source = out.source ? p.img(*out.source) : 0, .ambient = ambient}, p.groups(out.lit));
     });
     return out;
 }
