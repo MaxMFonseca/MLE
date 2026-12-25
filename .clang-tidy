@@ -49,6 +49,7 @@ CheckOptions:
   readability-identifier-naming.TemplateParameterCase: CamelCase
   readability-identifier-naming.FunctionCase: camelBack
   readability-identifier-naming.VariableCase: lower_case
+  readability-identifier-naming.VariableIgnoredRegexp: "^L$"  # The lua_State
   readability-identifier-naming.ClassMemberCase: lower_case
   readability-identifier-naming.ClassMemberSuffix: _
   readability-identifier-naming.PrivateMemberSuffix: _

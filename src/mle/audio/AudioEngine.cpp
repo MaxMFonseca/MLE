@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cmath>
 #include <expected>
-#include <sol/forward.hpp>
 #include <source_location>
 
 #include "mle/audio/StreamState.h"
@@ -16,10 +15,9 @@
 #include "mle/core/Assert.h"
 #include "mle/core/Consts.h"
 #include "mle/core/Logger.h"
-#include "mle/core/Paths.h"
 #include "mle/core/Profiler.h"
 #include "mle/core/Threads.h"
-#include "mle/lua/Utils.h"
+#include "mle/lua/TableReader.h"
 #include "mle/math/Types.h"
 #include "mle/utils/String.h"
 
@@ -531,25 +529,20 @@ void AudioEngine::processCmd(const audio::Cmd& cmd) {
 }
 
 void AudioEngine::processCmdLoad(const audio::cmd::Load& cmd) {
-    Path path = Paths::i().res() / ResPath::SOUNDS;
-    path /= cmd.name;
-    path += ".wav";
-
     entt::id_type sound_id = entt::hashed_string::value(cmd.name.c_str());
 
     if (cmd.stream) {
-        Expected<WavData> wav_data = loadWavFile(path);
+        Expected<WavData> wav_data = loadWavFile(cmd.name);
         if (!wav_data) {
-            MLE_E("Failed to load WAV file: {}: {}", path, wav_data.error());
             return;
         }
         auto& wav = wav_data.value();
         if (wav.channels != 1 && wav.channels != 2) {
-            MLE_E("Unsupported channel count on wav: {} file: {}", wav.channels, path);
+            MLE_E("Unsupported channel count on wav: {} file: {}", wav.channels, cmd.name);
             return;
         }
         if (wav.samples.empty()) {
-            MLE_E("WAV file contains no sample data: {}", path);
+            MLE_E("WAV file contains no sample data: {}", cmd.name);
             return;
         }
         if (stream_sounds_.contains(sound_id)) {
@@ -559,9 +552,8 @@ void AudioEngine::processCmdLoad(const audio::cmd::Load& cmd) {
         return;
     }
 
-    Expected<WavData> wav_data = loadWavFile(path);
+    Expected<WavData> wav_data = loadWavFile(cmd.name);
     if (!wav_data) {
-        MLE_E("Failed to load WAV file: {}: {}", path, wav_data.error());
         return;
     }
     auto& wav = wav_data.value();
@@ -572,19 +564,19 @@ void AudioEngine::processCmdLoad(const audio::cmd::Load& cmd) {
     } else if (wav.channels == 2) {
         format = AL_FORMAT_STEREO_FLOAT32;
     } else {
-        MLE_E("Unsupported channel count on wav: {} file: {}", wav.channels, path);
+        MLE_E("Unsupported channel count on wav: {} file: {}", wav.channels, cmd.name);
         return;
     }
 
     ALuint buffer = 0;
     auto call_r = alCall(alGenBuffers, 1, &buffer);
     if (!call_r) {
-        MLE_E("Failed to generate OpenAL buffer for wav: {}", path);
+        MLE_E("Failed to generate OpenAL buffer for wav: {}", cmd.name);
         return;
     }
     call_r = alCall(alBufferData, buffer, format, wav.samples.data(), as<ALsizei>(wav.samples.size() * sizeof(f32)), wav.sample_rate);
     if (!call_r) {
-        MLE_E("Failed to upload WAV data to OpenAL buffer for wav: {}", path);
+        MLE_E("Failed to upload WAV data to OpenAL buffer for wav: {}", cmd.name);
         std::ignore = alCall(alDeleteBuffers, 1, &buffer);
         return;
     }
@@ -958,243 +950,113 @@ void AudioEngine::processCmdSetBusVoicePolicy(const audio::cmd::SetBusVoicePolic
 }
 
 namespace {
-void luaPlayOneShot(const sol::object& obj) {
-    if (!obj.valid()) {
-        MLE_W("Audio.playOneShot: invalid obj");
-        return;
-    }
+void readParams(lua::TableReader& r, audio::PlayParams& params) {
+    r.opt("bus", params.bus, {.max = audio::BUS_COUNT - 1});
+    r.opt("volume", params.volume, {.min = 0});
+    r.opt("pitch", params.pitch, {.min = 0});
+}
+
+// What scripts give to the functions below: a table, or only the name of a sound
+struct OneShotArgs {
+    std::string name;
     audio::cmd::PlayOneShot cmd;
-    if (obj.is<std::string>()) {
-        const std::string sound_name = obj.as<std::string>();
-        cmd.sound_id = entt::hashed_string{sound_name.c_str()};
-    } else if (obj.is<sol::table>()) {
-        auto table = obj.as<sol::table>();
 
-        if (const auto name_r = table["name"]; lua::valid<std::string>(name_r)) {
-            auto name = table["name"].get<std::string>();
-            cmd.sound_id = entt::hashed_string{name.c_str()};
-        } else {
-            MLE_W("Audio.playOneShot: 'name' field is required in the table.");
-            return;
-        }
-
-        if (const auto bus_r = table["bus"]; lua::valid<u8>(bus_r)) {
-            cmd.params.bus = bus_r.get<u8>();
-        }
-
-        if (const auto volume_r = table["volume"]; lua::valid<f32>(volume_r)) {
-            cmd.params.volume = volume_r.get<f32>();
-        }
-
-        if (const auto pitch_r = table["pitch"]; lua::valid<f32>(pitch_r)) {
-            cmd.params.pitch = pitch_r.get<f32>();
-        }
-
-        if (const auto priority_r = table["priority"]; lua::valid<usize>(priority_r)) {
-            cmd.priority = priority_r.get<usize>();
-        }
-
-    } else {
-        MLE_E("Audio.playOneShot: invalid argument type, expected string or table.");
-        return;
+    void read(lua::TableReader& r) {
+        r.req("name", name);
+        r.opt("priority", cmd.priority);
+        readParams(r, cmd.params);
     }
-
-    AudioEngine::i().enqueueCmd(cmd);
-}
-
-void luaSetVolume(u8 bus, f32 volume) {
-    audio::cmd::SetVolume cmd;
-    cmd.bus = bus;
-    cmd.volume = volume;
-    AudioEngine::i().enqueueCmd(cmd);
-}
-
-void luaSetBusVoicePolicy(const sol::object& obj) {
-    if (!obj.valid() || !obj.is<sol::table>()) {
-        MLE_W("Audio.setBusVoicePolicy: expected table.");
-        return;
-    }
-
-    const auto table = obj.as<sol::table>();
-    const auto bus_r = table["bus"];
-    if (!lua::valid<u8>(bus_r)) {
-        MLE_W("Audio.setBusVoicePolicy: valid 'bus' field is required.");
-        return;
-    }
-
-    audio::cmd::SetBusVoicePolicy cmd;
-    cmd.bus = bus_r.get<u8>();
-    if (cmd.bus >= audio::BUS_COUNT) {
-        MLE_W("Audio.setBusVoicePolicy: invalid bus index: {}", cmd.bus);
-        return;
-    }
-    if (const auto max_voices_r = table["max_voices"]; lua::valid<u16>(max_voices_r)) {
-        cmd.max_voices = max_voices_r.get<u16>();
-    }
-    if (const auto protected_r = table["protected_from_other_buses"]; lua::valid<bool>(protected_r)) {
-        cmd.protected_from_other_buses = protected_r.get<bool>();
-    }
-    AudioEngine::i().enqueueCmd(cmd);
-}
-
-void luaStopAll() {
-    audio::cmd::StopAll cmd;
-    AudioEngine::i().enqueueCmd(cmd);
-}
-
-void luaStartStream(const sol::object& obj) {
-    if (!obj.valid()) {
-        MLE_E("Audio.startStream: invalid obj");
-        return;
-    }
+};
+struct StreamArgs {
+    std::string name;
     audio::cmd::StartStream cmd;
-    if (obj.is<std::string>()) {
-        const std::string sound_name = obj.as<std::string>();
-        cmd.sound_id = entt::hashed_string{sound_name.c_str()};
-        cmd.params.bus = 0;
-        cmd.id = 0;
-    } else if (obj.is<sol::table>()) {
-        auto table = obj.as<sol::table>();
 
-        if (const auto name_r = table["name"]; lua::valid<std::string>(name_r)) {
-            auto name = table["name"].get<std::string>();
-            cmd.sound_id = entt::hashed_string{name.c_str()};
-        } else {
-            MLE_W("Audio.startStream: 'name' field is required in the table.");
-            return;
-        }
-
-        if (const auto id_r = table["id"]; lua::valid<u8>(id_r)) {
-            cmd.id = id_r.get<u8>();
-        } else {
-            MLE_W("Audio.startStream: 'id' field is required in the table.");
-            return;
-        }
-
-        if (const auto bus_r = table["bus"]; lua::valid<u8>(bus_r)) {
-            cmd.params.bus = bus_r.get<u8>();
-        }
-
-        if (const auto volume_r = table["volume"]; lua::valid<f32>(volume_r)) {
-            cmd.params.volume = volume_r.get<f32>();
-        }
-
-        if (const auto pitch_r = table["pitch"]; lua::valid<f32>(pitch_r)) {
-            cmd.params.pitch = pitch_r.get<f32>();
-        }
-
-        if (const auto looping_r = table["looping"]; lua::valid<bool>(looping_r)) {
-            cmd.loop = looping_r.get<bool>();
-        }
-
-        if (const auto fade_r = table["fade_in_ms"]; lua::valid<u32>(fade_r)) {
-            cmd.params.fade_in_ms = fade_r.get<u32>();
-        }
-
-    } else {
-        MLE_E("Audio.startStream: invalid argument type, expected table.");
-        return;
+    void read(lua::TableReader& r) {
+        r.req("name", name);
+        r.opt("id", cmd.id, {.max = audio::STREAM_SLOT_COUNT - 1});
+        r.opt("looping", cmd.loop);
+        r.opt("fade_in_ms", cmd.params.fade_in_ms);
+        readParams(r, cmd.params);
     }
-
-    AudioEngine::i().enqueueCmd(cmd);
-}
-
-void luaSetStreamParams(const sol::object& obj) {
-    if (!obj.valid() || !obj.is<sol::table>()) {
-        MLE_W("Audio.setStreamParams: expected table");
-        return;
-    }
-    const auto table = obj.as<sol::table>();
-    const auto id_r = table["id"];
-    if (!lua::valid<u8>(id_r)) {
-        MLE_W("Audio.setStreamParams: 'id' field is required in the table.");
-        return;
-    }
+};
+struct StreamParamsArgs {
     audio::cmd::SetStreamParams cmd;
-    cmd.id = id_r.get<u8>();
-    if (const auto volume_r = table["volume"]; lua::valid<f32>(volume_r)) {
-        cmd.volume = volume_r.get<f32>();
-    }
-    if (const auto pitch_r = table["pitch"]; lua::valid<f32>(pitch_r)) {
-        cmd.pitch = pitch_r.get<f32>();
-    }
-    if (const auto fade_r = table["fade_ms"]; lua::valid<u32>(fade_r)) {
-        cmd.fade_ms = fade_r.get<u32>();
-    }
-    AudioEngine::i().enqueueCmd(cmd);
-}
 
-void luaStopStream(u8 id, sol::optional<u32> fade_out_ms) {
-    audio::cmd::StopStream cmd;
-    cmd.id = id;
-    cmd.fade_out_ms = fade_out_ms.value_or(0);
-    AudioEngine::i().enqueueCmd(cmd);
-}
-
-void luaPauseStream(u8 id) {
-    audio::cmd::PauseStream cmd;
-    cmd.id = id;
-    AudioEngine::i().enqueueCmd(cmd);
-}
-
-void luaResumeStream(u8 id) {
-    audio::cmd::ResumeStream cmd;
-    cmd.id = id;
-    AudioEngine::i().enqueueCmd(cmd);
-}
-
-void luaLoadSound(const sol::object& obj) {
-    if (!obj.valid()) {
-        return;
+    void read(lua::TableReader& r) {
+        r.req("id", cmd.id, {.max = audio::STREAM_SLOT_COUNT - 1});
+        r.opt("volume", cmd.volume, {.min = 0});
+        r.opt("pitch", cmd.pitch, {.min = 0});
+        r.opt("fade_ms", cmd.fade_ms);
     }
+};
+struct BusVoicePolicyArgs {
+    audio::cmd::SetBusVoicePolicy cmd;
+
+    void read(lua::TableReader& r) {
+        r.req("bus", cmd.bus, {.max = audio::BUS_COUNT - 1});
+        r.opt("max_voices", cmd.max_voices);
+        r.opt("protected_from_other_buses", cmd.protected_from_other_buses);
+    }
+};
+struct LoadArgs {
     audio::cmd::Load cmd;
-    if (obj.is<std::string>()) {
-        const std::string sound_name = obj.as<std::string>();
-        cmd.name = sound_name;
-        cmd.stream = false;
-    } else if (obj.is<sol::table>()) {
-        auto table = obj.as<sol::table>();
 
-        if (const auto name_r = table["name"]; lua::valid<std::string>(name_r)) {
-            auto name = table["name"].get<std::string>();
-            cmd.name = name;
-        } else {
-            MLE_W("Audio.loadSound: 'name' field is required in the table.");
-            return;
-        }
-
-        if (const auto stream_r = table["stream"]; lua::valid<bool>(stream_r)) {
-            cmd.stream = stream_r.get<bool>();
-        }
-    } else {
-        MLE_E("Audio.loadSound: invalid argument type, expected string or table.");
-        return;
+    void read(lua::TableReader& r) {
+        r.req("name", cmd.name);
+        r.opt("stream", cmd.stream);
     }
+};
 
-    AudioEngine::i().enqueueCmd(cmd);
+void luaPlayOneShot(const sol::object& sound) {
+    const bool is_name = sound.get_type() == sol::type::string;
+    if (auto args_r = is_name ? OneShotArgs{.name = sound.as<std::string>(), .cmd = {}} : lua::read<OneShotArgs>(sound, "play_one_shot")) {
+        args_r->cmd.sound_id = entt::hashed_string{args_r->name.c_str()};
+        AudioEngine::i().enqueueCmd(args_r->cmd);
+    }
 }
 
-f32 luaGetVolume(u8 bus) {
-    return AudioEngine::i().getVolume(bus);
+void luaStartStream(const sol::object& stream) {
+    if (auto args_r = lua::read<StreamArgs>(stream, "start_stream")) {
+        args_r->cmd.sound_id = entt::hashed_string{args_r->name.c_str()};
+        AudioEngine::i().enqueueCmd(args_r->cmd);
+    }
+}
+
+void luaSetStreamParams(const sol::object& params) {
+    if (const auto args_r = lua::read<StreamParamsArgs>(params, "set_stream_params")) {
+        AudioEngine::i().enqueueCmd(args_r->cmd);
+    }
+}
+
+void luaSetBusVoicePolicy(const sol::object& policy) {
+    if (const auto args_r = lua::read<BusVoicePolicyArgs>(policy, "set_bus_voice_policy")) {
+        AudioEngine::i().enqueueCmd(args_r->cmd);
+    }
+}
+
+void luaLoadSound(const sol::object& sound) {
+    const bool is_name = sound.get_type() == sol::type::string;
+    if (const auto args_r = is_name ? LoadArgs{.cmd = {.name = sound.as<std::string>()}} : lua::read<LoadArgs>(sound, "load_sound")) {
+        AudioEngine::i().enqueueCmd(args_r->cmd);
+    }
 }
 }  // namespace
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity) Not complex tho
 void AudioEngine::addLuaBinding() {
-    auto& c_table = Client::i().getCTable();
-
-    c_table["Audio"] = Client::i().lua().createTable();
-
-    c_table["Audio"]["playOneShot"] = luaPlayOneShot;
-    c_table["Audio"]["setVolume"] = luaSetVolume;
-    c_table["Audio"]["setBusVoicePolicy"] = luaSetBusVoicePolicy;
-    c_table["Audio"]["getVolume"] = luaGetVolume;
-    c_table["Audio"]["stopAll"] = luaStopAll;
-    c_table["Audio"]["startStream"] = luaStartStream;
-    c_table["Audio"]["setStreamParams"] = luaSetStreamParams;
-    c_table["Audio"]["stopStream"] = luaStopStream;
-    c_table["Audio"]["pauseStream"] = luaPauseStream;
-    c_table["Audio"]["resumeStream"] = luaResumeStream;
-    c_table["Audio"]["loadSound"] = luaLoadSound;
-};
+    auto audio = Client::i().lua().createTable();
+    audio["play_one_shot"] = luaPlayOneShot;
+    audio["start_stream"] = luaStartStream;
+    audio["set_stream_params"] = luaSetStreamParams;
+    audio["stop_stream"] = [](u8 id, sol::optional<u32> fade_out_ms) {
+        AudioEngine::i().enqueueCmd(audio::cmd::StopStream{.id = id, .fade_out_ms = fade_out_ms.value_or(0)});
+    };
+    audio["pause_stream"] = [](u8 id) { AudioEngine::i().enqueueCmd(audio::cmd::PauseStream{.id = id}); };
+    audio["resume_stream"] = [](u8 id) { AudioEngine::i().enqueueCmd(audio::cmd::ResumeStream{.id = id}); };
+    audio["stop_all"] = [] { AudioEngine::i().enqueueCmd(audio::cmd::StopAll{}); };
+    audio["set_volume"] = [](u8 bus, f32 volume) { AudioEngine::i().enqueueCmd(audio::cmd::SetVolume{.volume = volume, .bus = bus}); };
+    audio["get_volume"] = [](u8 bus) { return AudioEngine::i().getVolume(bus); };
+    audio["set_bus_voice_policy"] = luaSetBusVoicePolicy;
+    audio["load_sound"] = luaLoadSound;
+    Client::i().getCTable()["audio"] = audio;
+}
 }  // namespace mle

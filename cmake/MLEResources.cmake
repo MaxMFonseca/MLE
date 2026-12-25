@@ -1,86 +1,115 @@
-# Shaders are compiled into the build folder, and resources end up next to the executable:
+# Next to every program is a file layers.txt. It says which folders the file system of the program consists of, the lowest first:
 #
-#   res/<class>/mle   engine resources     (res/ in this repository)
-#   res/<class>/i     the game's resources (its RES folder)
+#   mle = /home/me/MLE/res                                               the files of the engine
+#   mle = /home/me/my_game/build/debug/shaders/mle_shaders               its shaders, compiled
+#   game = /home/me/my_game/res                                          the files of the game
+#   game = /home/me/my_game/build/debug/shaders/MyGame_game_shaders
 #
-# Linux links the source folders, so a changed Lua file is there on the next start. Windows needs extra rights
-# for links, so files are copied there on each build.
+# So a program reads its files where somebody edits them, and nothing is copied. cmake --install copies them, and writes a layers.txt
+# with folders next to the program.
 
 find_program(MLE_GLSLANG NAMES glslangValidator HINTS "$ENV{VULKAN_SDK}/Bin" "$ENV{VULKAN_SDK}/bin" REQUIRED)
 
-# Compiles every shader below dir into out_dir as <name>.spv and adds the results to out_var.
-function(mle_compile_shaders dir out_dir out_var)
+# mle_compile_shaders(<target> <dir> <out_dir> [<more options for glslang...>])
+# Compiles every shader below dir into out_dir as <name>.spv, whenever the target is built.
+function(mle_compile_shaders target dir out_dir)
   file(GLOB_RECURSE shaders CONFIGURE_DEPENDS
     "${dir}/*.vert" "${dir}/*.frag" "${dir}/*.comp" "${dir}/*.geom" "${dir}/*.tesc" "${dir}/*.tese")
 
-  set(outputs ${${out_var}})
+  set(outputs "")
   foreach(shader IN LISTS shaders)
     file(RELATIVE_PATH name "${dir}" "${shader}")
     set(output "${out_dir}/${name}.spv")
-    get_filename_component(output_dir "${output}" DIRECTORY)
-    file(MAKE_DIRECTORY "${output_dir}")
+    set(includes "${CMAKE_BINARY_DIR}/CMakeFiles/${target}/${name}.d")  # Everything in out_dir would be a file of the game.
+    foreach(file IN ITEMS "${output}" "${includes}")
+      get_filename_component(folder "${file}" DIRECTORY)
+      file(MAKE_DIRECTORY "${folder}")
+    endforeach()
     add_custom_command(
       OUTPUT "${output}"
-      COMMAND "${MLE_GLSLANG}" --quiet -V "-I${dir}" "-I${MLE_ROOT}/res/shaders" --depfile "${output}.d" -o "${output}" "${shader}"
+      COMMAND "${MLE_GLSLANG}" --quiet -V "-I${dir}" ${ARGN} --depfile "${includes}" -o "${output}" "${shader}"
       DEPENDS "${shader}"
-      DEPFILE "${output}.d"
+      DEPFILE "${includes}"
       COMMENT "Shader ${name}"
       VERBATIM)
     list(APPEND outputs "${output}")
   endforeach()
+  file(MAKE_DIRECTORY "${out_dir}")
 
   # The program sees all of out_dir, so the results of deleted shaders have to go.
-  file(GLOB_RECURSE compiled "${out_dir}/*.spv")
+  file(GLOB_RECURSE compiled "${out_dir}/*")
   foreach(file IN LISTS compiled)
     if(NOT file IN_LIST outputs)
-      file(REMOVE "${file}" "${file}.d")
+      file(REMOVE "${file}")
     endif()
   endforeach()
 
-  set(${out_var} ${outputs} PARENT_SCOPE)
+  add_custom_target(${target} DEPENDS ${outputs})
 endfunction()
 
-# One set of engine shaders, shared by every executable.
-function(mle_engine_shaders)
-  if(NOT TARGET mle_shaders)
-    set(outputs "")
-    mle_compile_shaders("${MLE_ROOT}/res/shaders" "${CMAKE_BINARY_DIR}/shaders/mle" outputs)
-    add_custom_target(mle_shaders DEPENDS ${outputs})
+# mle_add_layer(<target> <name> <dir> <folder in a release>)
+function(mle_add_layer target name dir installed)
+  get_filename_component(dir "${dir}" ABSOLUTE)
+  if(NOT IS_DIRECTORY "${dir}")
+    message(FATAL_ERROR "${target}: there is no folder ${dir}")
+  endif()
+  # One set of engine shaders, shared by every program.
+  string(REPLACE "/" "_" shaders "${target}_${name}_shaders")
+  if(name STREQUAL "mle")
+    set(shaders mle_shaders)
+  endif()
+  set(compiled "${CMAKE_BINARY_DIR}/shaders/${shaders}")
+  # A shader includes files of its own layer and of those below.
+  get_property(below TARGET ${target} PROPERTY MLE_SHADER_INCLUDES)
+  if(NOT TARGET ${shaders})
+    mle_compile_shaders(${shaders} "${dir}" "${compiled}" ${below})
+  endif()
+  add_dependencies(${target} ${shaders})
+  set_property(TARGET ${target} PROPERTY MLE_SHADER_INCLUDES "-I${dir}" ${below})
+
+  set_property(TARGET ${target} APPEND_STRING PROPERTY MLE_LAYERS "${name} = ${dir}\n${name} = ${compiled}\n")
+  set_property(TARGET ${target} APPEND_STRING PROPERTY MLE_INSTALLED_LAYERS "${name} = ${installed}\n")
+
+  get_target_property(is_installed ${target} MLE_INSTALL)
+  if(is_installed)
+    # CMake copies a link as a link, and what it leads to is not on the computer of a player.
+    file(GLOB_RECURSE files "${dir}/*")
+    foreach(file IN LISTS files)
+      if(IS_SYMLINK "${file}")
+        message(SEND_ERROR "${file} is a link, and players would not get the file it leads to. Put the file itself there")
+      endif()
+    endforeach()
+    # Without what a player does not need
+    set(excluded "")
+    foreach(pattern ".*" "*.vert" "*.frag" "*.comp" "*.geom" "*.tesc" "*.tese" "*.glsl")
+      list(APPEND excluded PATTERN "${pattern}" EXCLUDE)
+    endforeach()
+    install(DIRECTORY "${dir}/" "${compiled}/" DESTINATION "${installed}" COMPONENT ${target} ${excluded})
   endif()
 endfunction()
 
-# mle_stage_resources(<target> [RES <dir>])
-function(mle_stage_resources target)
-  cmake_parse_arguments(ARG "" "RES" "" ${ARGN})
+# mle_add_resources(<target> [RES <dir>] [DLC <dirs...>] [INSTALL])
+# INSTALL is for programs that players get, so not for tests: cmake --install copies their files too.
+function(mle_add_resources target)
+  cmake_parse_arguments(ARG "INSTALL" "RES" "DLC" ${ARGN})
+  set_target_properties(${target} PROPERTIES MLE_INSTALL ${ARG_INSTALL})
 
-  mle_engine_shaders()
-  add_dependencies(${target} mle_shaders)
-
-  set(classes lua textures fonts sounds models)
-  set(stage "$<TARGET_FILE_DIR:${target}>/res")
-  set(links "${MLE_ROOT}/res|${stage}|mle")
-  set(shader_links "${CMAKE_BINARY_DIR}/shaders/mle|${stage}/shaders/mle")
-
+  mle_add_layer(${target} mle "${MLE_ROOT}/res" engine)
   if(ARG_RES)
-    get_filename_component(res "${ARG_RES}" ABSOLUTE)
-    list(APPEND links "${res}|${stage}|i")
-    set(outputs "")
-    mle_compile_shaders("${res}/shaders" "${CMAKE_BINARY_DIR}/shaders/${target}" outputs)
-    add_custom_target(${target}_shaders DEPENDS ${outputs})
-    add_dependencies(${target} ${target}_shaders)
-    list(APPEND shader_links "${CMAKE_BINARY_DIR}/shaders/${target}|${stage}/shaders/i")
+    mle_add_layer(${target} game "${ARG_RES}" game)
   endif()
+  foreach(dlc IN LISTS ARG_DLC)
+    get_filename_component(dlc "${dlc}" ABSOLUTE)  # Without a / at the end, or there is no name.
+    get_filename_component(name "${dlc}" NAME)
+    mle_add_layer(${target} "dlc/${name}" "${dlc}" "dlc/${name}")
+  endforeach()
 
-  add_custom_target(${target}_res ALL
-    COMMAND "${CMAKE_COMMAND}" "-DCLASSES=${classes}" "-DROOTS=${links}" "-DFOLDERS=${shader_links}"
-            -P "${MLE_ROOT}/cmake/StageResources.cmake"
-    COMMENT "Resources of ${target}"
-    VERBATIM)
-  add_dependencies(${target}_res mle_shaders)
-  if(TARGET ${target}_shaders)
-    add_dependencies(${target}_res ${target}_shaders)
+  file(GENERATE OUTPUT "$<TARGET_FILE_DIR:${target}>/layers.txt" CONTENT "$<TARGET_PROPERTY:${target},MLE_LAYERS>")
+  if(ARG_INSTALL)
+    set(installed "${CMAKE_CURRENT_BINARY_DIR}/${target}_installed/layers.txt")
+    file(GENERATE OUTPUT "${installed}" CONTENT "$<TARGET_PROPERTY:${target},MLE_INSTALLED_LAYERS>")
+    install(FILES "${installed}" DESTINATION . COMPONENT ${target})
   endif()
-  add_dependencies(${target} ${target}_res)
 
   # DLLs of everything the target links.
   if(WIN32)

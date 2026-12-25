@@ -2,6 +2,7 @@
 
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,7 +18,7 @@ class Console final {
     MLE_SINGLETON(Console)
 
   public:
-    /// Reads "--name value", "--name=value" and "--name", which means 1. Wins over the settings file.
+    /// Reads "--name value", "--name=value" and "--name", which means 1 for a setting. Wins over the settings file.
     void parseArgs(int argc, char** argv);
 
     /// Runs a line as typed in the terminal: a command, "name value" to change a CVar, "name" to print it.
@@ -62,11 +63,11 @@ class Console final {
     std::map<std::string, ConCmd*, std::less<>> cmds_;
 
     using Values = std::map<std::string, std::string, std::less<>>;
-    Values settings_;                  // Names that no CVar has are kept too.
-    Values settings_in_file_;          // As they were loaded or saved last.
-    Values args_;                      // From the command line.
-    Values args_result_;               // The CVar's value right after that.
-    std::vector<std::string> queued_;  // Commands from the command line, ready to run.
+    Values settings_;                                                      // Names that no CVar has are kept too.
+    Values settings_in_file_;                                              // As they were loaded or saved last.
+    std::map<std::string, std::optional<std::string>, std::less<>> args_;  // From the command line. Without a value, a setting is 1.
+    Values args_result_;                                                   // The CVar's value right after that.
+    std::vector<std::string> queued_;                                      // Commands from the command line, ready to run.
     Path settings_path_;
 };
 }  // namespace mle

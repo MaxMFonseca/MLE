@@ -156,8 +156,8 @@ TEST_F(ProfilerTest, TooMuchLosesWholeScopesOnly) {
 }
 
 TEST_F(ProfilerTest, ThreadsMeasureTheirOwn) {
-    const auto work = [](std::string name) {
-        threads::setCurrent(ThreadRole::WORKER, std::move(name));
+    const auto work = [](const std::string& name) {
+        threads::setCurrent(ThreadRole::WORKER, name);
         for (int i = 0; i < 5; ++i) {
             MLE_PERF_SCOPE("Job");
         }
@@ -279,9 +279,12 @@ TEST(Allocations, AreCountedPerThread) {
     struct alignas(64) CacheLine {
         int v = 0;
     };
+    [[maybe_unused]] static const void* volatile seen = nullptr;  // The optimiser removes memory that nobody looks at.
     const u32 before = threadAllocations();
     const auto text = std::make_unique<std::string>("long enough to need memory of its own, not only a short one");
+    seen = text->data();
     const auto line = std::make_unique<CacheLine>();
+    seen = line.get();
     EXPECT_EQ(threadAllocations() - before, 3U);
 
     std::array<void*, 10> blocks{};
@@ -295,6 +298,7 @@ TEST(Allocations, AreCountedPerThread) {
 
     std::jthread([] {
         const std::vector<int> v(100, 1);
+        seen = v.data();
         EXPECT_EQ(threadAllocations(), 1U) << "every thread starts at 0";
     }).join();
 }

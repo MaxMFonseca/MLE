@@ -73,7 +73,7 @@ void Console::parseArgs(int argc, char** argv) {
         }
 
         std::string name{arg.substr(2)};
-        std::string value = "1";
+        std::optional<std::string> value;
         if (const auto eq = name.find('='); eq != std::string::npos) {
             value = name.substr(eq + 1);
             name.resize(eq);
@@ -81,7 +81,7 @@ void Console::parseArgs(int argc, char** argv) {
             ++i;
             value = argv[i];
         }
-        MLE_I("Command line: {} = {}", name, value);
+        MLE_I("Command line: {} {}", name, value.value_or(""));
         args_[name] = value;
     }
 
@@ -92,7 +92,7 @@ void Console::parseArgs(int argc, char** argv) {
     }
     for (const auto& [name, _] : cmds_) {
         if (const auto it = args_.find(name); it != args_.end()) {
-            queued_.push_back(name + " " + it->second);
+            queued_.push_back(name + " " + it->second.value_or(""));
             args_.erase(it);
         }
     }
@@ -200,20 +200,12 @@ void Console::loadSettings(const Path& path) {
         return;
     }
 
-    usize line_number = 0;
-    for (const auto raw_line : split(text_r.value(), '\n')) {
-        ++line_number;
-        const auto line = trim(raw_line);
-        if (line.empty() || line.starts_with('#')) {
-            continue;
+    for (const auto& [line, name, value] : parseSettings(text_r.value())) {
+        if (name.empty()) {
+            MLE_W("Settings: {}:{}: expected 'name = value', got '{}'", path, line, value);
+        } else {
+            settings_[std::string{name}] = value;
         }
-        const auto eq = line.find('=');
-        const auto name = trim(line.substr(0, eq));
-        if (eq == std::string_view::npos || name.empty()) {
-            MLE_W("Settings: {}:{}: expected 'name = value', got '{}'", path, line_number, line);
-            continue;
-        }
-        settings_[std::string{name}] = trim(line.substr(eq + 1));
     }
     settings_in_file_ = settings_;
 
@@ -296,7 +288,7 @@ void Console::add(ConCmd* cmd) {
         return;
     }
     if (const auto it = args_.find(cmd->name()); it != args_.end()) {
-        queued_.push_back(cmd->name() + " " + it->second);
+        queued_.push_back(cmd->name() + " " + it->second.value_or(""));
         args_.erase(it);
     }
 }
@@ -309,18 +301,16 @@ void Console::remove(ConCmd* cmd) {
 }
 
 void Console::applyStored(CVarBase& var) {
-    const auto apply = [&](const auto& map, const char* source) {
-        const auto it = map.find(var.name());
-        if (it == map.end()) {
-            return;
-        }
-        if (const auto r = var.setFromString(it->second); isError(r)) {
-            MLE_W("{}: {} cannot be '{}': {}. {}", source, var.name(), it->second, r, var.description());
+    const auto apply = [&](const std::string& value, const char* source) {
+        if (const auto r = var.setFromString(value); isError(r)) {
+            MLE_W("{}: {} cannot be '{}': {}. {}", source, var.name(), value, r, var.description());
         }
     };
-    apply(settings_, "Settings");
-    if (args_.contains(var.name())) {
-        apply(args_, "Command line");
+    if (const auto it = settings_.find(var.name()); it != settings_.end()) {
+        apply(it->second, "Settings");
+    }
+    if (const auto it = args_.find(var.name()); it != args_.end()) {
+        apply(it->second.value_or("1"), "Command line");
         args_result_[var.name()] = var.toString();
     }
 }

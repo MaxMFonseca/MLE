@@ -30,12 +30,12 @@ include(MLECompile)
 include(MLEResources)
 include(MLEGame)
 
-add_subdirectory(external)
+add_subdirectory(external EXCLUDE_FROM_ALL)  # Builds only what the engine needs of it, and nothing of it gets into a release.
 
 # MLECore: no window, no Vulkan, no audio. Tools and fast tests need only this one.
 set(MLE_CORE_DIRS core utils math lua)
 
-file(GLOB_RECURSE MLE_SOURCES CONFIGURE_DEPENDS "src/mle/*.cpp" "src/mle/*.h" "src/mle/*.inl")
+file(GLOB_RECURSE MLE_SOURCES CONFIGURE_DEPENDS "src/mle/*.cpp" "src/mle/*.h")
 set(MLE_CORE_SOURCES ${MLE_SOURCES})
 list(JOIN MLE_CORE_DIRS "|" MLE_CORE_REGEX)
 list(FILTER MLE_CORE_SOURCES INCLUDE REGEX "/src/mle/(${MLE_CORE_REGEX})/")
@@ -44,7 +44,6 @@ list(REMOVE_ITEM MLE_SOURCES ${MLE_CORE_SOURCES})
 add_library(MLECore STATIC ${MLE_CORE_SOURCES})
 target_include_directories(MLECore PUBLIC src)
 mle_compile_options(MLECore)
-target_compile_options(MLECore PRIVATE -fno-exceptions)
 target_link_libraries(MLECore PUBLIC mle_external_core)
 mle_precompile(MLECore PchCore.h)
 target_compile_definitions(MLECore PUBLIC MLE_VERSION="${PROJECT_VERSION}")
@@ -57,7 +56,6 @@ endif()
 
 add_library(MLE STATIC ${MLE_SOURCES})
 mle_compile_options(MLE)
-target_compile_options(MLE PRIVATE -fno-exceptions)
 target_link_libraries(MLE PUBLIC MLECore mle_external)
 mle_precompile(MLE Pch.h)
 

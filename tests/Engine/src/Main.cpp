@@ -9,9 +9,12 @@ namespace {
 class EngineEnvironment : public ::testing::Environment {
   public:
     EngineEnvironment(int argc, char** argv) :
-        ci_{.argc = argc, .argv = argv, .name = "EngineTests"} {}
+        ci_{.argc = argc, .argv = argv, .name = "EngineTests", .layers = {{.name = "game", .path = testDir() / "game", .watched = true}}} {}
 
-    void SetUp() override { engine_ = std::make_unique<Engine>(ci_); }
+    void SetUp() override {
+        std::filesystem::create_directories(testDir() / "game");
+        engine_ = std::make_unique<Engine>(ci_);
+    }
     void TearDown() override { engine_.reset(); }
 
   private:

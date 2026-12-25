@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numeric>
 
 #include "mle/utils/Utils.h"
 
@@ -52,6 +53,26 @@ char32 nextChar(std::string_view s, usize& i) {
     return cp;
 }
 
+/// How many letters are missing, too many, wrong or swapped with the next one.
+usize countTypos(std::string_view a, std::string_view b) {
+    std::vector<usize> row(b.size() + 1);
+    std::vector<usize> above(b.size() + 1);
+    std::vector<usize> two_above(b.size() + 1);
+    std::iota(above.begin(), above.end(), 0U);
+    for (usize i = 1; i <= a.size(); ++i) {
+        row[0] = i;
+        for (usize j = 1; j <= b.size(); ++j) {
+            row[j] = std::min({above[j] + 1, row[j - 1] + 1, above[j - 1] + (a[i - 1] == b[j - 1] ? 0U : 1U)});
+            if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
+                row[j] = std::min(row[j], two_above[j - 2] + 1);
+            }
+        }
+        std::swap(two_above, above);
+        std::swap(above, row);
+    }
+    return above[b.size()];
+}
+
 // std::tolower() depends on the language settings of the process and can break UTF-8.
 char lower(char c) {
     return c >= 'A' && c <= 'Z' ? as<char>(c + ('a' - 'A')) : c;
@@ -97,6 +118,24 @@ std::vector<std::string> searchPartialWords(const std::vector<std::string>& item
     return matches;
 }
 
+std::string_view closestMatch(std::string_view word, std::span<const std::string> options) {
+    const auto typed = toLower(word);
+    std::string_view closest;
+    usize typos = (word.size() / 3) + 1;  // One letter in three may be wrong.
+    for (const auto& option : options) {
+        const usize too_many = std::max(word.size(), option.size()) - std::min(word.size(), option.size());
+        if (too_many >= typos) {
+            continue;  // Counting takes long for a long text.
+        }
+        const usize n = countTypos(typed, toLower(option));
+        if (n < typos) {
+            typos = n;
+            closest = option;
+        }
+    }
+    return closest;
+}
+
 std::string toUtf8(std::u32string_view s) {
     std::string result;
     result.reserve(s.size());
@@ -139,6 +178,23 @@ std::string_view trim(std::string_view s) {
         s.remove_suffix(1);
     }
     return s;
+}
+
+std::vector<SettingLine> parseSettings(std::string_view text) {
+    text.remove_prefix(text.starts_with("\xEF\xBB\xBF") ? 3 : 0);  // Some editors on Windows start a file with this.
+    std::vector<SettingLine> ret;
+    usize number = 0;
+    for (const auto raw_line : split(text, '\n')) {
+        ++number;
+        const auto line = trim(raw_line);
+        if (line.empty() || line.starts_with('#')) {
+            continue;
+        }
+        const auto eq = line.find('=');
+        const auto name = eq == std::string_view::npos ? std::string_view{} : trim(line.substr(0, eq));
+        ret.push_back({.line = number, .name = name, .value = name.empty() ? line : trim(line.substr(eq + 1))});
+    }
+    return ret;
 }
 
 std::pair<f32, std::string_view> splitNumSuffix(std::string_view s) {

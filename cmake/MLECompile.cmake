@@ -2,8 +2,9 @@
 function(mle_compile_options target)
   target_compile_features(${target} PUBLIC cxx_std_23)
 
-  # A game class cannot derive from an engine class when only one of them has RTTI.
-  target_compile_options(${target} PUBLIC -fno-rtti)
+  # Everybody who uses the engine needs both. A class cannot derive from an engine class when only one of them has RTTI. And with
+  # exceptions, a script that calls a C++ function of the game with a wrong argument ends the program, because sol2 is set up without them.
+  target_compile_options(${target} PUBLIC $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti> $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>)
 
   target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
   if(MLE_WERROR)

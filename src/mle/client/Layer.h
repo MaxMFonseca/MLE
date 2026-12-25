@@ -1,13 +1,13 @@
 #pragma once
 
-#include <array>
+#include <string>
+#include <vector>
 
 #include "SimulationClock.h"
-#include "mle/renderer/Types.h"
-#include "mle/utils/Color.h"
 #include "mle/utils/Utils.h"
 
 namespace mle::client {
+/// One screen of a game: the menu, the world. Everything here runs on the main thread.
 class Layer {
   public:
     MLE_NO_COPY_MOVE(Layer)
@@ -15,26 +15,12 @@ class Layer {
     Layer() = default;
     virtual ~Layer() = default;
 
-    virtual void init() {};
-    virtual void shutdown() {};
+    virtual void init() {}
+    virtual void shutdown() {}
 
-    virtual void update([[maybe_unused]] const UpdateTiming& timing) {};
-    virtual ImageRef render([[maybe_unused]] const RenderTiming& timing) { return nullptr; };
-    virtual void renderTo([[maybe_unused]] ImageRef target, [[maybe_unused]] const RenderTiming& timing) {};
+    virtual void update([[maybe_unused]] const UpdateTiming& timing) {}
 
-  private:
-};
-
-class WindowSizedRenderTarget {
-  public:
-    MLE_NO_COPY_MOVE(WindowSizedRenderTarget)
-
-    WindowSizedRenderTarget() = default;
-    ~WindowSizedRenderTarget();
-
-    ImageRef getImage(Color clear_color = Color::ZERO);
-
-  private:
-    std::array<ImageHnd, 2> images_;
+    /// These files are new, gone or have changed, and these modules of Lua have run again because of that. Assets load again by themselves.
+    virtual void reload([[maybe_unused]] const std::vector<std::string>& files) {}
 };
 }  // namespace mle::client

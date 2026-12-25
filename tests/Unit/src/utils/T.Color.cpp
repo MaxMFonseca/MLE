@@ -1,5 +1,4 @@
 #include "TestUtils.h"
-#include "mle/lua/Lua.h"
 #include "mle/utils/Color.h"
 
 namespace {
@@ -82,26 +81,4 @@ TEST(Color, MixesInEqualSteps) {
     expectNear(steps[2], b);
     EXPECT_EQ(Color::lerpCount(a, b, 1).size(), 1U);
     EXPECT_TRUE(Color::lerpCount(a, b, 0).empty());
-}
-
-TEST(Color, ComesFromEveryKindOfLuaValue) {
-    sol::state lua;
-    const auto color = [&](const std::string& code) { return Color::fromLua(lua.script("return " + code)); };
-    expectNear(color("'#FF0000'"), Color::RED);
-    expectNear(color("0x00FF00FF"), Color::GREEN);
-    expectNear(color("{1, 0.5, 0}"), Color{1.0F, 0.5F, 0.0F, 1.0F});
-    expectNear(color("{1, 0.5, 0, 0.5}"), Color{1.0F, 0.5F, 0.0F, 0.5F});
-    expectNear(color("{255, 0, 51, 51}"), Color{1.0F, 0.0F, 0.2F, 0.2F});
-    expectNear(color("{r = 0.5, b = 1}"), Color{0.5F, 0.0F, 1.0F, 1.0F});
-    expectNear(color("{r = 51, g = 0, b = 0, a = 0.5}"), Color{0.2F, 0.0F, 0.0F, 0.5F});
-    expectNear(color("{h = 120, s = 1, v = 1, a = 0.5}"), Color{0.0F, 1.0F, 0.0F, 0.5F});
-    const Color expected{0.2F, 0.4F, 0.6F};
-    for (const sol::object& value : {sol::make_object(lua, expected), sol::make_object(lua, vec4u{51, 102, 153, 255}), sol::make_object(lua, vec4f{expected}),
-                                     sol::make_object(lua, vec3u{51, 102, 153}), sol::make_object(lua, vec3f{expected})}) {
-        expectNear(Color::fromLua(value), expected);
-    }
-    for (const auto* wrong : {"nil", "true", "{}", "{'a', 'b', 'c'}", "'red'", "function() end", "0.5", "-1", "2^32", "0/0"}) {
-        EXPECT_EQ(color(wrong), Color::MAGENTA) << wrong;
-    }
-    EXPECT_EQ(Color::fromLua(sol::object{}), Color::MAGENTA);
 }

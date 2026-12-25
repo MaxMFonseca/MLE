@@ -49,11 +49,11 @@ void copyText(std::array<char, N>& to, std::string_view text) {
     to.at(text.copy(to.data(), N - 1)) = '\0';
 }
 
-using FileName = std::array<char, 4200>;
+using ReportName = std::array<char, 4200>;
 
 /// crash/2026-01-31_17-05-09 without an ending
-FileName reportName() {
-    FileName ret{};
+ReportName reportName() {
+    ReportName ret{};
     std::array<char, 32> time{};
     const std::tm t = spdlog::details::os::localtime();  // std::localtime allocates.
     std::strftime(time.data(), time.size(), "%Y-%m-%d_%H-%M-%S", &t);
@@ -61,13 +61,13 @@ FileName reportName() {
     return ret;
 }
 
-FileName withEnding(FileName name, const char* ending) {
+ReportName withEnding(ReportName name, const char* ending) {
     std::strncat(name.data(), ending, name.size() - std::strlen(name.data()) - 1);
     return name;
 }
 
 /// What is most likely to work, and what matters most. It is on the disk before anything else is tried.
-std::FILE* beginReport(const FileName& path, const char* what) {
+std::FILE* beginReport(const ReportName& path, const char* what) {
     std::FILE* f = state_.file != nullptr ? std::freopen(path.data(), "w", state_.file) : nullptr;
     if (f != nullptr) {
         std::setvbuf(f, state_.buffer.data(), _IOFBF, state_.buffer.size());
@@ -102,9 +102,9 @@ void finishReport(std::FILE* f) {
 }
 
 #ifdef _WIN32
-void writeMinidump(const FileName& path, EXCEPTION_POINTERS* exception) {
+void writeMinidump(const ReportName& path, EXCEPTION_POINTERS* exception) {
     // Only the wide function takes more than 260 characters.
-    std::array<wchar_t, std::tuple_size_v<FileName>> wide{};
+    std::array<wchar_t, std::tuple_size_v<ReportName>> wide{};
     MultiByteToWideChar(CP_UTF8, 0, path.data(), -1, wide.data(), as<int>(wide.size()));
     HANDLE file = CreateFileW(wide.data(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) {

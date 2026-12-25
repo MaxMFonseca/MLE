@@ -3,14 +3,16 @@
 #include <string>
 
 #include "CrashHandler.h"
+#include "Files.h"
 #include "Jobs.h"
 #include "Logger.h"
+#include "Mods.h"
 #include "Paths.h"
 #include "Profiler.h"
 #include "mle/utils/Stopwatch.h"
 
 namespace mle {
-/// Everything that needs no window: folders, log, crash reports, settings, profiler and jobs.
+/// Everything that needs no window: folders, log, crash reports, settings, profiler, jobs, files and mods.
 /// Tools and tests use it alone. The members start from top to bottom and stop in reverse.
 ///
 /// mle::Core core{{.argc = argc, .argv = argv, .name = "MyTool"}};
@@ -24,6 +26,10 @@ class Core final {
         std::string org{"MLE"};   ///< Folder of the developer in the user's data folder.
         std::string name{"MLE"};  ///< Folder of the game in it.
         Path user_dir{};          ///< Replaces both.
+        std::string version{};    ///< Of the game, like "1.2". Mods and crash reports use it.
+
+        std::vector<Files::Layer> layers{};  ///< More layers than those in the layers.txt next to the program, above them. For tests.
+        std::vector<Path> mod_folders{};     ///< More folders with mods than the one of the player, for example of the Steam Workshop.
     };
     using CI = CreateInfo;
 
@@ -45,5 +51,7 @@ class Core final {
     SettingsScope settings_;
     ServiceScope<Profiler> profiler_;
     ServiceScope<Jobs> jobs_;
+    ServiceScope<Mods> mods_;
+    ServiceScope<Files> files_;
 };
 }  // namespace mle

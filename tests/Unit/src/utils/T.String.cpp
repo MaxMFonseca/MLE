@@ -270,3 +270,19 @@ TEST(BytesToString, PicksTheUnit) {
     EXPECT_EQ(bytesToString(5'368'709'120), "5.0 GB");
     EXPECT_EQ(bytesToString(5'000ULL << 40U), "5000.0 TB");
 }
+
+TEST(ClosestMatch, FindsWhatWasMeant) {
+    const std::vector<std::string> options{"size", "size_x", "radius", "color", "main_align"};
+    EXPECT_EQ(closestMatch("raduis", options), "radius");
+    EXPECT_EQ(closestMatch("colour", options), "color");
+    EXPECT_EQ(closestMatch("Size", options), "size");
+    EXPECT_EQ(closestMatch("mainalgin", options), "main_align");
+}
+
+TEST(ClosestMatch, DoesNotGuessWildly) {
+    const std::vector<std::string> options{"size", "radius"};
+    EXPECT_EQ(closestMatch("damage", options), "");
+    EXPECT_EQ(closestMatch("xy", options), "");
+    EXPECT_EQ(closestMatch("", options), "");
+    EXPECT_EQ(closestMatch("size", {}), "");
+}

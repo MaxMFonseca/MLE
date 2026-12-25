@@ -2,7 +2,7 @@
 Builds MLE on Windows. Needs Visual Studio (Desktop development with C++), Clang, CMake, Ninja, Git and the Vulkan SDK.
 
   .\scripts\windows.ps1 -Action Test
-  .\scripts\windows.ps1 -Action Run -Target Client -Preset release
+  .\scripts\windows.ps1 -Action Run -Target Unit -Preset release
 #>
 [CmdletBinding()]
 param(
@@ -13,7 +13,7 @@ param(
     [ValidateSet("debug", "dev", "release")]
     [string]$Preset = "debug",
 
-    [string]$Target = "Client",
+    [string]$Target = $env:MLE_TARGET,
 
     [Parameter(ValueFromRemainingArguments)]
     [string[]]$ProgramArguments = @()
@@ -100,6 +100,9 @@ switch ($Action) {
         Invoke-Native "ctest" @("--test-dir", $BuildRoot, "--output-on-failure", "--no-tests=error")
     }
     "Run" {
+        if (-not $Target) {
+            throw "Which program? Say it with -Target, or set MLE_TARGET."
+        }
         Invoke-Build
         $program = Get-ChildItem $BuildRoot -Recurse -File -Filter "$Target.exe" | Select-Object -First 1
         if (-not $program) {

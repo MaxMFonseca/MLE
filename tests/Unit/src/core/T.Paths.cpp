@@ -11,17 +11,17 @@ class PathsTest : public ::testing::Test {
 };
 }  // namespace
 
-TEST_F(PathsTest, ResourcesAreNextToTheProgram) {
+TEST_F(PathsTest, TheProgramKnowsItsFolder) {
     const ServiceScope<Paths> paths{Paths::CI{.user_dir = dir_.path()}};
     EXPECT_TRUE(Paths::i().exe().is_absolute());
-    EXPECT_TRUE(std::filesystem::exists(Paths::i().res() / "lua" / "mle"));
+    EXPECT_TRUE(std::filesystem::exists(Paths::i().exe() / "layers.txt"));
 }
 
 TEST_F(PathsTest, UserFolderIsReadyToUse) {
     const auto user = dir_ / "new" / "folder";
     const ServiceScope<Paths> paths{Paths::CI{.user_dir = user}};
     EXPECT_EQ(Paths::i().user(), user);
-    for (const auto& folder : {Paths::i().user(), Paths::i().saves(), Paths::i().logs(), Paths::i().crashes()}) {
+    for (const auto& folder : {Paths::i().user(), Paths::i().saves(), Paths::i().mods(), Paths::i().logs(), Paths::i().crashes()}) {
         EXPECT_TRUE(std::filesystem::is_directory(folder)) << folder;
     }
 }

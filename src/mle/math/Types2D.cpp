@@ -2,7 +2,6 @@
 
 #include <algorithm>
 
-#include "mle/math/Utils.h"
 #include "mle/utils/Types.h"
 
 namespace {
@@ -22,7 +21,7 @@ void rdpImpl(const std::vector<mle::vec2f>& pts, mle::usize start, mle::usize en
 
     for (mle::usize i = start + 1; i < end; ++i) {
         mle::f32 dist2 = 0.0F;
-        if (ab_len2 < mle::FloatTolerance<mle::f32>::ABS * mle::FloatTolerance<mle::f32>::ABS) {
+        if (ab_len2 < 1e-12F) {  // Both ends are the same point.
             const mle::vec2f d = pts[i] - a;
             dist2 = glm::dot(d, d);
         } else {

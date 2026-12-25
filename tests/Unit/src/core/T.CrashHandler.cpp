@@ -80,7 +80,11 @@ TEST_F(CrashHandlerDeathTest, FinishesTheReportWhenOtherThreadsCrashToo) {
     EXPECT_DEATH(crashWith([] {
                      std::array<std::jthread, 4> threads;
                      for (auto& thread : threads) {
-                         thread = std::jthread{[] { MLE_CRASH("one of many"); }};
+                         thread = std::jthread{[] {
+                             // The address sanitizer gives a thread that the engine does not know too little stack for a report.
+                             threads::setCurrent(ThreadRole::WORKER, "worker");
+                             MLE_CRASH("one of many");
+                         }};
                      }
                      MLE_CRASH("the first one");
                  }),

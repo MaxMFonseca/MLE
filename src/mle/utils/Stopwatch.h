@@ -17,7 +17,6 @@ class Stopwatch final {
         return std::chrono::duration_cast<DurationT>(Clock::now() - start_);
     }
 
-    [[nodiscard]] int elapsedSecInt() const { return as<int>(elapsed<std::chrono::seconds>().count()); }
     [[nodiscard]] f64 elapsedSec() const { return elapsed<std::chrono::duration<f64>>().count(); }
     [[nodiscard]] f32 elapsedSecFloat() const { return as<f32>(elapsedSec()); }
     [[nodiscard]] f32 elapsedMSFloat() const { return as<f32>(elapsedSec() * 1'000.0); }

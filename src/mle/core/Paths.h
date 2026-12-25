@@ -20,17 +20,17 @@ class Paths final {
     void shutdown() {}
 
     [[nodiscard]] const Path& exe() const { return exe_; }      ///< Folder of the executable.
-    [[nodiscard]] const Path& res() const { return res_; }      ///< Resources of the engine and the game.
     [[nodiscard]] const Path& user() const { return user_; }    ///< Settings and everything the player owns.
     [[nodiscard]] const Path& saves() const { return saves_; }  ///< Save games.
+    [[nodiscard]] const Path& mods() const { return mods_; }    ///< Where the player puts mods.
     [[nodiscard]] const Path& logs() const { return logs_; }
     [[nodiscard]] const Path& crashes() const { return crashes_; }
 
   private:
     Path exe_;
-    Path res_;
     Path user_;
     Path saves_;
+    Path mods_;
     Path logs_;
     Path crashes_;
 };

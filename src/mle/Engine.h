@@ -6,7 +6,6 @@
 #include "mle/audio/AudioEngine.h"
 #include "mle/client/Client.h"
 #include "mle/core/Core.h"
-#include "mle/renderer/Renderer.h"
 #include "mle/window/UserInputManager.h"
 #include "mle/window/Window.h"
 
@@ -26,7 +25,6 @@ class Engine final {
     ServiceScope<UserInputManager> input_;
     ServiceScope<AudioEngine> audio_;
     ServiceScope<Client> client_;
-    ServiceScope<Renderer> renderer_;
 };
 
 /// Runs a game until it is closed. This is all a main() needs:

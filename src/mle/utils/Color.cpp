@@ -6,7 +6,6 @@
 #include <cmath>
 
 #include "mle/core/Logger.h"
-#include "mle/lua/Utils.h"
 #include "mle/utils/RNG.h"
 
 namespace mle {
@@ -21,35 +20,6 @@ f32 toLinear(f32 v) {
 
 f32 toSRGB(f32 v) {
     return v <= 0.0031308F ? v * 12.92F : (1.055F * std::pow(v, 1.0F / 2.4F)) - 0.055F;
-}
-
-/// Numbers above 1 mean that the whole color counts from 0 to 255.
-Color fromNumbers(vec3f rgb, std::optional<f32> alpha) {
-    const bool bytes = rgb.r > 1.0F || rgb.g > 1.0F || rgb.b > 1.0F;
-    const f32 a = alpha.value_or(1.0F);
-    return Color{bytes ? rgb / 255.0F : rgb, a > 1.0F ? a / 255.0F : a};
-}
-
-std::optional<f32> getNumber(const sol::table& table, const auto& key) {
-    const sol::object v = table[key];
-    return v.get_type() == sol::type::number ? std::optional{v.as<f32>()} : std::nullopt;
-}
-
-std::optional<Color> fromTable(const sol::table& table) {
-    const auto rgb = [&](const auto& kr, const auto& kg, const auto& kb, const auto& ka) -> std::optional<Color> {
-        if (!getNumber(table, kr)) {
-            return std::nullopt;
-        }
-        return fromNumbers({*getNumber(table, kr), getNumber(table, kg).value_or(0.0F), getNumber(table, kb).value_or(0.0F)}, getNumber(table, ka));
-    };
-
-    if (const auto h = getNumber(table, "h")) {
-        return Color::fromHSVA({*h, getNumber(table, "s").value_or(0.0F), getNumber(table, "v").value_or(0.0F), getNumber(table, "a").value_or(1.0F)});
-    }
-    if (const auto named = rgb("r", "g", "b", "a")) {
-        return named;
-    }
-    return rgb(1, 2, 3, 4);
 }
 }  // namespace
 
@@ -89,47 +59,6 @@ Color Color::fromString(std::string_view str) {
         return MAGENTA;
     }
     return color_r.value();
-}
-
-Color Color::fromLua(const sol::object& object) {
-    const auto type = object.valid() ? object.get_type() : sol::type::lua_nil;
-    switch (type) {
-        case sol::type::number: {
-            const auto n = object.as<f64>();
-            if (n >= 0.0 && n <= as<f64>(max<u32>()) && std::floor(n) == n) {
-                return Color{as<u32>(n)};
-            }
-            break;
-        }
-        case sol::type::string:
-            return fromString(object.as<std::string_view>());
-        case sol::type::table:
-            if (const auto color = fromTable(object.as<sol::table>())) {
-                return *color;
-            }
-            break;
-        case sol::type::userdata:
-            if (object.is<Color>()) {
-                return object.as<Color>();
-            }
-            if (object.is<vec4u>()) {
-                return Color{object.as<vec4u>()};
-            }
-            if (object.is<vec4f>()) {
-                return Color{object.as<vec4f>()};
-            }
-            if (object.is<vec3u>()) {
-                return Color{object.as<vec3u>()};
-            }
-            if (object.is<vec3f>()) {
-                return Color{object.as<vec3f>()};
-            }
-            break;
-        default:
-            break;
-    }
-    MLE_W("Not a color: a Lua value of type {}", type);
-    return MAGENTA;
 }
 
 Color Color::random() {

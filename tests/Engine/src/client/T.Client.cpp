@@ -1,55 +1,83 @@
-#include <atomic>
 #include <memory>
 
 #include "TestUtils.h"
 #include "mle/client/Client.h"
 #include "mle/core/Console.h"
+#include "mle/core/Mods.h"
 
 namespace {
 struct Seen {
-    std::atomic<int> updates = 0;
-    std::atomic<int> renders = 0;
-    std::atomic<bool> running = false;
-    bool rendered_after_shutdown = false;
+    int updates = 0;
+    int inits = 0;
+    int shutdowns = 0;
+    bool updated_after_shutdown = false;
 };
 
-/// Stops the game itself, once it was updated and drawn.
+/// Stops the game itself after a few updates.
 class StoppingLayer final : public client::Layer {
   public:
     explicit StoppingLayer(Seen& seen) :
         seen_(seen) {}
 
-    void init() override { seen_.running = true; }
-    void shutdown() override { seen_.running = false; }
+    void init() override { ++seen_.inits; }
+    void shutdown() override { ++seen_.shutdowns; }
 
     void update(const client::UpdateTiming& /*timing*/) override {
-        if (++seen_.updates >= 5 && seen_.renders >= 2) {
+        seen_.updated_after_shutdown |= seen_.inits == seen_.shutdowns;
+        if (++seen_.updates % 5 == 0) {
             EXPECT_EQ(Console::i().run("stop"), Result::OK);
         }
     }
-    void renderTo(ImageRef /*target*/, const client::RenderTiming& /*timing*/) override { draw(); }
-    ImageRef render(const client::RenderTiming& /*timing*/) override {
-        draw();
-        return nullptr;
-    }
 
   private:
-    void draw() {
-        ++seen_.renders;
-        seen_.rendered_after_shutdown |= !seen_.running;
-    }
-
     Seen& seen_;
 };
 }  // namespace
 
-// CTest runs this one alone, because it stops the renderer, and three times, so the engine starts three times too.
 TEST(Client, RunsAGameUntilItStops) {
     Seen seen;
     Client::i().pushGameLayer(std::make_unique<StoppingLayer>(seen));
     Client::i().run();
     EXPECT_GE(seen.updates, 5);
-    EXPECT_GE(seen.renders, 2);
-    EXPECT_FALSE(seen.running);
-    EXPECT_FALSE(seen.rendered_after_shutdown);
+    EXPECT_EQ(seen.inits, 1);
+    EXPECT_EQ(seen.shutdowns, 1);
+    EXPECT_FALSE(seen.updated_after_shutdown);
+}
+
+/// The client writes the time into the table C before every update, and scripts have it too.
+TEST(Client, AScriptLocksTheTableOfTheClient) {
+    Seen seen;
+    Client::i().pushGameLayer(std::make_unique<StoppingLayer>(seen));
+    auto& lua = Client::i().lua();
+    ASSERT_TRUE(lua.run("C.time = nil setmetatable(C, { __newindex = function() error('no') end })").has_value());
+    Client::i().run();
+    EXPECT_GE(seen.updates, 5);
+    EXPECT_TRUE(lua.run("setmetatable(C, nil)").has_value());
+    EXPECT_TRUE(lua.run("C.time")->is<f32>());
+    EXPECT_TRUE(lua.errors().empty());
+}
+
+TEST(Client, RunsASecondGame) {
+    Seen seen;
+    for (int i = 0; i < 2; ++i) {
+        Client::i().pushGameLayer(std::make_unique<StoppingLayer>(seen));
+        Client::i().run();
+    }
+    EXPECT_GE(seen.updates, 10);
+    EXPECT_EQ(seen.inits, 2);
+    EXPECT_EQ(seen.shutdowns, 2);
+}
+
+TEST(Client, AStartWithModsHasWorkedAfterTenSeconds) {
+    const auto marker = testDir() / "running_mod.txt";
+    auto& mods = Mods::i();
+    mods.marker_ = marker;
+    mods.marker_file_.open(marker);
+    auto& watch = Client::i().running_sw_;
+    watch.reset();
+    Client::i().reloadFiles();
+    EXPECT_TRUE(std::filesystem::exists(marker));
+    watch.start_ -= 11s;
+    Client::i().reloadFiles();
+    EXPECT_FALSE(std::filesystem::exists(marker));
 }

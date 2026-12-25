@@ -7,8 +7,9 @@ mle_windows_manifest(Unit)
 mle_precompile(Unit Pch.h)
 target_compile_options(Unit PRIVATE -fno-access-control)
 target_include_directories(Unit PRIVATE ..)
-mle_stage_resources(Unit RES res)
+mle_add_resources(Unit)
 
 add_test(NAME Unit COMMAND Unit)
-add_test(NAME Unit.Shuffled COMMAND Unit --gtest_shuffle --gtest_repeat=3 --gtest_brief=1)
-mle_test_properties(Unit Unit.Shuffled LABELS unit TIMEOUT 120)
+# In any order, and with a new process for every death test, as it always is on Windows.
+add_test(NAME Unit.Shuffled COMMAND Unit --gtest_shuffle --gtest_repeat=3 --gtest_brief=1 --gtest_death_test_style=threadsafe)
+mle_test_properties(Unit Unit.Shuffled LABELS unit TIMEOUT 900)

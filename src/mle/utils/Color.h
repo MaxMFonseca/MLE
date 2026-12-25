@@ -1,6 +1,5 @@
 #pragma once
 
-#include <sol/forward.hpp>
 #include <string_view>
 #include <vector>
 
@@ -35,15 +34,11 @@ struct Color : vec4f {
 
     explicit Color(std::string_view str) :
         Color{fromString(str)} {}
-    explicit Color(const sol::object& object) :
-        Color{fromLua(object)} {}
 
     /// "#RGB", "#RRGGBB", "#RRGGBBAA" or "0xRRGGBBAA"
     static Expected<Color> parse(std::string_view str);
-    // These two warn about a wrong color and return MAGENTA, so it is easy to see.
+    /// Warns about a wrong color and returns MAGENTA, so it is easy to see.
     static Color fromString(std::string_view str);
-    /// A string, a number 0xRRGGBBAA, a list or a table with r, g, b or h, s, v.
-    static Color fromLua(const sol::object& object);
 
     /// Hue from 0 to 360, saturation, value and alpha from 0 to 1.
     static Color fromHSVA(vec4f hsva);

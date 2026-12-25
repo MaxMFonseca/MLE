@@ -2,38 +2,32 @@
 
 #include <dr_wav.h>
 
+#include <algorithm>
+
+#include "mle/core/Files.h"
 #include "mle/core/Logger.h"
 
 namespace mle {
-mle::Expected<WavData> loadWavFile(const Path& path) {
+Expected<WavData> loadWavFile(std::string_view name) {
+    const auto bytes_r = Files::i().read(name);
+    if (!bytes_r) {
+        return std::unexpected(bytes_r.error());
+    }
     drwav wav{};
-#ifdef _WIN32
-    const bool initialized = drwav_init_file_w(&wav, path.c_str(), nullptr);
-#else
-    const bool initialized = drwav_init_file(&wav, path.c_str(), nullptr);
-#endif
-    if (!initialized) {
-        MLE_E("Failed to open WAV file: {}", path);
-        return std::unexpected(Result::FAILED_TO_OPEN);
+    if (!drwav_init_memory(&wav, bytes_r->data(), bytes_r->size(), nullptr)) {
+        MLE_E("This is no WAV file: {}", name);
+        return std::unexpected(Result::CORRUPTED);
     }
-
-    WavData ret;
-
-    ret.channels = wav.channels;
-    ret.sample_rate = wav.sampleRate;
-
-    usize total_samples = as<usize>(wav.totalPCMFrameCount) * wav.channels;
-    ret.samples.resize(total_samples);
-
-    usize samples_read = drwav_read_pcm_frames_f32(&wav, wav.totalPCMFrameCount, ret.samples.data());
-    if (samples_read == 0) {
-        MLE_E("Failed to read samples from WAV file: {}", path);
-        drwav_uninit(&wav);
-        return std::unexpected(Result::FAILED_TO_OPEN);
-    }
-
+    // The file may promise more than it has. No format has more than two samples in a byte.
+    const u64 samples = std::min<u64>(wav.totalPCMFrameCount * wav.channels, bytes_r->size() * 2);
+    WavData ret{.samples = std::vector<f32>(as<usize>(samples)), .channels = wav.channels, .sample_rate = wav.sampleRate};
+    const u64 frames = drwav_read_pcm_frames_f32(&wav, samples / wav.channels, ret.samples.data());
     drwav_uninit(&wav);
+    if (frames == 0) {
+        MLE_E("Failed to read samples from WAV file: {}", name);
+        return std::unexpected(Result::CORRUPTED);
+    }
+    ret.samples.resize(as<usize>(frames * ret.channels));
     return ret;
 }
-
 }  // namespace mle

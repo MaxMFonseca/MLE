@@ -69,6 +69,40 @@ TEST(File, TakesNamesInEveryLanguage) {
     EXPECT_EQ(getEntriesInDirectory(dir.path()).value(), std::vector<Path>{path});
 }
 
+TEST(File, CanBeReadInParts) {
+    const TempDir dir;
+    ASSERT_EQ(writeFileAtomic(dir / "f", "0123456789"), Result::OK);
+    const auto read = [](OpenFile& file, u64 offset, usize count) {
+        Bytes bytes(count, '-');
+        const auto size = file.read(offset, bytes).value_or(99);
+        return fmt::format("{} {}", size, std::string{bytes.begin(), bytes.end()});
+    };
+    auto from_disk = OpenFile::open(dir / "f").value();
+    OpenFile from_memory{readFileBytes(dir / "f").value()};
+    for (auto* file : {&from_disk, &from_memory}) {
+        EXPECT_EQ(file->size(), 10U);
+        EXPECT_EQ(read(*file, 3, 4), "4 3456");
+        EXPECT_EQ(read(*file, 8, 4), "2 89--");
+        EXPECT_EQ(read(*file, 10, 4), "0 ----");
+        EXPECT_EQ(read(*file, u64{1} << 60U, 4), "0 ----");
+        file->cut(2, 5);
+        EXPECT_EQ(file->size(), 5U);
+        EXPECT_EQ(read(*file, 0, 4), "4 2345");
+        EXPECT_EQ(read(*file, 3, 4), "2 56--");
+        file->cut(1, 100);
+        EXPECT_EQ(file->size(), 4U);
+        EXPECT_EQ(read(*file, 0, 5), "4 3456-");
+        file->cut(100, 1);
+        EXPECT_EQ(read(*file, 0, 1), "0 -");
+    }
+}
+
+#ifdef _WIN32
+TEST(File, NamesMayBeNoUnicode) {
+    EXPECT_EQ(toText(Path{L"a\xD800.txt"}), "a\uFFFD.txt");
+}
+#endif
+
 TEST(File, ReportsWhatCannotBeRead) {
     const TempDir dir;
     EXPECT_EQ(readFileBytes(dir / "missing").error(), Result::FAILED_TO_OPEN);

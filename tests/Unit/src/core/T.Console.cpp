@@ -289,6 +289,16 @@ TEST_F(CommandLineTest, RunsCommandsOnce) {
     EXPECT_EQ(ran, (std::vector<std::string>{"early 1", "late 2"}));
 }
 
+/// --files is the command files, and not "files 1".
+TEST_F(CommandLineTest, ACommandWithoutAValueGetsNone) {
+    std::vector<std::string> ran;
+    const ConCmd early{"test.early", "", [&](const ConArgs& args) { ran.push_back(fmt::format("{} \"{}\"", args.size(), args.text())); }};
+    parseArgs({"--test.early", "--test.late"});
+    const ConCmd late{"test.late", "", [&](const ConArgs& args) { ran.push_back(fmt::format("{} \"{}\"", args.size(), args.text())); }};
+    Console::i().runCommandLine();
+    EXPECT_EQ(ran, (std::vector<std::string>{"0 \"\"", "0 \"\""}));
+}
+
 TEST_F(CommandLineTest, IgnoresValuesThatAreNotAllowed) {
     const CVar<int> v{"test.v", 5, "", {.max = 10}};
     parseArgs({"--test.v", "11"});

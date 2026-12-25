@@ -1,6 +1,7 @@
 #pragma once
 
 #include <charconv>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -42,13 +43,30 @@ std::string toLower(std::string_view s);
 bool partialWordMatch(std::string_view text, std::string_view query);
 std::vector<std::string> searchPartialWords(const std::vector<std::string>& items, std::string_view query);
 
+/// The option somebody meant who mistyped it, or an empty text when none is close: "raduis" finds "radius".
+std::string_view closestMatch(std::string_view word, std::span<const std::string> options);
+
 // Text that is not valid Unicode gets U+FFFD, the usual question mark, in the broken places.
 std::string toUtf8(std::u32string_view s);
 std::u32string toUtf32(std::string_view s);
 
 bool isSpace(char c);
 
+/// a-z, A-Z, 0-9 and _, in every language setting
+constexpr bool isNameChar(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
 std::string_view trim(std::string_view s);
+
+/// A line of a settings file: name = value
+struct SettingLine {
+    usize line = 0;
+    std::string_view name;   ///< Empty when the line is something else.
+    std::string_view value;  ///< Or the whole line then.
+};
+/// Without empty lines and those that start with #. The texts point into `text`.
+[[nodiscard]] std::vector<SettingLine> parseSettings(std::string_view text);
 
 /// "42 px" becomes 42 and "px". Without a number it is 0 and the whole text.
 std::pair<f32, std::string_view> splitNumSuffix(std::string_view s);

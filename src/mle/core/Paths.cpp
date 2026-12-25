@@ -49,7 +49,6 @@ bool makeDir(const Path& path) {
 
 void Paths::init(const CI& ci) {
     exe_ = findExeDir();
-    res_ = exe_ / "res";
 
     user_ = envPath("MLE_USER_DIR");
     if (user_.empty()) {
@@ -66,9 +65,11 @@ void Paths::init(const CI& ci) {
     }
 
     saves_ = user_ / "saves";
+    mods_ = user_ / "mods";
     logs_ = user_ / "logs";
     crashes_ = user_ / "crash";
     makeDir(saves_);
+    makeDir(mods_);
     makeDir(logs_);
     makeDir(crashes_);
 }

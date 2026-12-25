@@ -1,257 +1,435 @@
-#include "TestUtils.h"
-#include "mle/core/Paths.h"
-#include "mle/lua/Lua.h"
-#include "mle/lua/Types.h"
-#include "mle/lua/Utils.h"
-#include "mle/utils/Color.h"
+#include <map>
+#include <thread>
 
-class LuaTest : public ::testing::Test {
-  protected:
-    TempDir dir_;
-    ServiceScope<Paths> paths_{Paths::CI{.user_dir = dir_.path()}};
-    Lua lua_;
-    void SetUp() override { lua_.init(); }
+#include "LuaTest.h"
+#include "mle/core/Logger.h"
+#include "mle/lua/TableReader.h"
+
+namespace {
+/// Knows how many of its objects there are.
+struct Counted {
+    static inline int count_ = 0;
+
+    Counted() { ++count_; }
+    Counted(const Counted& /*other*/) { ++count_; }
+    Counted& operator=(const Counted&) = default;
+    ~Counted() { --count_; }
 };
+}  // namespace
 
-TEST_F(LuaTest, MergeTables) {
-    auto t1 = lua_.createTable();
-    t1["a"] = 1;
-    auto t2 = lua_.createTable();
-    t2["b"] = 2;
-    lua_.mergeTables(t1, t2);
-    EXPECT_EQ(t1["a"].get<int>(), 1);
-    EXPECT_EQ(t1["b"].get<int>(), 2);
+TEST_F(LuaTest, RunsAModuleOnce) {
+    write("counter", "return { runs = count() }");
+    write("main", "return require('counter')");
+    const auto a_r = lua_.require("counter");
+    const auto b_r = lua_.require("main");
+    ASSERT_TRUE(a_r && b_r);
+    EXPECT_EQ(a_r->pointer(), b_r->pointer());
+    EXPECT_EQ(count_, 1);
 }
 
-TEST_F(LuaTest, PartialWordMatchLuaBindingUsesOrderedCaseInsensitiveSubsequence) {
-    auto match = lua_.getTable("Utils")["partial_word_match"];
-    ASSERT_TRUE(match.valid());
-    EXPECT_TRUE(match("Hello World", "hwd").get<bool>());
-    EXPECT_TRUE(match("Renderer", "RNR").get<bool>());
-    EXPECT_TRUE(match("anything", "").get<bool>());
-    EXPECT_FALSE(match("Hello World", "whd").get<bool>());
+TEST_F(LuaTest, AModuleHasToReturnSomething) {
+    write("setup", "count()");
+    EXPECT_FALSE(lua_.require("setup").has_value());
+    EXPECT_FALSE(lua_.require("setup").has_value());
+    EXPECT_EQ(count_, 1);
+    EXPECT_EQ(takeError(), "setup.lua neither returns something nor writes into Data. Is the return at its end missing?");
 }
 
-TEST_F(LuaTest, UtilsTryGetKeyAnyKey) {
-    auto tbl = lua_.createTable();
-    tbl["foo"] = 7;
-    tbl[1] = 8;
-    auto v1 = lua::getFirstKey(tbl, "foo", 1);
-    ASSERT_TRUE(v1.valid());
-    EXPECT_EQ(v1.as<int>(), 7);
-    auto v2 = lua::getFirstKey(tbl, 99, 88, "hello", 1, "foo");
-    ASSERT_TRUE(v2.valid());
-    EXPECT_EQ(v2.as<int>(), 8);
-    auto v3 = lua::getFirstKey(tbl, "nonexistent", 2);
-    ASSERT_FALSE(v3.valid());
+TEST_F(LuaTest, TellsWhichFileIsMissing) {
+    write("main", "\nrequire('typo')");
+    EXPECT_EQ(lua_.require("nothing").error(), Result::NOT_FOUND);
+    EXPECT_EQ(takeError(), "there is no file \"nothing.lua\"");
+    EXPECT_EQ(lua_.require("main").error(), Result::LUA_ERROR);
+    EXPECT_EQ(takeError(), "main.lua:2: there is no file \"typo.lua\"");
+    EXPECT_FALSE(lua_.run("require_all('nowhere')").has_value());
+    EXPECT_EQ(takeError(), "console:1: there are no Lua files in the folder \"nowhere\"");
 }
 
-TEST_F(LuaTest, ScrollableResizePreservesLegacyCallSequence) {
-    auto scrollable_ut = lua_.require("i/ScrollableUT").as<sol::table>();
-    try {
-        auto result = scrollable_ut["run"]();
-        EXPECT_TRUE(result.get<bool>());
-    } catch (const sol::error& error) {
-        FAIL() << error.what();
+TEST_F(LuaTest, TryRequireOnlyForgivesAMissingFile) {
+    write("broken", "return 1 +");
+    write("needy", "return require('nothing')");
+    write("fine", "return 5");
+    EXPECT_FALSE(eval("try_require('nothing')").valid());
+    EXPECT_EQ(eval<int>("try_require('fine')"), 5);
+    EXPECT_FALSE(lua_.run("try_require('broken')").has_value());
+    EXPECT_FALSE(lua_.run("try_require('needy')").has_value());
+}
+
+TEST_F(LuaTest, ModuleNamesCannotLeaveTheFolder) {
+    std::ofstream{dir_.path().parent_path() / "outside.lua"} << "return 1";
+    for (const auto* name : {"../outside", "ui/../../outside", "/etc/passwd", "C:/x", "ui\\main", "main.lua", "ui.main", "", "ui//main", "ui/", "ui/main "}) {
+        EXPECT_EQ(lua_.require(name).error(), Result::INVALID_ARGUMENT) << name;
+        EXPECT_EQ(takeError(), fmt::format("\"{}\" cannot be a module, their names look like \"ui/Menu\"", name));
+    }
+    std::filesystem::remove(dir_.path().parent_path() / "outside.lua");
+}
+
+TEST_F(LuaTest, AnErrorHasFileLineAndStack) {
+    write("util", "local M = {}\nfunction M.crash(t)\n  return t.a.b\nend\nreturn M");
+    write("main", "local util = require('util')\n\nlocal x = util.crash({})\nreturn x");
+    EXPECT_EQ(lua_.require("main").error(), Result::LUA_ERROR);
+    ASSERT_EQ(lua_.errors().size(), 1U);
+    const auto& text = lua_.errors()[0];
+    EXPECT_TRUE(text.starts_with("util.lua:3: attempt to index field 'a'")) << text;
+    EXPECT_TRUE(text.contains("main.lua:3: in main chunk")) << text;
+}
+
+TEST_F(LuaTest, AnErrorInANestedModuleKeepsItsOwnStack) {
+    write("a", "return require('b')");
+    write("b", "return require('c')");
+    write("c", "local function f()\n  error('deep')\nend\nf()\nreturn 1");
+    EXPECT_FALSE(lua_.require("a").has_value());
+    ASSERT_EQ(lua_.errors().size(), 1U);
+    const auto& text = lua_.errors()[0];
+    EXPECT_TRUE(text.starts_with("c.lua:2: deep\nstack traceback:")) << text;
+    EXPECT_TRUE(text.contains("c.lua:4")) << text;
+    EXPECT_EQ(text.find("stack traceback:"), text.rfind("stack traceback:")) << text;
+}
+
+TEST_F(LuaTest, ShowsWhereAFileIsNotValid) {
+    const auto error_of = [&](std::string_view code) {
+        write("main", code);
+        std::ignore = lua_.reload({"main.lua"});
+        EXPECT_FALSE(lua_.require("main").has_value());
+        return takeError();
+    };
+    EXPECT_EQ(error_of("local t = {\n  a = 1\n  b = 2\n}"),
+              "main.lua:3: '}' expected (to close '{' at line 1) near 'b', is there a comma missing in front of it?");
+    EXPECT_EQ(error_of("return { fire-staff = 1 }"), "main.lua:1: '}' expected near '=', such a key needs brackets: [\"a-b\"] = 1");
+    EXPECT_EQ(error_of("return { a = 1"), "main.lua:1: '}' expected near '<eof>'");
+    EXPECT_EQ(error_of("local x = = 5"), "main.lua:1: unexpected symbol near '='");
+}
+
+/// LuaJIT forgets a function that ends with "return other()".
+TEST_F(LuaTest, AFileThatEndsWithACallIsNotMistakenForAnother) {
+    write("missing", "return require('typo')");
+    write("wrong", "return Vec2f('a', 1)");
+    write("folder", "return require_all('nowhere')");
+    const std::map<std::string, std::string> messages{
+        {"missing", "missing.lua: there is no file \"typo.lua\""},
+        {"wrong", "wrong.lua: wrong arguments for this function: (\"a\", 1)"},
+        {"folder", "folder.lua: there are no Lua files in the folder \"nowhere\""},
+    };
+    for (const auto& [name, message] : messages) {
+        write("needs_" + name, fmt::format("local a = 1\nlocal b = require('{}')\nreturn b", name));
+        EXPECT_FALSE(lua_.require("needs_" + name).has_value());
+        EXPECT_EQ(takeError(), message);
+        EXPECT_FALSE(lua_.require(name).has_value());
+        EXPECT_EQ(takeError(), message);
     }
 }
 
-TEST_F(LuaTest, ScrollableWithBarSyncGeometryUpdatesVisibleBarAndThumb) {
-    try {
-        auto scrollable_ut = lua_.require("i/ScrollableWithBarUT").as<sol::table>();
-        auto result = scrollable_ut["run"]();
-        if (!result.valid()) {
-            sol::error error = result;
-            FAIL() << error.what();
-            return;
+/// Lua takes the last one without a word.
+TEST_F(LuaTest, TellsAboutAKeyThatIsInATableTwice) {
+    write("weapons", "return {\n  bow = { hp = 1 },\n  sword = { hp = 1 },\n  bow = { hp = 2 },\n}");
+    ASSERT_TRUE(lua_.require("weapons").has_value());
+    EXPECT_EQ(takeError(), "weapons.lua:4: bow is in line 2 too, only the last one counts");
+    write("other", "return 1");
+    std::ignore = lua_.reload(write("other", "return 2"));
+    EXPECT_EQ(takeError(), "weapons.lua:4: bow is in line 2 too, only the last one counts") << "It is still true";
+    std::ignore = lua_.reload(write("weapons", "return {\n  bow = { hp = 1 },\n}"));
+    EXPECT_TRUE(lua_.errors().empty());
+}
+
+TEST_F(LuaTest, NoticesModulesThatNeedEachOther) {
+    write("a", "return require('b')");
+    write("b", "return require('a')");
+    EXPECT_EQ(lua_.require("a").error(), Result::LUA_ERROR);
+    EXPECT_EQ(takeError(), "b.lua: a module requires itself: a.lua -> b.lua -> a.lua");
+}
+
+TEST_F(LuaTest, TriesAFailedModuleAgain) {
+    write("main", "error('not yet')");
+    EXPECT_FALSE(lua_.require("main").has_value());
+    EXPECT_EQ(lua_.reload(write("main", "return 7")), std::vector<std::string>{"main.lua"});
+    const auto value_r = lua_.require("main");
+    ASSERT_TRUE(value_r.has_value());
+    EXPECT_EQ(value_r->as<int>(), 7);
+}
+
+TEST_F(LuaTest, UnknownGlobalsAreErrors) {
+    lua_.setGlobal("health", 5);
+    write("read", "\nreturn heatlh");
+    EXPECT_FALSE(lua_.require("read").has_value());
+    EXPECT_EQ(takeError(), "read.lua:2: there is no global \"heatlh\", did you mean \"health\"?");
+    EXPECT_FALSE(lua_.sol_["heatlh"].valid()) << "C++ may ask for any name";
+    write("write", "local function f()\n  speed = 1\nend\nf()\nreturn 1");
+    EXPECT_FALSE(lua_.require("write").has_value());
+    EXPECT_EQ(takeError(), "write.lua:2: \"speed\" is not a local variable, and files cannot change global ones");
+    EXPECT_FALSE(lua_.getGlobal("speed").valid());
+    // One mod cannot take it away from the others.
+    write("change", "health = 6\nreturn 1");
+    EXPECT_FALSE(lua_.require("change").has_value());
+    EXPECT_EQ(takeError(), "change.lua:1: \"health\" is not a local variable, and files cannot change global ones");
+    EXPECT_EQ(eval<int>("health"), 5);
+}
+
+TEST_F(LuaTest, ScriptsHaveNoAccessToTheSystem) {
+    for (const auto* name : {"io", "os", "package", "debug", "ffi", "jit", "_G", "dofile", "loadfile", "load", "loadstring", "module", "getfenv", "setfenv",
+                             "newproxy", "collectgarbage", "gcinfo"}) {
+        EXPECT_FALSE(lua_.getGlobal(name).valid()) << name;
+    }
+    write("bytecode", eval<std::string>("string.dump(function() return 5 end)"));
+    EXPECT_EQ(lua_.require("bytecode").error_or(Result::OK), Result::LUA_ERROR);
+    EXPECT_EQ(takeError(), "bytecode.lua: attempt to load a binary chunk (mode is 't')");
+}
+
+/// The functions in a metatable trust their arguments, so scripts get none.
+TEST_F(LuaTest, ScriptsHaveNoAccessToTheMetatablesOfTheEngine) {
+    for (const auto* value : {"Vec2f(1, 2)", "Vec2f", "Color(1, 0, 0)", "Stopwatch()", "''", "string", "table", "math", "bit", "coroutine"}) {
+        EXPECT_EQ(lua::toString(eval(fmt::format("getmetatable({})", value))), "false") << value;
+    }
+    for (const auto* code :
+         {"setmetatable(string, {})", "string.x = 5", "coroutine.x = 5", "Vec2f.__gc = print", "Vec2f(1, 2).__gc()", "Vec2f.x = 5", "Vec2f.__type.name = 5"}) {
+        EXPECT_FALSE(lua_.run(code).has_value()) << code;
+        lua_.clearErrors();
+    }
+}
+
+TEST_F(LuaTest, EveryStartHasOtherRandomNumbers) {
+    Lua other;
+    other.init();
+    EXPECT_NE(eval<f64>("math.random()"), lua::to<f64>(*other.run("math.random()")).value_or(0.0));
+}
+
+#ifdef MLE_IS_DEBUG_BUILD
+TEST_F(LuaTest, OnlyOneThreadMayUseIt) {
+    EXPECT_DEATH(std::thread{[&] { std::ignore = lua_.require("any"); }}.join(), "Lua is used by the thread");
+}
+#endif
+
+TEST_F(LuaTest, PrintsToTheLogWithThePlaceInTheScript) {
+    const ServiceScope<Logger> logger{dir_.path()};
+    write("main", "\nprint('hello', 12, { b = 2, a = { 1, 'x' } })\nlog.warn('careful')\nreturn true");
+    EXPECT_TRUE(lua_.require("main").has_value());
+    const auto text = readFileString(dir_ / "latest.log").value_or("");
+    EXPECT_TRUE(text.contains("[main.lua:2]")) << text;
+    EXPECT_TRUE(text.contains(R"(hello 12 { a = { 1, "x" }, b = 2 })")) << text;
+    EXPECT_TRUE(text.contains("[main.lua:3]")) << text;
+    EXPECT_TRUE(text.contains("careful")) << text;
+}
+
+/// The code is put into brackets, but a mistake is in the line that somebody has typed.
+TEST_F(LuaTest, OneLineHasNoSecondOne) {
+    for (const auto* code : {"weapons", "nothing.x", "string.rep()"}) {
+        EXPECT_FALSE(lua_.run(code).has_value());
+        EXPECT_TRUE(takeError().starts_with("console:1: ")) << code;
+    }
+    EXPECT_EQ(eval<int>("1 + 2 -- three"), 3);
+}
+
+TEST_F(LuaTest, TheSameErrorIsReportedOnce) {
+    const ServiceScope<Logger> logger{dir_.path()};
+    for (int i = 0; i < 100; ++i) {
+        EXPECT_FALSE(lua_.run("error('again')").has_value());
+    }
+    EXPECT_TRUE(takeError().ends_with("again"));
+    const auto text = readFileString(dir_ / "latest.log").value_or("");
+    EXPECT_EQ(text.find("again"), text.rfind("again"));
+
+    // Three files fail because of the same one.
+    write("util", "return 1 +");
+    for (const auto* name : {"a", "b", "c"}) {
+        write(name, "local util = require('util') return util");
+        EXPECT_FALSE(lua_.require(name).has_value());
+    }
+    EXPECT_EQ(takeError(), "util.lua:1: unexpected symbol near '<eof>'");
+}
+
+TEST_F(LuaTest, ManyDifferentErrorsDoNotFloodTheList) {
+    const ServiceScope<Logger> logger{dir_.path()};
+    EXPECT_FALSE(lua_.run("error('the cause')").has_value());
+    for (int i = 0; i < 1000; ++i) {
+        EXPECT_FALSE(lua_.run(fmt::format("error('number {}')", i)).has_value());
+    }
+    EXPECT_LE(lua_.errors().size(), 20U);
+    EXPECT_TRUE(lua_.errors().front().contains("the cause"));
+    const auto text = readFileString(dir_ / "latest.log").value_or("");
+    EXPECT_TRUE(text.contains("One of more than 16 mistakes: console:1: number 15")) << text;
+}
+
+/// An optional file that is not there is nothing that anybody has to know.
+TEST_F(LuaTest, AMessageDoesNotAskForFilesThatNobodyNeeds) {
+    const ServiceScope<Logger> logger{dir_.path()};
+    EXPECT_FALSE(eval("try_require('colors')").valid());
+    write("weapons", "return { bow = { damage = 5 } }");
+    EXPECT_TRUE(lua_.require("weapons").has_value());
+    EXPECT_EQ(lua_.whereIs("bow.damage", "weapons.lua"), "weapons.lua:1");
+    const auto text = readFileString(dir_ / "latest.log").value_or("");
+    EXPECT_FALSE(text.contains("colors")) << text;
+}
+
+TEST_F(LuaTest, RunTakesExpressionsAndStatements) {
+    EXPECT_EQ(eval<int>("1 + 2"), 3);
+    EXPECT_FALSE(eval("Answer = 42").valid());
+    EXPECT_EQ(eval<int>("return Answer"), 42);
+    EXPECT_EQ(eval<int>("1 + 2 -- three"), 3);
+    EXPECT_FALSE(lua_.run("1 +").has_value());
+}
+
+TEST_F(LuaTest, AnErrorThatIsNoTextHasAPlaceToo) {
+    write("main", "\nerror({})");
+    EXPECT_FALSE(lua_.require("main").has_value());
+    EXPECT_EQ(takeError(), "main.lua:2: error with a table instead of a text");
+    EXPECT_FALSE(lua_.run("error()").has_value());
+    EXPECT_EQ(takeError(), "console:1: error with nil instead of a text");
+    EXPECT_FALSE(lua_.run("error(setmetatable({}, { __tostring = function() return 'my own text' end }))").has_value());
+    EXPECT_EQ(takeError(), "console:1: my own text");
+}
+
+/// A mistake while another one is handled. LuaJIT only says "error in error handling" then, or never stops.
+TEST_F(LuaTest, AnErrorInsideOfAnErrorHandler) {
+    EXPECT_FALSE(lua_.run("error(setmetatable({}, { __tostring = function() error('inner') end }))").has_value());
+    EXPECT_EQ(takeError(), "console:1: inner");
+    for (const auto* handler :
+         {"pcall(error) return Vec2f(1, 2).foo", "pcall(error) return Color()", "pcall(error) return require('none')", "error('inner')"}) {
+        const auto code = fmt::format("(function() local _, text = xpcall(function() error('x') end, function() {} end) return tostring(text) end)()", handler);
+        EXPECT_FALSE(eval<std::string>(code).empty()) << code;
+    }
+    EXPECT_EQ(eval<std::string>("select(2, xpcall(function() error('x') end, function() error('inner') end))"), "console:1: inner");
+    EXPECT_EQ(eval<std::string>("select(2, xpcall(function() error('x', 0) end, function(text) return text .. '!' end))"), "x!");
+    EXPECT_EQ(eval<int>("select(2, xpcall(function(...) return select('#', ...) end, print, 1, 2, 3))"), 3);
+}
+
+TEST_F(LuaTest, SurvivesEndlessRecursion) {
+    write("main", "local function f() return 1 + f() end\nreturn f()");
+    EXPECT_FALSE(lua_.require("main").has_value());
+    EXPECT_TRUE(takeError().contains("stack overflow"));
+    EXPECT_FALSE(lua_.run("local function f() return 1 + f() end f()").has_value());
+    EXPECT_TRUE(takeError().contains("stack overflow"));
+
+    // LuaJIT only looks after its own stack, and all of these use the one of the program.
+    lua_.setGlobal("call", [](const sol::object& function) { std::ignore = lua::Fn{function}.call(); });
+    for (const auto* code : {
+             "local function f(s) return (s:gsub('.', f)) end f('x')",
+             "local function f() return ('%s'):format(setmetatable({}, { __tostring = f })) end f()",
+             "local function f() return coroutine.wrap(f)() end f()",
+             "local function f() local x = coroutine.wrap(f)() return x end f()",
+             "local function f() return assert(coroutine.resume(coroutine.create(f))) end f()",
+             "local function f() table.sort({ 1, 2, 3 }, f) end f()",
+             "local function f() return call(f) end f()",
+             "local t = setmetatable({}, {}) getmetatable(t).__index = function(_, key) return ('x'):gsub('.', function() return t[key] end) end local x = t.a",
+         }) {
+        std::ignore = lua_.run(code);
+        ASSERT_FALSE(lua_.errors().empty()) << code;
+        EXPECT_TRUE(lua_.errors().back().contains("stack overflow")) << code << ": " << lua_.errors().back();
+        EXPECT_LT(lua_.errors().back().find('\n'), 100U) << code;
+        lua_.clearErrors();
+        EXPECT_EQ(eval<int>("1"), 1) << code;
+    }
+}
+
+/// Lua collects its garbage at any time, also when it cannot call anything else any more.
+TEST_F(LuaTest, DestroysObjectsAtTheEndOfTheStack) {
+    lua_.newUsertype<Counted>("Counted", sol::call_constructor, sol::constructors<Counted()>());
+    EXPECT_FALSE(lua_.run("local function f() for i = 1, 20 do local c = Counted() end return f() + 1 end f()").has_value());
+    EXPECT_TRUE(takeError().contains("stack overflow"));
+    lua_gc(lua_.sol_.lua_state(), LUA_GCCOLLECT, 0);
+    EXPECT_EQ(Counted::count_, 0);
+}
+
+/// Calls from Lua to C++ where the stack of Lua is nearly full. How much is left is different for every size of the function.
+TEST_F(LuaTest, SurvivesCallsAtTheEndOfTheStack) {
+    struct Enemy {
+        f32 hp = 1.0F;
+        vec2f pos{};
+        std::vector<Enemy> children;
+
+        void read(lua::TableReader& r) {
+            r.opt("hp", hp);
+            r.opt("pos", pos);
+            r.opt("children", children);
         }
-        EXPECT_TRUE(result.get<bool>());
-    } catch (const sol::error& error) {
-        FAIL() << error.what();
-    }
-}
-
-TEST_F(LuaTest, FilterableListFactoryAndFilteringBehavior) {
-    try {
-        auto filterable_list_ut = lua_.require("i/FilterableListUT").as<sol::table>();
-        auto result = filterable_list_ut["run"]();
-        if (!result.valid()) {
-            sol::error error = result;
-            FAIL() << error.what();
-            return;
-        }
-        EXPECT_TRUE(result.get<bool>());
-    } catch (const sol::error& error) {
-        FAIL() << error.what();
-    }
-}
-
-TEST_F(LuaTest, UtilsClamp) {
-    auto math_clamp = lua_.getTable("math")["clamp"];
-    ASSERT_TRUE(math_clamp.valid());
-    EXPECT_EQ(math_clamp(5, 1, 10).get<int>(), 5);
-    EXPECT_EQ(math_clamp(-5, 1, 10).get<int>(), 1);
-    EXPECT_EQ(math_clamp(15, 1, 10).get<int>(), 10);
-}
-
-TEST_F(LuaTest, TableDeepCopy) {
-    auto tbl = lua_.createTable();
-    tbl["a"] = 1;
-    sol::table sub = lua_.createTable();
-    sub["b"] = 2;
-    tbl["sub"] = sub;
-    auto deep_copy = lua_.getTable("table")["deep_copy"];
-    sol::table tbl_copy = deep_copy(tbl);
-    EXPECT_EQ(tbl_copy["a"].get<int>(), 1);
-    EXPECT_EQ(tbl_copy["sub"]["b"].get<int>(), 2);
-    // Mutate original, ensure copy is deep
-    tbl["a"] = 99;
-    tbl["sub"]["b"] = 77;
-    EXPECT_EQ(tbl_copy["a"].get<int>(), 1);
-    EXPECT_EQ(tbl_copy["sub"]["b"].get<int>(), 2);
-}
-
-TEST_F(LuaTest, ToStringNestedTable) {
-    auto tbl = lua_.createTable();
-    tbl["foo"] = 123;
-    auto sub = lua_.createTable();
-    sub["bar"] = 456;
-    tbl["sub"] = sub;
-    std::string s = lua::toString(tbl);
-    EXPECT_NE(s.find("foo = 123"), std::string::npos);
-    EXPECT_NE(s.find("bar = 456"), std::string::npos);
-}
-
-TEST_F(LuaTest, ParseVec2fUsertypes) {
-    auto tbl = lua_.require("i/MathUT").as<sol::table>();
-    EXPECT_EQ(lua::as<vec2f>(tbl["v2f_ut"]), vec2f(1.1F, 2.2F));
-    EXPECT_EQ(lua::as<vec2f>(tbl["v2f_tbl"]), vec2f(1.1F, 2.2F));
-    EXPECT_EQ(lua::as<vec2f>(tbl["v2f_num"]), vec2f(3.3F, 3.3F));
-}
-
-TEST_F(LuaTest, ParseVec3fUsertypes) {
-    auto tbl = lua_.require("i/MathUT").as<sol::table>();
-    EXPECT_EQ(lua::as<vec3f>(tbl["v3f_ut"]), vec3f(1.1F, 2.2F, 3.3F));
-    EXPECT_EQ(lua::as<vec3f>(tbl["v3f_tbl"]), vec3f(1.1F, 2.2F, 3.3F));
-    EXPECT_EQ(lua::as<vec3f>(tbl["v3f_num"]), vec3f(4.4F, 4.4F, 4.4F));
-}
-
-TEST_F(LuaTest, ParseVec4fUsertypes) {
-    auto tbl = lua_.require("i/MathUT").as<sol::table>();
-    EXPECT_EQ(lua::as<vec4f>(tbl["v4f_ut"]), vec4f(1.1F, 2.2F, 3.3F, 4.4F));
-    EXPECT_EQ(lua::as<vec4f>(tbl["v4f_tbl"]), vec4f(1.1F, 2.2F, 3.3F, 4.4F));
-    EXPECT_EQ(lua::as<vec4f>(tbl["v4f_num"]), vec4f(5.5F, 5.5F, 5.5F, 5.5F));
-}
-
-TEST_F(LuaTest, ParseVec2iUsertypes) {
-    auto tbl = lua_.require("i/MathUT").as<sol::table>();
-    EXPECT_EQ(lua::as<vec2i>(tbl["v2i_ut"]), vec2i(1, 2));
-    EXPECT_EQ(lua::as<vec2i>(tbl["v2i_tbl"]), vec2i(3, 4));
-    EXPECT_EQ(lua::as<vec2i>(tbl["v2i_num"]), vec2i(5, 5));
-}
-
-TEST_F(LuaTest, ParseVec3iUsertypes) {
-    auto tbl = lua_.require("i/MathUT").as<sol::table>();
-    EXPECT_EQ(lua::as<vec3i>(tbl["v3i_ut"]), vec3i(1, 2, 3));
-}
-
-TEST_F(LuaTest, ParseVec4iUsertypes) {
-    auto tbl = lua_.require("i/MathUT").as<sol::table>();
-    EXPECT_EQ(lua::as<vec4i>(tbl["v4i_ut"]), vec4i(1, 2, 3, 4));
-}
-
-TEST_F(LuaTest, ParseRectfUsertypes) {
-    auto tbl = lua_.require("i/MathUT").as<sol::table>();
-    EXPECT_TRUE(lua::as<Rectf>(tbl["rectf_ut"]).almostEqual(Rectf(1.1F, 2.2F, 3.3F, 4.4F), 1e-5F));
-    EXPECT_TRUE(lua::as<Rectf>(tbl["rectf_tbl"]).almostEqual(Rectf(5.5F, 6.6F, 7.7F, 8.8F), 1e-5F));
-}
-
-TEST_F(LuaTest, ParseMat2Usertypes) {
-    auto tbl = lua_.require("i/MathUT").as<sol::table>();
-    mat2f expected1{11.0F, 22.0F, 33.0F, 44.0F};
-    mat2f from_lua = lua::as<mat2f>(tbl["mat2f_tbl"]);
-    EXPECT_FLOAT_EQ(expected1[0][0], from_lua[0][0]);
-    EXPECT_FLOAT_EQ(expected1[0][1], from_lua[0][1]);
-    EXPECT_FLOAT_EQ(expected1[1][0], from_lua[1][0]);
-    EXPECT_FLOAT_EQ(expected1[1][1], from_lua[1][1]);
-}
-
-TEST_F(LuaTest, ParseMat4Usertypes) {
-    auto tbl = lua_.require("i/MathUT").as<sol::table>();
-    mat4f expected1{1.0F, 3.0F, 5.0F, 7.0F, 9.0F, 11.0F, 13.0F, 15.0F, 17.0F, 19.0F, 21.0F, 23.0F, 25.0F, 27.0F, 29.0F, 31.0F};
-    mat4f from_lua = lua::as<mat4f>(tbl["mat4f_tbl"]);
-    for (int i = 0; i < 4; ++i) {
-        for (int j = 0; j < 4; ++j) {
-            EXPECT_FLOAT_EQ(expected1[i][j], from_lua[i][j]);
+    };
+    lua_.setGlobal("read", [](const sol::object& table) { return lua::read<Enemy>(table, "enemy").has_value(); });
+    lua_.setGlobal("text", [](const sol::object& value) { return lua::toString(value); });
+    for (const auto* call :
+         {"read({ hp = 1, pos = { 1, 2 }, children = { { children = { {} } } } })", "text({ { { 1 } } })", "local x = Color('red')",
+          "local x = Vec2f(1, 2) + Vec2f(3, 4)", "Vec2f(1, 2):length()", "local x = Vec2f(1, 2).lenght", "Color.from_hsv('x')", "require('mle/utils')"}) {
+        for (int locals = 0; locals < 20; ++locals) {
+            std::string names = "local a";
+            for (int i = 0; i < locals; ++i) {
+                names += fmt::format(", a{}", i);
+            }
+            // The first time it only looks how deep it can go. The second time it makes the call in the last ones.
+            const auto code = fmt::format(R"(
+                local deepest, from = 0, math.huge
+                local function f(n)
+                    {}
+                    if n > from then
+                        {}
+                    end
+                    deepest = n
+                    return f(n + 1) + 1
+                end
+                pcall(f, 1)
+                from = deepest - 60
+                local ok, text = pcall(f, 1)
+                return not ok and type(text) == "string" and deepest > 1000)",
+                                          names, call);
+            EXPECT_TRUE(eval<bool>(code)) << code;
+            lua_.clearErrors();
         }
     }
+    // Nearly as many arguments as a C++ function can get
+    EXPECT_FALSE(
+        eval<std::string>("(function() local t = {} for i = 1, 7990 do t[i] = i end return select(2, pcall(text, { { 1 } }, unpack(t))) end)()").empty());
 }
 
-TEST_F(LuaTest, ScrollableWithBarFactoryBuildsCompoundWithoutMutatingContent) {
-    auto factory = lua_.require("mle/ui/comp/scrollable_with_bar").as<sol::function>();
-    auto colors = lua_.createTable("Colors");
-    colors["slate400"] = Color("#94a3b8");
-    colors["slate800"] = Color("#1e293b");
-    auto content = lua_.createTable();
-    content["name"] = "caller_name";
-    content["list"] = lua_.createTable();
-
-    auto result = factory(content).get<sol::table>();
-
-    EXPECT_EQ(content.get<std::string>("name"), "caller_name");
-    EXPECT_EQ(result["list"]["dir"].get<std::string>(), "h");
-    EXPECT_FALSE(result["list"]["cross_align"].valid());
-
-    sol::table children = result["c"];
-    sol::table viewport = children[1];
-    sol::table scrollbar = children[2];
-    sol::table scroll_driver = viewport["c"][1];
-
-    EXPECT_EQ(viewport["name"].get<std::string>(), "viewport");
-    EXPECT_EQ(scrollbar["name"].get<std::string>(), "scrollbar");
-    EXPECT_EQ(viewport["size_x"].get<std::string>(), "1f");
-    EXPECT_EQ(scrollbar["size_x"].get<std::string>(), "10px");
-    EXPECT_FLOAT_EQ(scrollbar["size_y"].get<float>(), 1.0F);
-    EXPECT_TRUE(scrollbar["disabled"].get<bool>());
-    EXPECT_EQ(scroll_driver["name"].get<std::string>(), "scroll_driver");
+TEST_F(LuaTest, StatesDoNotShareAnything) {
+    Lua other;
+    other.init();
+    EXPECT_FALSE(eval("Mine = 1").valid());
+    EXPECT_FALSE(other.getGlobal("Mine").valid());
+    EXPECT_EQ(&Lua::of(other.createTable().lua_state()), &other);
+    EXPECT_EQ(&Lua::of(lua_.createTable().lua_state()), &lua_);
 }
 
-TEST_F(LuaTest, ScrollableWithBarFactoryRejectsInvalidArguments) {
-    auto factory = lua_.require("mle/ui/comp/scrollable_with_bar").as<sol::function>();
-    auto colors = lua_.createTable("Colors");
-    colors["slate400"] = Color("#94a3b8");
-    colors["slate800"] = Color("#1e293b");
-    auto content = lua_.createTable();
-    ASSERT_TRUE(factory(content).valid());
+TEST_F(LuaTest, FreesMemoryInSmallSteps) {
+    // 20 MB that nobody uses.
+    EXPECT_TRUE(lua_.run("local t = {} for i = 1, 200000 do t[i] = { i } end").has_value());
+    lua_.collectGarbage(0us);
+    const usize before = lua_.heapSize();
+    usize calls = 1;
+    while (lua_.heapSize() > before / 4 && calls < 1'000'000) {
+        // LuaJIT may have begun a collection while the garbage was made. That one does not free it, but the next one does.
+        lua_.next_collection_ = lua_.collecting_ ? lua_.next_collection_ : 0;
+        lua_.collectGarbage(0us);
+        ++calls;
+    }
+    EXPECT_LT(lua_.heapSize(), before / 2);
+    EXPECT_GT(calls, 100U);  // Not everything at once
 
-    EXPECT_THROW(
-        {
-            auto result = factory(42);
-            if (!result.valid()) {
-                throw sol::error(result);
-            }
-        },
-        sol::error);
+    // When it is done, it waits until there is new garbage.
+    while (lua_.collecting_) {
+        lua_.collectGarbage(0us);
+    }
+    const usize after = lua_.heapSize();
+    lua_.collectGarbage(1h);
+    EXPECT_FALSE(lua_.collecting_);
+    EXPECT_EQ(lua_.heapSize(), after);
+}
 
-    auto options = lua_.createTable();
-    options["wheel_speed"] = -1;
-    EXPECT_THROW(
-        {
-            auto result = factory(content, options);
-            if (!result.valid()) {
-                throw sol::error(result);
-            }
-        },
-        sol::error);
+TEST_F(LuaTest, KeepsUpWithScriptsThatMakeMuchGarbage) {
+    const lua::Fn make{eval("function() local t = {} for i = 1, 5000 do t[i % 10] = { i } end end")};
+    usize largest = 0;
+    for (int i = 0; i < 200; ++i) {
+        ASSERT_TRUE(make.call().has_value());
+        lua_.collectGarbage(0us);
+        largest = std::max(largest, lua_.heapSize());
+    }
+    EXPECT_LT(largest, 8U << 20U) << "It makes about 100 MB";
+}
 
-    options = lua_.createTable();
-    options["min_thumb_px"] = 0;
-    EXPECT_THROW(
-        {
-            auto result = factory(content, options);
-            if (!result.valid()) {
-                throw sol::error(result);
-            }
-        },
-        sol::error);
+/// So an update never takes longer because of the garbage of others.
+TEST_F(LuaTest, WithEnoughTimeNothingIsFreedWhileAScriptRuns) {
+    ASSERT_TRUE(lua_.run("Keep = {} for i = 1, 50000 do Keep[i] = { i } end").has_value());
+    lua_.collectGarbage(1h);
+    const lua::Fn make{eval("function() local t = {} for i = 1, 2000 do t[i] = { i } end end")};
+    for (int i = 0; i < 300; ++i) {
+        const usize before = lua_.heapSize();
+        ASSERT_TRUE(make.call().has_value());
+        ASSERT_GT(lua_.heapSize(), before + 64'000) << "after " << i;
+        lua_.collectGarbage(1h);
+    }
 }

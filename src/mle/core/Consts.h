@@ -47,17 +47,6 @@ constexpr auto ENGINE_NAME = "MLE";
 /// From project(MLE VERSION ...) in CMakeLists.txt.
 constexpr auto ENGINE_VERSION = MLE_VERSION;
 
-/// Folders below Paths::i().res().
-struct ResPath {
-    static constexpr auto USER_SUBDIR = "i";  ///< What belongs to the game, not to the engine.
-    static constexpr auto LUA = "lua";
-    static constexpr auto TEXTURES = "textures";
-    static constexpr auto SHADERS = "shaders";
-    static constexpr auto FONTS = "fonts";
-    static constexpr auto MODELS = "models";
-    static constexpr auto SOUNDS = "sounds";
-};
-
 /// Data that two threads write goes on different cache lines.
 constexpr std::size_t CACHELINE = 64;
 }  // namespace mle

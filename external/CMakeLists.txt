@@ -18,11 +18,16 @@ include(LuaJIT)
 target_link_libraries(mle_external_core INTERFACE LuaJIT::LuaJIT)
 target_include_directories(mle_external_core SYSTEM INTERFACE sol2/include)
 # Without SOL_ALL_SAFETIES_ON a release build calls Lua unprotected, and an error in a script ends the game.
-target_compile_definitions(mle_external_core INTERFACE SOL_NO_EXCEPTIONS SOL_ALL_SAFETIES_ON=1)
+# Without SOL_EXCEPTIONS_ALWAYS_UNSAFE sol2 does not check the arguments of C++ functions when it runs on LuaJIT.
+target_compile_definitions(mle_external_core INTERFACE
+  SOL_NO_EXCEPTIONS SOL_ALL_SAFETIES_ON=1 SOL_EXCEPTIONS_ALWAYS_UNSAFE=1 SOL_LUAJIT_USE_EXCEPTION_TRAMPOLINE=0)
 
 # EnTT: entities
 target_include_directories(mle_external_core SYSTEM INTERFACE entt/single_include)
 target_compile_definitions(mle_external_core INTERFACE ENTT_NOEXCEPTION)
+
+# stb: images, fonts, and unpacking of zip files
+target_include_directories(mle_external_core SYSTEM INTERFACE stb)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # std::stacktrace, and std::atomic of 16 bytes
@@ -34,6 +39,11 @@ endif()
 
 # SDL: window and input
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+if(NOT WIN32)
+  # Inside the program. Otherwise a release would need an SDL that the player has, or a path to one.
+  set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+  set(SDL_STATIC ON CACHE BOOL "" FORCE)
+endif()
 add_subdirectory(SDL SYSTEM)
 target_link_libraries(mle_external INTERFACE SDL3::SDL3)
 
@@ -57,5 +67,5 @@ else()
 endif()
 target_link_libraries(mle_external INTERFACE OpenAL::OpenAL)
 
-# Header-only: stb (images, fonts), dr_libs (WAV), tinygltf with json (models)
-target_include_directories(mle_external SYSTEM INTERFACE stb dr_libs tinygltf json)
+# dr_libs: WAV files
+target_include_directories(mle_external SYSTEM INTERFACE dr_libs)

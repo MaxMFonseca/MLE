@@ -2,7 +2,12 @@
 
 #include <AL/al.h>
 
-#include "mle/utils/File.h"
+#include <cmath>
+#include <string_view>
+#include <vector>
+
+#include "mle/core/Result.h"
+#include "mle/utils/Types.h"
 
 namespace mle {
 struct WavData {
@@ -11,7 +16,8 @@ struct WavData {
     u32 sample_rate = 0;
 };
 
-Expected<WavData> loadWavFile(const Path& path);
+/// A file of Files: "sounds/ui_select_01.wav"
+Expected<WavData> loadWavFile(std::string_view name);
 
 constexpr f32 dbToLinear(float db) {
     return std::pow(10.0F, db / 20.0F);

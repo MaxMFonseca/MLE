@@ -66,7 +66,7 @@ class PerfTrack final {
 ///     MLE_PERF_SCOPE("Enemies");  // From here to the end of the block
 ///
 /// Scopes inside each other make a tree. Numbers are per run of the outermost scope: that is one frame on the main and the render thread, and
-/// one job on a worker. F3 shows them, and "perf.capture 300" writes the next frames to a file for ui.perfetto.dev.
+/// one job on a worker. "perf.capture 300" writes the next frames to a file for ui.perfetto.dev.
 class Profiler final {
     MLE_SERVICE(Profiler)
 

@@ -1,5 +1,6 @@
 #include "File.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
@@ -11,23 +12,32 @@
 
 #ifdef _WIN32
 #include <io.h>
+
+#include "mle/utils/Windows.h"
 #else
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
 namespace mle {
 namespace {
-struct FileCloser {
-    void operator()(std::FILE* f) const { std::fclose(f); }
-};
-using FileHnd = std::unique_ptr<std::FILE, FileCloser>;
-
 FileHnd openFile(const Path& path, bool write) {
 #ifdef _WIN32
     return FileHnd{_wfopen(path.c_str(), write ? L"wb" : L"rb")};
 #else
     return FileHnd{std::fopen(path.c_str(), write ? "wb" : "rb")};
+#endif
+}
+
+/// Of the open file. Somebody may just have put another one in its place.
+u64 sizeOf(std::FILE* f) {
+#ifdef _WIN32
+    return as<u64>(_filelengthi64(_fileno(f)));
+#else
+    struct stat info{};
+    fstat(fileno(f), &info);
+    return as<u64>(info.st_size);
 #endif
 }
 
@@ -103,12 +113,62 @@ Expected<T> readFile(const Path& path) {
 }
 }  // namespace
 
+std::string toText(const Path& path) {
+#ifdef _WIN32
+    // Not generic_u8string(): that one throws when the name is no valid Unicode, and MLE has no exceptions.
+    const auto wide = path.generic_wstring();
+    std::string ret(as<usize>(WideCharToMultiByte(CP_UTF8, 0, wide.data(), as<int>(wide.size()), nullptr, 0, nullptr, nullptr)), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide.data(), as<int>(wide.size()), ret.data(), as<int>(ret.size()), nullptr, nullptr);
+    return ret;
+#else
+    return path.generic_string();
+#endif
+}
+
 Expected<Bytes> readFileBytes(const Path& path) {
     return readFile<Bytes>(path);
 }
 
 Expected<std::string> readFileString(const Path& path) {
     return readFile<std::string>(path);
+}
+
+Expected<OpenFile> OpenFile::open(const Path& path) {
+    OpenFile ret;
+    ret.file_ = openFile(path, false);
+    std::error_code ec;
+    ret.size_ = std::filesystem::file_size(path, ec);
+    if (!ret.file_ || ec) {
+        MLE_E("Failed to open file: {}: {}", path, ec ? ec.message() : lastError());
+        return std::unexpected(Result::FAILED_TO_OPEN);
+    }
+    ret.size_ = sizeOf(ret.file_.get());
+    return ret;
+}
+
+Expected<usize> OpenFile::read(u64 offset, std::span<u8> out) {
+    offset = std::min(offset, size_);
+    out = out.first(as<usize>(std::min<u64>(out.size(), size_ - offset)));
+    if (!file_) {
+        std::copy_n(content_.begin() + as<isize>(begin_ + offset), out.size(), out.begin());
+        return out.size();
+    }
+#ifdef _WIN32
+    const bool found = _fseeki64(file_.get(), as<i64>(begin_ + offset), SEEK_SET) == 0;
+#else
+    const bool found = fseeko(file_.get(), as<off_t>(begin_ + offset), SEEK_SET) == 0;
+#endif
+    if (!found || std::fread(out.data(), 1, out.size(), file_.get()) != out.size()) {
+        MLE_E("Failed to read {} bytes at {} of a file with {}", out.size(), offset, size_);
+        return std::unexpected(Result::CORRUPTED);
+    }
+    return out.size();
+}
+
+void OpenFile::cut(u64 offset, u64 size) {
+    offset = std::min(offset, size_);
+    begin_ += offset;
+    size_ = std::min(size, size_ - offset);
 }
 
 Result writeFileAtomic(const Path& path, std::span<const u8> bytes, const Path& backup) {

@@ -9,8 +9,6 @@ namespace mle {
 enum class [[nodiscard]] Result : u8 {
     OK,                        ///< Operation succeeded.
     TIMEOUT,                   ///< Operation timed out.
-    SWAPCHAIN_NOT_VISIBLE,     ///< Swapchain is not visible, e.g. the window is minimized.
-    FRAME_SKIP,                ///< Frame was skipped, e.g. because the swapchain is not visible.
     NOT_READY,                 ///< Resource or operation not ready yet, e.g. waiting for the GPU.
     CURSOR_NOT_INSIDE_WINDOW,  ///< Cursor is not inside the window.
     DISABLED,                  ///< Feature is disabled.
@@ -24,10 +22,10 @@ enum class [[nodiscard]] Result : u8 {
     FAILED_TO_WRITE,    ///< Failed to write a file, e.g. because the disk is full.
     ALLOCATION_FAILED,  ///< Memory allocation failed.
     FAILED_TO_CREATE,   ///< Failed to create a resource (e.g. texture, buffer).
-    INVALID_TYPE,       ///< Invalid type encountered.
     PARSE_ERROR,        ///< Text or data is not in the expected format.
     CORRUPTED,          ///< Data does not match its checksum.
     VERSION_MISMATCH,   ///< Data was written by an incompatible version.
+    LUA_ERROR,          ///< A mistake in a script. It is in the log, with file and line.
     UNSUPPORTED,        ///< The hardware, driver or system cannot do this.
     DEVICE_LOST,        ///< The graphics device is gone.
     OAL_ERROR,          ///< OpenAL error occurred.

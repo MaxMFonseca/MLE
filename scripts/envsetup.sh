@@ -21,7 +21,7 @@ _MLE_ROOT="${PWD}"
 # Reads "-t <preset>", "-n <target>" and "-- <args>". The caller declares preset, target and args as local.
 function _mle_parse() {
   preset="debug"
-  target="${MLE_TARGET:-Client}"
+  target="${MLE_TARGET:-}"
   args=()
   while [[ $# -gt 0 ]]; do
     if [[ "$1" == "--" ]]; then
@@ -45,6 +45,10 @@ function _mle_parse() {
 
 function _mle_binary_dir() {
   local file
+  [[ -n "${target}" ]] || {
+    echo "Which program? Say it with -n <target>, or set MLE_TARGET." >&2
+    return 1
+  }
   file="$(find "${_MLE_ROOT}/build/${preset}" -type f -name "${target}" -perm -u+x -not -path "*/_deps/*" -print -quit 2>/dev/null)"
   [[ -n "${file}" ]] || {
     echo "No executable '${target}' in build/${preset}. Build it first." >&2
@@ -93,7 +97,7 @@ function mle_test() {
   local runner=()
   # The engine tests open a window. Without a display they run in a virtual one.
   if [[ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] && command -v xvfb-run >/dev/null; then
-    runner=(xvfb-run -a)
+    runner=(xvfb-run -a -s "-screen 0 1280x1024x24 -noreset")  # Without the last option it is gone for a moment when the engine restarts.
   fi
   (cd "${_MLE_ROOT}" && "${runner[@]}" ctest --preset "${preset}" "${args[@]}")
 }
@@ -120,7 +124,10 @@ function mle_nvim_dap() {
 }
 
 function mle_gen_docs() {
-  (cd "${_MLE_ROOT}" && doxygen docs/Doxyfile.in) && echo "Docs are in ${_MLE_ROOT}/docs/compiled"
+  local engine="${_MLE_ROOT}"
+  [[ -d "${engine}/external/MLE" ]] && engine+="/external/MLE"
+  (cd "${engine}" && doxygen docs/Doxyfile.in && cp --parents res/mle/textures/mle.png docs/media/gameplay.png docs/compiled/html) &&
+    echo "Docs are in ${engine}/docs/compiled"
 }
 
 function mle_help() {
@@ -137,7 +144,7 @@ MLE commands
   mle_gen_docs                               Doxygen pages in docs/compiled
 
 Presets: debug (default), dev (fast, asserts on), release, asan, tsan
-Default target: $MLE_TARGET, or Client
+Default target: $MLE_TARGET
 HELP
 }
 

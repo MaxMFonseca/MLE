@@ -1,0 +1,56 @@
+#pragma once
+
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "mle/utils/Types.h"
+
+namespace mle::lua {
+/// Knows in which lines of a file the keys of its tables are written. Lua itself forgets that when it runs a file.
+///
+/// It reads the code from top to bottom, the way it runs: tables, lines like bow.model.scale = 2, local variables, and tables that are given to a
+/// function. So it never has the line of another key with the same name.
+class KeyIndex final {
+  public:
+    /// `module` is the name with which require() loads this file. Text that is not valid Lua is fine, it only finds less in there.
+    KeyIndex(std::string_view source, std::string_view module);
+
+    /// The line of a key like "weapon.bow.attacks[2].damage" in what the file returns or writes into Data. When several lines may have made this
+    /// value, or none, it is the one of the innermost table around it for which that is clear.
+    [[nodiscard]] std::optional<usize> find(std::string_view path) const;
+
+    /// A key that is in the same { } twice, or a thing like Data.weapon.bow = { ... }. Lua takes the last one without a word.
+    struct DoubleKey {
+        std::string name;
+        usize line = 0;
+        usize first_line = 0;
+    };
+    [[nodiscard]] static std::vector<DoubleKey> findDoubleKeys(std::string_view source);
+
+  private:
+    class Parser;
+    using Path = std::vector<std::string>;
+
+    /// Something that is put into a table. They have the order in which they run.
+    struct Entry {
+        Path path;    // Begins with the variable that has the table, or with "" in what the file returns or writes into Data.
+        Path source;  // Of a table with a name of its own, like the bow behind { bow = bow }
+        usize line = 0;
+        bool is_certain = false;  // It always runs, and it is the only thing that is put there.
+    };
+
+    /// All lines that may have made this value. `steps` is how many other tables may still be looked at.
+    [[nodiscard]] std::set<usize> linesOf(std::span<const std::string> path, usize& steps) const;
+
+    std::vector<Entry> entries_;
+};
+
+/// "wolf.attacks[2]" becomes "wolf", "attacks" and "[2]", and "events["ui.select"]" becomes "events" and "ui.select".
+[[nodiscard]] std::vector<std::string> splitPath(std::string_view path);
+/// The other way round, for one more name.
+[[nodiscard]] std::string joinPath(std::string_view path, std::string_view name);
+}  // namespace mle::lua

@@ -14,15 +14,17 @@ using char32 = char32_t;  ///< One Unicode character.
 
 using Bytes = std::vector<u8>;
 using Path = std::filesystem::path;
+
+/// With / on every system. A name on Windows may be no valid Unicode, and then it gets U+FFFD, the usual question mark, in the broken places.
+std::string toText(const Path& path);
 }  // namespace mle
 
 namespace fmt {
 template <>
-struct formatter<std::filesystem::path> : formatter<std::string> {
+struct formatter<mle::Path> : formatter<std::string> {
     template <typename FormatContext>
-    auto format(const std::filesystem::path& v, FormatContext& ctx) const {
-        const auto utf8 = v.generic_u8string();
-        return formatter<std::string>::format(std::string{utf8.begin(), utf8.end()}, ctx);
+    auto format(const mle::Path& v, FormatContext& ctx) const {
+        return formatter<std::string>::format(mle::toText(v), ctx);
     }
 };
 }  // namespace fmt
