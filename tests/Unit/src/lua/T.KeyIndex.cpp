@@ -293,6 +293,21 @@ TEST(KeyIndexTest, SurvivesBrokenCode) {
     }
 }
 
+TEST(KeyIndexTest, KnowsTheOrderOfTheKeys) {
+    for (const auto* code : {
+             "return { b = { z = 1, a = 2 }, a = { m = 3 } }",
+             "return {\n    b = {\n        z = 1,\n        a = 2,\n    },\n    a = { m = 3 },\n}",
+             "local b = { z = 1, a = 2 }\nlocal M = { b = b }\nM.a = { m = 3 }\nreturn M",
+         }) {
+        const lua::KeyIndex index{code, "data"};
+        const auto place_of = [&](std::string_view path) { return index.placeOf(path).value_or(index.size()); };
+        EXPECT_LT(place_of("b.z"), place_of("b.a")) << code;
+        EXPECT_LT(place_of("b.a"), place_of("a.m")) << code;
+        EXPECT_LT(place_of("a.m"), index.size()) << code;
+        EXPECT_FALSE(index.placeOf("a.z").has_value()) << code;
+    }
+}
+
 TEST(KeyIndexTest, SplitsAndJoinsPaths) {
     using Names = std::vector<std::string>;
     const std::map<std::string, Names> paths{

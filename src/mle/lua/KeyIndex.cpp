@@ -18,6 +18,8 @@ bool isAny(std::string_view name) {
     return name.starts_with("[?");
 }
 
+constexpr usize MAX_STEPS = 100;  // See entriesOf()
+
 constexpr auto WORDS = std::to_array<std::string_view>(
     {"and", "break", "do", "else", "elseif", "end", "for", "function", "goto", "if", "in", "local", "not", "or", "repeat", "return", "then", "until", "while"});
 constexpr auto VALUES = std::to_array<std::string_view>({"nil", "true", "false"});
@@ -536,8 +538,11 @@ std::optional<usize> KeyIndex::find(std::string_view path) const {
     auto names = splitPath(path);
     names.insert(names.begin(), "");
     for (; names.size() > 1; names.pop_back()) {
-        usize steps = 100;
-        const auto lines = linesOf(names, steps);
+        usize steps = MAX_STEPS;
+        std::set<usize> lines;
+        for (const usize place : entriesOf(names, steps)) {
+            lines.insert(entries_[place].line);
+        }
         if (lines.size() == 1 && steps > 0) {
             return *lines.begin();
         }
@@ -548,20 +553,29 @@ std::optional<usize> KeyIndex::find(std::string_view path) const {
     return thing != entries_.end() ? std::optional{thing->line} : std::nullopt;
 }
 
-std::set<usize> KeyIndex::linesOf(std::span<const std::string> path, usize& steps) const {
-    std::set<usize> lines;
+std::optional<usize> KeyIndex::placeOf(std::string_view path) const {
+    auto names = splitPath(path);
+    names.insert(names.begin(), "");
+    usize steps = MAX_STEPS;
+    const auto places = entriesOf(names, steps);
+    return places.empty() ? std::nullopt : std::optional{*places.begin()};
+}
+
+std::set<usize> KeyIndex::entriesOf(std::span<const std::string> path, usize& steps) const {
+    std::set<usize> ret;
     const auto fits = [](const std::string& name, const std::string& wanted) { return name == wanted || isAny(name); };
-    for (const auto& entry : entries_) {
+    for (usize place = 0; place < entries_.size(); ++place) {
+        const auto& entry = entries_[place];
         if (entry.path.size() > path.size() || !std::ranges::equal(entry.path, path.first(entry.path.size()), fits)) {
             continue;
         }
         const auto rest = path.subspan(entry.path.size());
         if (entry.source.empty()) {
             if (entry.is_certain) {
-                lines.clear();  // What was there before is gone.
+                ret.clear();  // What was there before is gone.
             }
             if (rest.empty()) {
-                lines.insert(entry.line);
+                ret.insert(place);
             }
         } else if (!rest.empty() && steps > 0) {
             --steps;
@@ -572,10 +586,10 @@ std::set<usize> KeyIndex::linesOf(std::span<const std::string> path, usize& step
                 name = same != entry.path.end() ? path[as<usize>(same - entry.path.begin())] : name;
             }
             source.insert(source.end(), rest.begin(), rest.end());
-            lines.merge(linesOf(source, steps));
+            ret.merge(entriesOf(source, steps));
         }
     }
-    return lines;
+    return ret;
 }
 
 std::vector<std::string> splitPath(std::string_view path) {

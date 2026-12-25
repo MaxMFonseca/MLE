@@ -890,7 +890,7 @@ std::string Lua::moduleOf(const sol::object& value) const {
     return it != modules_.end() ? it->first : std::string{};
 }
 
-std::string Lua::whereIs(std::string_view path, const std::string& file) {
+const lua::KeyIndex* Lua::keyIndexOf(const std::string& file) {
     auto index = key_indexes_.find(file);
     for (auto it = modules_.begin(); it != modules_.end() && index == key_indexes_.end(); ++it) {
         const auto& [name, module] = *it;
@@ -900,8 +900,32 @@ std::string Lua::whereIs(std::string_view path, const std::string& file) {
             index = key_indexes_.emplace(file, lua::KeyIndex{code, name}).first;
         }
     }
-    const auto line = index != key_indexes_.end() ? index->second.find(path) : std::nullopt;
+    return index != key_indexes_.end() ? &index->second : nullptr;
+}
+
+std::string Lua::whereIs(std::string_view path, const std::string& file) {
+    const auto* const index = keyIndexOf(file);
+    const auto line = index != nullptr ? index->find(path) : std::nullopt;
     return line ? fmt::format("{}:{}", file, *line) : file;
+}
+
+std::optional<usize> Lua::placeOf(std::string_view path, const std::string& module) {
+    const auto it = modules_.find(module);
+    if (it == modules_.end()) {
+        return std::nullopt;
+    }
+    usize before = 0;
+    for (const auto& file : std::ranges::find_last_if_not(it->second.files, isPatch)) {  // The file that counts, and its patches
+        const auto* const index = keyIndexOf(file.label);
+        if (index == nullptr) {
+            continue;
+        }
+        if (const auto place = index->placeOf(path)) {
+            return before + *place;
+        }
+        before += index->size();
+    }
+    return std::nullopt;
 }
 
 std::map<std::string, std::vector<Lua::Change>> Lua::history(const std::string& module, const std::set<std::string>& paths) {

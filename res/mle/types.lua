@@ -263,6 +263,65 @@ function C.stop() end
 ---@type number
 C.time = 0
 
+---What the player does. An action is something like "game.dash". The files input.lua and mle/input.lua have them all.
+C.input = {}
+---In this update. With `repeats` also again and again while it is held.
+---@param action string
+---@return boolean
+function C.input.pressed(action) end
+---@param action string
+---@return boolean
+function C.input.is_down(action) end
+---A number for an axis, a vector for an axis2 where y is positive up, and 1 for a button that is down.
+---@param action string
+---@return number|Vec2f
+function C.input.value(action) end
+---In pixels, from the top left corner of the window.
+---@return Vec2f
+function C.input.cursor() end
+
+---What to press on the device that was used last: "Space" or "A".
+---@param action string
+---@return string
+function C.input.label(action) end
+---Of every slot. An empty one has an empty text.
+---@param action string
+---@return string[]
+function C.input.labels(action) end
+---Another number whenever a label can be another one.
+---@return integer
+function C.input.labels_version() end
+---The gamepad was used last, and not the keyboard or the mouse.
+---@return boolean
+function C.input.uses_gamepad() end
+
+---The actions of a context like "game", in the order of the file.
+---@param context string
+---@return string[]
+function C.input.actions(context) end
+---What is in every slot, as `rebind` takes it: "w a s d", "pad:a" or "none".
+---@param action string
+---@return string[]
+function C.input.bindings(action) end
+---Other actions of the same context with the same binding.
+---@param action string
+---@return string[]
+function C.input.conflicts(action) end
+---The next press goes to this function and to nobody else. It gets a binding, or nil after Escape, another window or 5 seconds.
+---A screen that closes calls this without a function, then nobody waits any more.
+---@param callback? fun(binding?: string)
+function C.input.capture(callback) end
+---An action has 8 slots. False when the binding is wrong. Then nothing changes, and the log says why.
+---@param action string
+---@param slot integer
+---@param binding string Like "ctrl+s", or "none" for an empty slot.
+---@return boolean
+function C.input.rebind(action, slot, binding) end
+---Back to what the file says.
+---@param action string
+---@return boolean
+function C.input.reset(action) end
+
 ---Sounds and music. The files audio/events.lua, audio/music.lua and audio/buses.lua say what they are.
 C.audio = {}
 ---Plays an event like "ui.select" once.
@@ -294,10 +353,6 @@ function C.audio.snapshot(name, on) end
 
 ---What the running layer of the game gives to scripts.
 G = {}
-G.window = {}
----In pixels, from the top left corner of the window. Zero while the cursor is somewhere else.
----@return Vec2f
-function G.window.cursor_pos() end
 
 --- More for the libraries of Lua, from mle/utils
 

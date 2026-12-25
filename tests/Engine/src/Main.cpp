@@ -14,7 +14,7 @@ class EngineEnvironment : public ::testing::Environment {
     void SetUp() override {
         std::filesystem::create_directories(testDir() / "game");
         engine_ = std::make_unique<Engine>(ci_);
-        ASSERT_TRUE(engine_->running()) << Gpu::error();
+        ASSERT_TRUE(engine_->running()) << Engine::error();
     }
     void TearDown() override { engine_.reset(); }
 

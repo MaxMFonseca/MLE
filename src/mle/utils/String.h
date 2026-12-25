@@ -56,6 +56,8 @@ bool isSpace(char c);
 constexpr bool isNameChar(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
 }
+/// Something like "game_2": letters, digits and _, at least one of them.
+bool isName(std::string_view s);
 
 std::string_view trim(std::string_view s);
 

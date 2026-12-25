@@ -1,10 +1,13 @@
 #include "TestUtils.h"
 #include "mle/utils/Enum.h"
 #include "mle/utils/Flags.h"
-#include "mle/window/Types.h"
 
 namespace mle {
 enum class Fruit : u8 { APPLE, PEAR = 5, PLUM, LAST = 63 };
+
+enum class Large : u8 { FIRST, FAR = 100 };
+template <>
+inline constexpr usize ENUM_LIMIT<Large> = 128;
 
 struct Outer {
     enum class Nested : i8 { FIRST, SECOND };
@@ -47,7 +50,7 @@ TEST(Enum, HasNoNameForOtherNumbers) {
 TEST(Enum, IsFoundByName) {
     EXPECT_EQ(enumFrom<Fruit>("pear"), Fruit::PEAR);
     EXPECT_EQ(enumFrom<Fruit>("PEAR"), Fruit::PEAR);
-    EXPECT_EQ(enumFrom<Key>("mouse_middle"), Key::MOUSE_MIDDLE);
+    EXPECT_EQ(enumFrom<Large>("far"), Large::FAR);
     EXPECT_FALSE(enumFrom<Fruit>("pea").has_value());
     EXPECT_FALSE(enumFrom<Fruit>("pears").has_value());
     EXPECT_FALSE(enumFrom<Fruit>("").has_value());

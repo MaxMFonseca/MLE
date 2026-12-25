@@ -271,6 +271,15 @@ TEST(BytesToString, PicksTheUnit) {
     EXPECT_EQ(bytesToString(5'000ULL << 40U), "5000.0 TB");
 }
 
+TEST(IsName, HasOnlyLettersDigitsAndUnderscores) {
+    for (const auto* const name : {"dash", "Page_up2", "_", "7"}) {
+        EXPECT_TRUE(isName(name)) << name;
+    }
+    for (const auto* const text : {"", " ", "a b", "a.b", "../a", "ö", "a\n"}) {
+        EXPECT_FALSE(isName(text)) << text;
+    }
+}
+
 TEST(ClosestMatch, FindsWhatWasMeant) {
     const std::vector<std::string> options{"size", "size_x", "radius", "color", "main_align"};
     EXPECT_EQ(closestMatch("raduis", options), "radius");

@@ -276,7 +276,10 @@ void Console::add(CVarBase* var) {
 void Console::remove(CVarBase* var) {
     std::scoped_lock lock(mutex_);
     if (const auto it = vars_.find(var->name()); it != vars_.end() && it->second == var) {
-        storeSetting(*var);
+        // What the player has chosen stays, even if it is the default. The next one with this name may have another default.
+        if (const auto stored = settings_.find(var->name()); stored == settings_.end() || stored->second != var->toString()) {
+            storeSetting(*var);
+        }
         vars_.erase(it);
     }
 }

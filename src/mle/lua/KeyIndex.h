@@ -22,6 +22,9 @@ class KeyIndex final {
     /// The line of a key like "weapon.bow.attacks[2].damage" in what the file returns or writes into Data. When several lines may have made this
     /// value, or none, it is the one of the innermost table around it for which that is clear.
     [[nodiscard]] std::optional<usize> find(std::string_view path) const;
+    /// The place of a key among everything that is put into tables in this file, from 0 to size(). Nothing when it is not in here.
+    [[nodiscard]] std::optional<usize> placeOf(std::string_view path) const;
+    [[nodiscard]] usize size() const { return entries_.size(); }
 
     /// A key that is in the same { } twice, or a thing like Data.weapon.bow = { ... }. Lua takes the last one without a word.
     struct DoubleKey {
@@ -43,8 +46,8 @@ class KeyIndex final {
         bool is_certain = false;  // It always runs, and it is the only thing that is put there.
     };
 
-    /// All lines that may have made this value. `steps` is how many other tables may still be looked at.
-    [[nodiscard]] std::set<usize> linesOf(std::span<const std::string> path, usize& steps) const;
+    /// The places in entries_ that may have made this value. `steps` is how many other tables may still be looked at.
+    [[nodiscard]] std::set<usize> entriesOf(std::span<const std::string> path, usize& steps) const;
 
     std::vector<Entry> entries_;
 };

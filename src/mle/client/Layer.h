@@ -22,5 +22,7 @@ class Layer {
 
     /// These files are new, gone or have changed, and these modules of Lua have run again because of that. Assets load again by themselves.
     virtual void reload([[maybe_unused]] const std::vector<std::string>& files) {}
+    /// The player wants to close the window. Say no to ask about unsaved changes first, and stop with Client::requestStop() later.
+    virtual bool mayClose() { return true; }
 };
 }  // namespace mle::client

@@ -170,6 +170,10 @@ bool isSpace(char c) {
     return c == ' ' || (c >= '\t' && c <= '\r');
 }
 
+bool isName(std::string_view s) {
+    return !s.empty() && std::ranges::all_of(s, isNameChar);
+}
+
 std::string_view trim(std::string_view s) {
     while (!s.empty() && isSpace(s.front())) {
         s.remove_prefix(1);

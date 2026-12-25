@@ -3,12 +3,13 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 
 #include "mle/audio/Audio.h"
 #include "mle/client/Client.h"
 #include "mle/core/Core.h"
 #include "mle/gpu/Gpu.h"
-#include "mle/window/UserInputManager.h"
+#include "mle/input/Input.h"
 #include "mle/window/Window.h"
 
 namespace mle {
@@ -20,19 +21,20 @@ class Engine final {
     explicit Engine(const Core::CI& ci);
     ~Engine() = default;
 
-    /// False when this computer cannot draw the game. Then nothing after Gpu has started, and Gpu::error() tells the player why.
+    /// False when this computer cannot show the game. Then nothing after the part that has failed has started, and error() tells the player why.
     [[nodiscard]] bool running() const { return rest_.has_value(); }
+    [[nodiscard]] static const std::string& error() { return Window::running() ? Gpu::error() : Window::error(); }
 
   private:
     struct Rest {
-        ServiceScope<UserInputManager> input;
+        ServiceScope<Input> input;
         ServiceScope<Audio> audio;
         ServiceScope<Client> client;
     };
 
     Core core_;
     ServiceScope<Window> window_;
-    ServiceScope<Gpu> gpu_;
+    std::optional<ServiceScope<Gpu>> gpu_;
     std::optional<Rest> rest_;
 };
 

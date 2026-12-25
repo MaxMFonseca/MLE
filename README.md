@@ -50,7 +50,12 @@ Linux is the main development platform. Windows is supported through Clang and t
 
 ### Window and input
 
-- SDL3 window, keyboard, mouse and text input.
+- An SDL3 window that remembers its display, size and mode, and counts in pixels on every display.
+- Keyboard, mouse and gamepads as one list of events for each update, with names for settings (<code>pad:lstick</code>) and labels for the player (<code>Cross</code>).
+- Actions like <code>game.dash</code> with their keys in a Lua file, and contexts that decide who gets a key: the game, a menu, a vehicle.
+- Everything for a settings screen where the player changes the keys, in C++ and in Lua.
+- <code>input.record</code> and <code>input.replay</code> play a session again, update by update.
+- The text of an input field with selection, undo, clipboard and input methods, for characters of all languages.
 
 ### Sound
 
@@ -285,6 +290,39 @@ music.setParam("danger", 0.7F);
 
 Scripts have the same in <code>C.audio</code>. Every mistake in the three files names its line. A sound that is missing or damaged is silent.
 
+### Keys and buttons
+
+A game only asks for actions. Their keys are in a Lua file. Alternatives have a comma between them, modifiers a <code>+</code>:
+
+~~~lua
+-- res/input.lua
+return {
+	game = {
+		move = { axis2 = "w a s d, up left down right, pad:lstick", deadzone = 0.2 },
+		zoom = { axis = "minus equals, wheel" },
+		dash = "space, pad:a",
+	},
+	menu = {
+		up = { "w, up, pad:lstick_up, pad:up", repeats = true },
+		save = "ctrl+s",
+	},
+}
+~~~
+
+~~~cpp
+std::ignore = Input::i().load("input");  // Mistakes are in the log, and the rest works.
+game_ = Input::i().pushContext("game");  // The actions of a context work as long as somebody has its handle.
+
+if (Input::i().action("game.dash").pressed()) {
+    dash(Input::i().action("game.move").axis);
+}
+
+// Nothing below gets a key while this menu is open.
+menu_ = Input::i().pushContext("menu", input::Context::EXCLUSIVE);
+~~~
+
+A key goes to the topmost context that has a binding for it. The engine has the contexts <code>ui</code> for menus and <code>engine</code> for the terminal in <code>mle/input.lua</code>, and the file of a game can replace single actions of them. Mods change keys in <code>input.patch.lua</code>. Each action is a setting that the player can change: <code>input.game.dash = enter, pad:b</code>. <code>Input::capture()</code> waits for the next key, <code>bindings()</code>, <code>rebind()</code>, <code>conflicts()</code> and <code>reset()</code> are for the rest of such a screen, and scripts have the same functions in <code>C.input</code>.
+
 ## Repository map
 
 ~~~text
@@ -293,10 +331,11 @@ src/mle/
   client/     Main loop and game layers
   core/       Startup, folders, files, mods, logging, crash reports, settings, saves, jobs, and profiler
   gpu/        Vulkan device, memory, uploads, and frames
+  input/      Keyboard, mouse, gamepads, actions, recordings, and text fields
   lua/        LuaJIT state, reading of tables, and C++/Lua bindings
   math/       GLM-backed math and shapes
   utils/      Shared containers and utilities
-  window/     SDL3 window, input, and text handling
+  window/     SDL3 window, displays, and gamepads
 
 res/          Lua files, fonts, and textures of the engine, all in mle/
 tests/Unit/   Logic tests, no window needed

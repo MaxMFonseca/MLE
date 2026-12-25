@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <map>
 #include <thread>
 
@@ -257,6 +258,17 @@ TEST_F(LuaTest, AMessageDoesNotAskForFilesThatNobodyNeeds) {
     EXPECT_EQ(lua_.whereIs("bow.damage", "weapons.lua"), "weapons.lua:1");
     const auto text = readFileString(dir_ / "latest.log").value_or("");
     EXPECT_FALSE(text.contains("colors")) << text;
+}
+
+TEST_F(LuaTest, KnowsTheOrderOfKeysInAllFilesOfAModule) {
+    write("weapons", "return { sword = 1, bow = 2, axe = 3 }");
+    write("weapons.patch", "local weapons = require('weapons')\nweapons.dagger = 4\nweapons.club = 5\nweapons.bow = 6");
+    EXPECT_FALSE(lua_.placeOf("bow", "weapons").has_value()) << "It has not run yet";
+    EXPECT_TRUE(lua_.require("weapons").has_value());
+    std::vector<std::string> names{"axe", "bow", "club", "dagger", "sword"};
+    std::ranges::sort(names, {}, [&](const auto& name) { return lua_.placeOf(name, "weapons").value_or(0); });
+    EXPECT_EQ(names, (std::vector<std::string>{"sword", "bow", "axe", "dagger", "club"}));
+    EXPECT_FALSE(lua_.placeOf("spear", "weapons").has_value());
 }
 
 TEST_F(LuaTest, RunTakesExpressionsAndStatements) {

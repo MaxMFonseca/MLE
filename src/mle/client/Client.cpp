@@ -14,8 +14,9 @@
 #include "mle/core/Mods.h"
 #include "mle/core/Profiler.h"
 #include "mle/core/Words.h"
+#include "mle/input/Input.h"
+#include "mle/input/LuaInput.h"
 #include "mle/utils/String.h"
-#include "mle/window/UserInputManager.h"
 #include "mle/window/Window.h"
 
 namespace mle {
@@ -34,10 +35,13 @@ void Client::init() {
     }};
     lua_.setGlobal("C", client_table_);
 
+    Input::i().setLua(&lua_);
+    std::ignore = Input::i().load("mle/input");
+    input::addToLua(lua_, client_table_);
+
     Audio::i().setLua(&lua_);
     audio::addToLua(lua_, client_table_);
 
-    window_close_el_ = Window::i().getED().makeListener<window::ev::Close>([this](const auto&) { requestStop(); });
     stop_cmd_ = std::make_unique<ConCmd>("stop", "Ends the game", [this](const ConArgs&) { requestStop(); });
     lua_cmd_ = std::make_unique<ConCmd>("lua", "Runs Lua code and prints its value", [this](const ConArgs& args) {
         lua_.clearErrors();  // Otherwise the same mistake gets no answer the second time.
@@ -72,6 +76,7 @@ void Client::printHistory(const ConArgs& args) {
 
 void Client::shutdown() {
     Audio::i().setLua(nullptr);
+    Input::i().setLua(nullptr);
     MLE_I("The client ran for {:.1f}s", running_sw_.elapsedSecFloat());
 }
 
@@ -118,15 +123,19 @@ void Client::update(const client::UpdateTiming& timing) {
     Console::i().runCommandLine();
     Jobs::i().runLane(JobLane::MAIN);
 
-    Window::i().poolEvents();
-    UserInputManager::i().update();
+    Window::i().poll();
+    if (Window::i().takeCloseRequest() && game_layer_->mayClose()) {
+        requestStop();
+    }
+    Input::i().begin();
+    Input::i().update(timing.fixed_dt);
     {
         MLE_PERF_SCOPE("Game layer");
         game_layer_->update(timing);
     }
-    Audio::i().setInBackground((SDL_GetWindowFlags(Window::i().getSDLWindow()) & SDL_WINDOW_INPUT_FOCUS) == 0);
+    Audio::i().setInBackground(!Window::i().state().focused);
     Audio::i().update(timing.fixed_dt);
-    UserInputManager::i().lateUpdate();
+    Input::i().end();
 
     reloadFiles();
     lua_.collectGarbage(std::chrono::microseconds{gc_budget_us_.get()});
@@ -145,6 +154,7 @@ void Client::reloadFiles() {
     Mods::i().check(files);
     // Whoever has read data.lua wants to know that it has run again, although only weapons/bow.lua is new.
     std::ranges::copy(lua_.reload(files), std::back_inserter(files));
+    Input::i().reload(files);
     Audio::i().reload(files);
     game_layer_->reload(files);
 }
@@ -159,10 +169,7 @@ void Client::checkNextGameLayer() {
     }
     game_layer_ = std::move(next_game_layer_);
 
-    auto window_table = lua_.createTable();
-    window_table["cursor_pos"] = [] { return UserInputManager::i().getCursorPos().value_or(vec2f{0, 0}); };
     game_layer_table_ = lua_.createTable();
-    game_layer_table_["window"] = window_table;
     lua_.setGlobal("G", game_layer_table_);
 
     game_layer_->init();

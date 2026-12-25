@@ -129,6 +129,9 @@ class Lua final {
     /// File and line of a key in what a file returns or writes into Data, like "weapons/bow.lua:12" for "weapon.bow.damage". When the line is not
     /// clear, it is the one of the table around it, or only the file.
     [[nodiscard]] std::string whereIs(std::string_view path, const std::string& file);
+    /// To show keys of a module in the order in which its files have them, which Lua itself forgets: a key that comes later has a larger number,
+    /// and what a patch adds comes after everything of the file. Nothing when no file says where it is.
+    [[nodiscard]] std::optional<usize> placeOf(std::string_view path, const std::string& module);
 
     /// What a value of a module was after one of its files has run.
     struct Change {
@@ -233,6 +236,8 @@ class Lua final {
     /// Leaves the table that a file writes into on the stack, or a message when it returns false.
     bool pushData(lua_State* L);
     friend int lua::readUnknownGlobal(lua_State* L);
+    /// Nothing when no module has this file.
+    const lua::KeyIndex* keyIndexOf(const std::string& file);
     friend lua::Place lua::currentPlace(lua_State* L);
 
     void checkThread() const { MLE_ASSERT(owner_ == std::this_thread::get_id(), "Lua is used by the thread {}", threads::currentName()); }

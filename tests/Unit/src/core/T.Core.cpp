@@ -47,13 +47,13 @@ TEST(Core, ReadsItsArguments) {
 
 TEST(CoreDeathTest, EveryGameHasItsOwnFolder) {
     const TempDir dir;
-    const ScopedEnv no_user_dir{"MLE_USER_DIR", ""};
 #ifdef _WIN32
     const ScopedEnv data{"APPDATA", dir.path().string()};
 #else
     const ScopedEnv data{"XDG_DATA_HOME", dir.path().string()};
 #endif
     const auto crash = [] {
+        const ScopedEnv no_user_dir{"MLE_USER_DIR", ""};  // Not before, because Windows starts the test again for this, and it has to find the same folder.
         const Core core{{.org = "Somebody", .name = "Some Game"}};
         MLE_CRASH("gone");
     };

@@ -13,7 +13,6 @@
 #include "mle/lua/Lua.h"
 #include "mle/utils/Stopwatch.h"
 #include "mle/utils/Utils.h"
-#include "mle/window/Events.h"
 
 namespace mle {
 class Client final {
@@ -24,6 +23,7 @@ class Client final {
 
     /// Runs until requestStop(), then shuts the layer down.
     void run();
+    /// Ends the game without asking anybody. A player who closes the window can be stopped by Layer::mayClose().
     void requestStop();
 
     void pushGameLayer(std::unique_ptr<client::Layer> layer) { next_game_layer_ = std::move(layer); }
@@ -58,7 +58,6 @@ class Client final {
     Stopwatch running_sw_{};
     client::SimulationClock simulation_clock_{};
 
-    window::ev::CloseL window_close_el_;
     std::unique_ptr<ConCmd> stop_cmd_;
     std::unique_ptr<ConCmd> lua_cmd_;
     std::unique_ptr<ConCmd> why_cmd_;

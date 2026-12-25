@@ -1,3 +1,5 @@
+#include <SDL3/SDL_events.h>
+
 #include <memory>
 
 #include "TestUtils.h"
@@ -11,6 +13,7 @@ struct Seen {
     int inits = 0;
     int shutdowns = 0;
     bool updated_after_shutdown = false;
+    int questions = 0;
 };
 
 /// Stops the game itself after a few updates.
@@ -31,6 +34,28 @@ class StoppingLayer final : public client::Layer {
 
   private:
     Seen& seen_;
+};
+
+/// The player wants to close the window until it says yes.
+class ClosedLayer final : public client::Layer {
+  public:
+    ClosedLayer(Seen& seen, int refusals) :
+        seen_(seen),
+        refusals_(refusals) {}
+
+    void update(const client::UpdateTiming& /*timing*/) override {
+        ++seen_.updates;
+        if (seen_.questions <= refusals_) {
+            SDL_Event event{.type = SDL_EVENT_QUIT};
+            SDL_PushEvent(&event);
+        }
+    }
+
+    bool mayClose() override { return ++seen_.questions > refusals_; }
+
+  private:
+    Seen& seen_;
+    int refusals_;
 };
 }  // namespace
 
@@ -66,6 +91,21 @@ TEST(Client, RunsASecondGame) {
     EXPECT_GE(seen.updates, 10);
     EXPECT_EQ(seen.inits, 2);
     EXPECT_EQ(seen.shutdowns, 2);
+}
+
+TEST(Client, ThePlayerClosesTheWindow) {
+    Seen seen;
+    Client::i().pushGameLayer(std::make_unique<ClosedLayer>(seen, 0));
+    Client::i().run();
+    EXPECT_EQ(seen.questions, 1);
+}
+
+TEST(Client, ALayerMayRefuseToClose) {
+    Seen seen;
+    Client::i().pushGameLayer(std::make_unique<ClosedLayer>(seen, 3));
+    Client::i().run();
+    EXPECT_EQ(seen.questions, 4);
+    EXPECT_GE(seen.updates, 5);
 }
 
 TEST(Client, AStartWithModsHasWorkedAfterTenSeconds) {

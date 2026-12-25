@@ -7,11 +7,10 @@
 namespace mle {
 /// Represents the outcome of an operation. Everything from NOK on is an error.
 enum class [[nodiscard]] Result : u8 {
-    OK,                        ///< Operation succeeded.
-    NOT_READY,                 ///< Resource or operation not ready yet, e.g. waiting for the GPU.
-    CURSOR_NOT_INSIDE_WINDOW,  ///< Cursor is not inside the window.
-    DISABLED,                  ///< Feature is disabled.
-    CANCELLED,                 ///< Somebody stopped the operation before it was done.
+    OK,         ///< Operation succeeded.
+    NOT_READY,  ///< Resource or operation not ready yet, e.g. waiting for the GPU.
+    DISABLED,   ///< Feature is disabled.
+    CANCELLED,  ///< Somebody stopped the operation before it was done.
 
     NOK,                ///< Generic error. Try to avoid. Bad practice! Adding new values here is easy!
     TIMEOUT,            ///< It is not done yet. Nothing that belongs to it may be reused.
