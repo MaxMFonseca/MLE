@@ -4,7 +4,7 @@
 #include <memory>
 #include <optional>
 
-#include "mle/audio/AudioEngine.h"
+#include "mle/audio/Audio.h"
 #include "mle/client/Client.h"
 #include "mle/core/Core.h"
 #include "mle/gpu/Gpu.h"
@@ -26,7 +26,7 @@ class Engine final {
   private:
     struct Rest {
         ServiceScope<UserInputManager> input;
-        ServiceScope<AudioEngine> audio;
+        ServiceScope<Audio> audio;
         ServiceScope<Client> client;
     };
 

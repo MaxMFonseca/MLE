@@ -6,7 +6,7 @@ TEST(Result, IsAnErrorFromNokOn) {
     EXPECT_FALSE(isError(Result::CANCELLED));
     EXPECT_TRUE(isError(Result::NOK));
     EXPECT_TRUE(isError(Result::TIMEOUT));
-    EXPECT_TRUE(isError(Result::OAL_ERROR));
+    EXPECT_TRUE(isError(Result::DEVICE_LOST));
 }
 
 TEST(Result, TryReturnsErrorsOnly) {

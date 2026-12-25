@@ -59,6 +59,11 @@ mle_compile_options(MLE)
 target_link_libraries(MLE PUBLIC MLECore mle_external)
 mle_precompile(MLE Pch.h)
 
+# A debug build has to keep up with the sound card too. In damaged files the numbers of the sound decoders overflow.
+set_source_files_properties(src/mle/external/MiniaudioImpl.cpp src/mle/external/QoaImpl.cpp src/mle/external/StbVorbisImpl.cpp
+  PROPERTIES COMPILE_OPTIONS "-O2;-fwrapv;-fno-sanitize=float-cast-overflow" SKIP_PRECOMPILE_HEADERS ON)
+set_source_files_properties(src/mle/audio/Dsp.cpp PROPERTIES COMPILE_OPTIONS "-O2" SKIP_PRECOMPILE_HEADERS ON)
+
 if(MLE_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)

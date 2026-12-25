@@ -19,9 +19,13 @@
 [submodule "external/entt"]
 	path = external/entt
 	url = https://github.com/skypjack/entt
-[submodule "external/dr_libs"]
-	path = external/dr_libs
-	url = https://github.com/mackron/dr_libs
+[submodule "external/miniaudio"]
+	path = external/miniaudio
+	url = https://github.com/mackron/miniaudio
+	shallow = true
+[submodule "external/qoa"]
+	path = external/qoa
+	url = https://github.com/phoboslab/qoa
 [submodule "external/SDL"]
 	path = external/SDL
 	url = https://github.com/libsdl-org/SDL.git

@@ -5,7 +5,8 @@
 #include <iterator>
 #include <thread>
 
-#include "mle/audio/AudioEngine.h"
+#include "mle/audio/Audio.h"
+#include "mle/audio/LuaAudio.h"
 #include "mle/core/Console.h"
 #include "mle/core/Files.h"
 #include "mle/core/Jobs.h"
@@ -33,7 +34,8 @@ void Client::init() {
     }};
     lua_.setGlobal("C", client_table_);
 
-    AudioEngine::addLuaBinding();
+    Audio::i().setLua(&lua_);
+    audio::addToLua(lua_, client_table_);
 
     window_close_el_ = Window::i().getED().makeListener<window::ev::Close>([this](const auto&) { requestStop(); });
     stop_cmd_ = std::make_unique<ConCmd>("stop", "Ends the game", [this](const ConArgs&) { requestStop(); });
@@ -69,6 +71,7 @@ void Client::printHistory(const ConArgs& args) {
 }
 
 void Client::shutdown() {
+    Audio::i().setLua(nullptr);
     MLE_I("The client ran for {:.1f}s", running_sw_.elapsedSecFloat());
 }
 
@@ -121,6 +124,8 @@ void Client::update(const client::UpdateTiming& timing) {
         MLE_PERF_SCOPE("Game layer");
         game_layer_->update(timing);
     }
+    Audio::i().setInBackground((SDL_GetWindowFlags(Window::i().getSDLWindow()) & SDL_WINDOW_INPUT_FOCUS) == 0);
+    Audio::i().update(timing.fixed_dt);
     UserInputManager::i().lateUpdate();
 
     reloadFiles();
@@ -140,6 +145,7 @@ void Client::reloadFiles() {
     Mods::i().check(files);
     // Whoever has read data.lua wants to know that it has run again, although only weapons/bow.lua is new.
     std::ranges::copy(lua_.reload(files), std::back_inserter(files));
+    Audio::i().reload(files);
     game_layer_->reload(files);
 }
 

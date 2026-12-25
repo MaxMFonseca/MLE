@@ -4,6 +4,15 @@
 namespace {
 enum class Shape : u8 { CIRCLE, SQUARE, LONG_NAME };
 
+/// Knows itself what it looks like in Lua: a number of degrees.
+struct Angle {
+    f32 radians = 0.0F;
+
+    static std::expected<Angle, std::string> fromLua(const sol::object& v) {
+        return lua::to<f32>(v).transform([](f32 degrees) { return Angle{glm::radians(degrees)}; });
+    }
+};
+
 class ConvertTest : public LuaTest {
   protected:
     /// What lua::to<T>() says about a value it does not take.
@@ -58,7 +67,7 @@ TEST_F(ConvertTest, TakesEnumsByName) {
     EXPECT_EQ(errorOf<Shape>("'triangle'"), "expected circle, square or long_name, got \"triangle\"");
     EXPECT_EQ(errorOf<Shape>("1"), "expected circle, square or long_name, got 1");
     EXPECT_EQ(errorOf<Result>("'not_fuond'"),
-              fmt::format("expected one of {} names, got \"not_fuond\", did you mean \"not_found\"?", std::to_underlying(Result::OAL_ERROR) + 1));
+              fmt::format("expected one of {} names, got \"not_fuond\", did you mean \"not_found\"?", std::to_underlying(Result::DEVICE_LOST) + 1));
     const auto text = errorOf<Result>("'wolf'");
     EXPECT_TRUE(text.starts_with("expected ok, ") && text.contains(" not_found, ") && text.ends_with(", got \"wolf\"")) << text;
 }
@@ -133,6 +142,11 @@ TEST_F(ConvertTest, TakesLists) {
     EXPECT_EQ(errorOf<std::vector<int>>("{1, nil, 3}"), "expected a list without gaps, [2] is missing");
     EXPECT_EQ(errorOf<std::vector<int>>("{1, 2, size = 3}"), "expected a list, got a table with the key \"size\"");
     EXPECT_EQ(errorOf<std::vector<int>>("5"), "expected a list, got 5");
+}
+
+TEST_F(ConvertTest, ATypeCanHaveItsOwnForm) {
+    EXPECT_EQ(eval<Angle>("90").radians, glm::radians(90.0F));
+    EXPECT_EQ(errorOf<std::vector<Angle>>("{ 90, 'x' }"), "[2]: expected a number, got \"x\"");
 }
 
 TEST_F(ConvertTest, NilIsAnEmptyOptional) {

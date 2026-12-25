@@ -24,7 +24,6 @@ $ErrorActionPreference = "Stop"
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $BuildRoot = Join-Path $RepoRoot "build\$Preset"
-$VcpkgRoot = Join-Path $RepoRoot "build\vcpkg"
 
 function Invoke-Native {
     param(
@@ -38,30 +37,8 @@ function Invoke-Native {
     }
 }
 
-# vcpkg provides OpenAL only. CMake installs it from vcpkg.json while configuring.
-function Initialize-Vcpkg {
-    $baseline = (Get-Content -Raw (Join-Path $RepoRoot "vcpkg.json") | ConvertFrom-Json).'builtin-baseline'
-
-    if (-not (Test-Path -LiteralPath (Join-Path $VcpkgRoot ".git"))) {
-        New-Item -ItemType Directory -Force -Path (Split-Path $VcpkgRoot) | Out-Null
-        Invoke-Native "git" @(
-            "clone", "--filter=blob:none", "--no-checkout", "https://github.com/microsoft/vcpkg.git", $VcpkgRoot
-        )
-    }
-
-    $bootstrap = Join-Path $VcpkgRoot "bootstrap-vcpkg.bat"
-    $revision = (& git -C $VcpkgRoot rev-parse HEAD 2>$null)
-    if ($LASTEXITCODE -ne 0 -or $revision -ne $baseline -or -not (Test-Path -LiteralPath $bootstrap)) {
-        Invoke-Native "git" @("-C", $VcpkgRoot, "checkout", $baseline)
-    }
-    if (-not (Test-Path -LiteralPath (Join-Path $VcpkgRoot "vcpkg.exe"))) {
-        Invoke-Native $bootstrap @("-disableMetrics")
-    }
-}
-
 function Invoke-Setup {
     Invoke-Native "git" @("-C", $RepoRoot, "submodule", "update", "--init", "--recursive")
-    Initialize-Vcpkg
 }
 
 function Invoke-Configure {
@@ -69,12 +46,7 @@ function Invoke-Configure {
     Push-Location $RepoRoot
     try {
         # --fresh, because an old build folder may belong to another generator or toolchain.
-        Invoke-Native "cmake" @(
-            "--fresh", "--preset", $Preset,
-            "-DCMAKE_TOOLCHAIN_FILE=$(Join-Path $VcpkgRoot 'scripts\buildsystems\vcpkg.cmake')",
-            "-DVCPKG_INSTALLED_DIR=$(Join-Path $RepoRoot 'build\vcpkg_installed')",
-            "-DVCPKG_TARGET_TRIPLET=x64-windows"
-        )
+        Invoke-Native "cmake" @("--fresh", "--preset", $Preset)
     }
     finally {
         Pop-Location

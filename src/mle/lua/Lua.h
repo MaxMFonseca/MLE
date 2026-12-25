@@ -150,6 +150,9 @@ class Lua final {
     /// repaired.
     void reportMistake(const std::string& message);
 
+    /// The line of the script that has called the C++ function that runs now, if there is one.
+    [[nodiscard]] lua::Place currentPlace() const { return lua::currentPlace(sol_.lua_state()); }
+
   private:
     static constexpr usize NONE = std::numeric_limits<usize>::max();
 

@@ -48,21 +48,29 @@ Linux is the main development platform. Windows is supported through Clang and t
 - Uploads from any thread and of any size, while frames run.
 - Checks of the graphics card with clear messages for players, and a report for support.
 
-### Window, input and audio
+### Window and input
 
 - SDL3 window, keyboard, mouse and text input.
-- OpenAL audio on its own thread: one-shot sounds with priorities, streams with fades, and eight volume buses.
+
+### Sound
+
+- A game only names what happens. Lua files say what that sounds like, and can change while the game runs.
+- Made for hordes: hundreds of hits become a few sounds, and the most important ones are heard. Loudness and sides fit a camera that looks down.
+- Music of any length with stems for every mood, and changes on the bar.
+- Buses with volumes for the player, ducking, low pass and pause, and a limiter. Without a sound card the game runs in silence.
+- WAV, FLAC, MP3, OGG and an own format, exact or five times smaller.
 
 ### Tests
 
-- <code>Unit</code> tests for the logic, which need no window or graphics card, and <code>Engine</code> tests that start the whole engine.
+- <code>Unit</code> tests for the logic, which need no window, graphics card or sound card, and <code>Engine</code> tests that start the whole engine.
 - <code>Gpu</code> tests for the graphics code. They need no window, run on a software driver too, and every message of the Vulkan validation layer is a failure.
 - <code>Stress</code> tests with thousands of damaged files, with many threads, and with times to look at.
 - A small <code>Game</code> that is built and installed like every other one.
+- <code>Listen song.flac</code> plays your own music in both sound formats at once, and Enter changes between them. It also writes both as WAV files.
 
 ## Building
 
-You need Git, CMake 3.25 or newer, Ninja, Clang 19 or newer, the Vulkan SDK (for <code>glslangValidator</code> and the validation layer) and OpenAL. Linux also needs GNU Make for LuaJIT and the [development packages for SDL](https://github.com/libsdl-org/SDL/blob/main/docs/README-linux.md#build-dependencies); Windows needs Visual Studio with the C++ workload.
+You need Git, CMake 3.25 or newer, Ninja, Clang 19 or newer and the Vulkan SDK (for <code>glslangValidator</code> and the validation layer). Linux also needs GNU Make for LuaJIT and the [development packages for SDL](https://github.com/libsdl-org/SDL/blob/main/docs/README-linux.md#build-dependencies); Windows needs Visual Studio with the C++ workload.
 
 ### Linux
 
@@ -87,7 +95,7 @@ ctest --preset debug
 powershell -ExecutionPolicy Bypass -File scripts\windows.ps1 -Action Test
 ~~~
 
-The script fetches the submodules, gets OpenAL through vcpkg, builds and runs the tests.
+The script fetches the submodules, builds and runs the tests.
 
 ### Presets
 
@@ -215,11 +223,73 @@ Data.enemy.wolf.health = 80
 
 The command <code>why enemy.wolf.health</code> says which files have made a value, <code>files wolf</code> where files come from, and <code>lua &lt;code&gt;</code> runs a line of Lua. For completion and checks in an editor, add <code>res</code> of the engine to <code>Lua.workspace.library</code> of the [Lua language server](https://luals.github.io): <code>mle/types.lua</code> describes what the engine adds.
 
+### Sound
+
+An event says what a name in the game sounds like. Only <code>variants</code> has to be there:
+
+~~~lua
+-- audio/events.lua
+return {
+	["combat.enemy_hurt"] = {
+		variants = { "sounds/hurt_01.wav", "sounds/hurt_02.wav" }, -- pick = "shuffle", "random" or "in_order"
+		volume = { 0.9, 1.1 }, pitch = { 0.95, 1.05 },             -- a number, or two and every sound is somewhere between them
+		bus = "combat", priority = 200,                            -- the highest ones are heard when the bus is full. Usually 100
+		limit = { instances = 4, cooldown_ms = 40, steal = "quietest" }, -- or "oldest", or "none"
+		coalesce = { window_ms = 80, gain_per_doubling = 0.08, max_gain = 1.2 }, -- many hits are one sound that is a bit louder
+		spatial = { near = 6, far = 40, pan = 0.6 },               -- in meters from the place the camera looks at
+		duck = { bus = "music", gain_db = -4, attack_ms = 20, release_ms = 300 },
+	},
+}
+~~~
+
+~~~cpp
+Audio::i().setListener({.focus = player_pos, .yaw = camera_yaw});
+Audio::i().play("combat.enemy_hurt", {.pos = pos, .key = enemy.kind});  // Another key is not the same hit.
+beam_ = Audio::i().start("skill.beam", {.pos = pos});                    // A loop, for as long as somebody has this VoiceHnd.
+~~~
+
+A sound has its full loudness up to <code>near</code>, a quarter of its gain half the way, and none from <code>far</code> on. How far the camera is away makes no difference. A loop goes round between the loop points that a sound editor has written into a WAV file. Without them, all of the file is the loop.
+
+Buses are a tree that ends in <code>master</code>. <code>music</code>, <code>sfx</code> and <code>ui</code> are always there:
+
+~~~lua
+-- audio/buses.lua
+return {
+	master = { limiter_db = -1 },
+	combat = { parent = "sfx", voices = 16, gain_db = -2, volume = true },
+	snapshots = { paused = { sfx = { pause = true }, music = { lowpass_hz = 900, gain_db = -6 } } }, -- Audio::i().setSnapshot("paused", true)
+}
+~~~
+
+The player has a setting <code>audio.volume.&lt;bus&gt;</code> from 0 to 1 for the usual ones and for every bus with <code>volume = true</code>. Half of it sounds half as loud. <code>audio.mute_in_background</code> and <code>audio.voices</code> are settings too.
+
+The stems of a track play together, and a state says how loud each of them is: a number, or the name of a parameter that the game sets.
+
+~~~lua
+-- audio/music.lua
+return {
+	forest = {
+		volume = 0.7, bpm = 120, beats = 4,
+		stems = { base = "music/forest_base.ogg", drums = "music/forest_drums.ogg" },
+		states = { explore = { base = 1 }, fight = { base = 1, drums = "danger" } },
+	},
+}
+~~~
+
+~~~cpp
+auto& music = Audio::i().music();
+music.play("forest", {.crossfade_ms = 800, .sync = MusicSync::BAR});  // With the next bar of the music that plays now
+music.setState("fight");
+music.setParam("danger", 0.7F);
+~~~
+
+Scripts have the same in <code>C.audio</code>. Every mistake in the three files names its line. A sound that is missing or damaged is silent.
+
 ## Repository map
 
 ~~~text
 src/mle/
-  audio/      OpenAL playback, streaming, buses, and voice allocation
+  audio/      Events, music, buses, mixer, streams, sound files, and sound cards
   client/     Main loop and game layers
   core/       Startup, folders, files, mods, logging, crash reports, settings, saves, jobs, and profiler
   gpu/        Vulkan device, memory, uploads, and frames
@@ -234,6 +304,7 @@ tests/Gpu/    Tests of the graphics code, no window needed
 tests/Stress/ Damaged files, many threads, and times
 tests/Engine/ Tests that start the engine
 tests/Game/   A small game and its release
+tests/Listen/ A program that plays your music in both sound formats
 cmake/        Build functions: shaders, layers, releases, LuaJIT, games
 scripts/      Short commands around the CMake presets
 docs/         Code style, and settings for Doxygen

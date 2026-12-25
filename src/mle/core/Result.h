@@ -28,7 +28,6 @@ enum class [[nodiscard]] Result : u8 {
     LUA_ERROR,          ///< A mistake in a script. It is in the log, with file and line.
     UNSUPPORTED,        ///< The hardware, driver or system cannot do this.
     DEVICE_LOST,        ///< The graphics device is gone.
-    OAL_ERROR,          ///< OpenAL error occurred.
 };
 
 /// Returns true if the result indicates an error.

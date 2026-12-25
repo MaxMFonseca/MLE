@@ -26,7 +26,7 @@ target_compile_definitions(mle_external_core INTERFACE
 target_include_directories(mle_external_core SYSTEM INTERFACE entt/single_include)
 target_compile_definitions(mle_external_core INTERFACE ENTT_NOEXCEPTION)
 
-# stb: images, fonts, and unpacking of zip files
+# stb: images, fonts, OGG, and unpacking of zip files
 target_include_directories(mle_external_core SYSTEM INTERFACE stb)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -56,13 +56,5 @@ set(SPIRV_REFLECT_EXECUTABLE OFF CACHE BOOL "" FORCE)
 add_subdirectory(SPIRV-Reflect SYSTEM)
 target_link_libraries(mle_external INTERFACE spirv-reflect-static)
 
-# OpenAL: sound
-if(WIN32)
-  find_package(OpenAL CONFIG REQUIRED)  # CMake's own module only finds <al.h>, and the engine includes <AL/al.h>.
-else()
-  find_package(OpenAL REQUIRED)
-endif()
-target_link_libraries(mle_external INTERFACE OpenAL::OpenAL)
-
-# dr_libs: WAV files
-target_include_directories(mle_external SYSTEM INTERFACE dr_libs)
+# Header-only: miniaudio (sound cards, WAV, FLAC, MP3), QOA (music)
+target_include_directories(mle_external SYSTEM INTERFACE miniaudio qoa)

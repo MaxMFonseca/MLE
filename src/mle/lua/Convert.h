@@ -115,7 +115,7 @@ Converted<std::vector<T>> toList(const sol::object& v);
 ///   Your own types    With static std::expected<T, std::string> fromLua(const sol::object& v), for example 1 or { 0.9, 1.1 } for a range.
 ///   everything else   A C++ object that Lua got from the engine or the game. T* does not copy it.
 template <typename T>
-detail::Converted<T> to(const sol::object& v) {
+detail::Converted<T> to(const sol::object& v) {  // NOLINT(readability-function-cognitive-complexity): one branch for each type
     if constexpr (std::is_same_v<T, sol::object>) {
         return detail::keepable(v);
     } else if constexpr (std::is_same_v<T, bool>) {

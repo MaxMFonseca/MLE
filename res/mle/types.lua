@@ -263,34 +263,34 @@ function C.stop() end
 ---@type number
 C.time = 0
 
----Sounds have the name of their file. load_sound() has to load them first. There are eight buses, and bus 0 is for all of them.
+---Sounds and music. The files audio/events.lua, audio/music.lua and audio/buses.lua say what they are.
 C.audio = {}
----@param sound string|{ name: string, bus?: integer, volume?: number, pitch?: number, priority?: integer }
-function C.audio.play_one_shot(sound) end
----A long sound, like music. It has to be loaded with stream = true.
----@param stream { name: string, id?: integer, looping?: boolean, fade_in_ms?: integer, bus?: integer, volume?: number, pitch?: number }
-function C.audio.start_stream(stream) end
----@param params { id: integer, volume?: number, pitch?: number, fade_ms?: integer }
-function C.audio.set_stream_params(params) end
----@param id integer
----@param fade_out_ms? integer
-function C.audio.stop_stream(id, fade_out_ms) end
----@param id integer
-function C.audio.pause_stream(id) end
----@param id integer
-function C.audio.resume_stream(id) end
-function C.audio.stop_all() end
----@param bus integer
----@param volume number
-function C.audio.set_volume(bus, volume) end
----@param bus integer
----@return number
-function C.audio.get_volume(bus) end
----How many one-shot sounds of a bus play at the same time, and whether others may take their places.
----@param policy { bus: integer, max_voices?: integer, protected_from_other_buses?: boolean }
-function C.audio.set_bus_voice_policy(policy) end
----@param sound string|{ name: string, stream?: boolean }
-function C.audio.load_sound(sound) end
+---Plays an event like "ui.select" once.
+---
+---pos: on the ground. Without it, a sound is in the middle and as loud as it can be.
+---intensity: a factor for the volume.
+---key: a number. Hits with another key do not become one sound.
+---@param event string
+---@param options? { pos?: Vec2f, intensity?: number, key?: integer }
+function C.audio.play(event, options) end
+---Plays a track until there is another one. Without a name, the music ends.
+---
+---sync: when the new track starts. At once, with the next bar of the old one, or at its end.
+---@param track? string
+---@param options? { crossfade_ms?: number, sync?: "now"|"bar"|"loop" }
+function C.audio.music(track, options) end
+---Says how loud each stem of a track is, also for the tracks that come later. All of them play in a track that does not have this state.
+---@param state string
+---@param fade_ms? number
+function C.audio.music_state(state, fade_ms) end
+---A number that a state uses for a stem, like how much danger there is.
+---@param param string
+---@param value number From 0 to 1
+function C.audio.music_param(param, value) end
+---Switches one of the snapshots in audio/buses.lua on or off.
+---@param name string
+---@param on boolean
+function C.audio.snapshot(name, on) end
 
 ---What the running layer of the game gives to scripts.
 G = {}
