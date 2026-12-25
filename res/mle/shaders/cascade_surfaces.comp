@@ -1,0 +1,32 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/cascades.glsl"
+
+// What the camera sees, one pixel for each texel: planes that say how deep things are, and the light that they send.
+MLE_PUSH(CascadeSurfacesPC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+    const ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 pixel = pixelOf(texel);
+    const uint kind = occluderAt(pixel);
+    const vec3 emission = emissionAt(pixel);
+    const bool none = kind == OCCLUDER_NONE || isAir(kind, emission);
+    const bool ground = none || isGround(pixel);
+
+    // The plane of the surface, with dot(plane, ray) = 1 / depth. Seen from the side it would be endlessly steep.
+    const TexId depth = ground ? rc.ground_depth : rc.depth;
+    const vec3 normal = flatNormal(depth, pixel);
+    const vec3 through = pixelRay(vec2(pixel) + 0.5);
+    const vec3 to_it = normalize(through);
+    const float cosine = dot(normal, to_it);
+    const vec3 bent = normal + to_it * (min(cosine, -STEEPEST) - cosine);
+    const vec3 plane = bent * (nearAt(depth, pixel) / dot(bent, through)) - vec3(0, 0, floorNear());
+
+    const float wide = float(rc.texel) / rc.focal;
+    const float thick = ground || kind == OCCLUDER_SOLID ? ENDLESS_HALF : (kind == OCCLUDER_THIN ? THIN_THICK : NORMAL_THICK);
+    mleStore(pc.solid, texel, vec4(dot(plane, texelRay(vec2(texel) + 0.5)), dot(plane, rc.right) * wide, -dot(plane, rc.up) * wide, thick));
+    mleStore(pc.source, texel, vec4(none ? vec3(0) : packedColor(mleFetch2D(rc.camera_source, pixel, 0).rgb), 1));
+    mleStore(pc.emission, texel, vec4(none ? vec3(0) : packedColor(emission), 1));
+    mleStore(pc.normal, texel, vec4(packNormal10(normal), 0, ground ? 1 : 0));
+}

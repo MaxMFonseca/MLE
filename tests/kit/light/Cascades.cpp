@@ -11,13 +11,6 @@ namespace mle::light {
 using namespace cascades;
 
 namespace {
-/// The ground in the middle of the picture, in pixels since the camera was at 0. A renderer adds up the steps from picture to picture instead, so that
-/// nothing moves when the camera comes closer.
-vec2i groundMoved(const View& view) {
-    const vec3f target = view.camera().target;
-    return vec2i{glm::round(-view.projectDirection(target, {vec2f{target}, 0.0F}))};
-}
-
 Layout makeLayout(const Settings& settings, const Layout::CI& ci) {
     const auto ret = Layout::make(settings, ci);
     MLE_CHECK(ret.has_value(), "the cascades can't work with a picture of {}x{}", ci.visible.x, ci.visible.y);
@@ -33,8 +26,8 @@ Cascades::Cascades(const Settings& settings) :
 void Cascades::render(const Inputs& in, const Scene& scene) {
     in_ = &in;
     const View& view = in.view;
-    pictures_ = std::make_unique<CascadePictures>(in, scene,
-                                                  makeLayout(settings_, {.visible = view.visible(), .guard = view.guard(), .ground_moved = groundMoved(view)}));
+    pictures_ = std::make_unique<CascadePictures>(
+        in, scene, makeLayout(settings_, {.visible = view.visible(), .guard = view.guard(), .ground_moved = view.groundMoved()}));
     for (u32 i = settings_.levels; i-- > 0;) {
         trace(i);
     }

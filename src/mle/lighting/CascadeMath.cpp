@@ -160,8 +160,8 @@ u64 Layout::bytes() const {
     const u64 texels = as<u64>(size.x) * size.y;
     const u64 air_texels = as<u64>(airSize().x) * airSize().y;
     u64 ret = (texels * SMALL_PICTURES) + (air_texels * AIR * 4 / 3) + (as<u64>(level[0].probes()) * LIGHT_BYTES);
-    for (const Level& one : all().subspan(1)) {
-        ret += as<u64>(one.storedRays()) * RAY_BYTES;
+    for (const Level& one : all()) {
+        ret += (as<u64>(one.probes()) * sizeof(CascadeProbeData)) + (&one != level.data() ? as<u64>(one.storedRays()) * RAY_BYTES : 0);
     }
     return ret;
 }
@@ -180,7 +180,7 @@ void Walk::next() {
 }
 
 void Walk::grow() {
-    while (doubled < LONG_AFTER.size() && u > LONG_AFTER[doubled]) {
+    while (doubled < 2 && u > (doubled == 0 ? LONG_AFTER : LONGER_AFTER)) {
         ++doubled;
         length *= 2.0F;
         u += 0.25F * length;

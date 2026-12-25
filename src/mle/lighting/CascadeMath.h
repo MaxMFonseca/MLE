@@ -4,6 +4,7 @@
 #include <span>
 
 #include "mle/core/Result.h"
+#include "mle/shaders/cascades.h"
 #include "mle/utils/Types.h"
 
 namespace mle {
@@ -11,58 +12,22 @@ namespace mle {
 enum class GiQuality : u8 { OFF, LOW, MEDIUM, HIGH };
 }  // namespace mle
 
-/// The numbers of the radiance cascades: indirect light from the picture of the camera. Shaders get all of them from here.
+/// The numbers of the radiance cascades: indirect light from the picture of the camera. Those that shaders
+/// need too are in mle/shaders/cascades.h.
 ///
 /// All passes work on small pictures. One of their texels is several pixels wide, and all lengths are in texels if nothing else is said. Probes sit on
 /// what the camera sees, in one grid for each cascade. Cascade i has probes that are 2^i times as far apart as those of the first one, with 2^i times as
 /// many rays, which begin and end 2^i times as far away. A direction is an angle around the line from the probe to the camera, and a ray looks at
 /// everything in its half plane. Two directions next to each other become one stored ray, which the cascade before reads.
 namespace mle::cascades {
-inline constexpr u32 MAX_LEVELS = 6;
 inline constexpr u32 MIN_SIDE = 64;           ///< Pixels of the visible picture.
 inline constexpr vec2u MAX_SIZE{7680, 4320};  ///< The same, either way up.
 inline constexpr u32 USUAL_ROWS = 270;        ///< Texels from the top to the bottom of the visible picture, more or less.
 inline constexpr u32 MOST_TEXELS = 210'000;   ///< In the visible picture. Very wide ones get larger texels instead.
 
-// ---- Rays
-inline constexpr f32 RAMP = 0.15F;                            ///< Half the width in which a cascade hands over to the next one, as a part of its reach.
-inline constexpr f32 TAIL = 0.15F;                            ///< Rays go on after that, because wide samples find some lights late.
-inline constexpr f32 EARLY = 0.5F;                            ///< A cascade begins that many distances of its probes before the last one ends.
-inline constexpr std::array<f32, 2> LONG_AFTER{6.0F, 48.0F};  ///< Steps are twice as long from here on, and twice as long again.
-inline constexpr f32 STEEPEST = 0.25F;                        ///< Smallest cosine between a surface and the ray to the camera. Less is endlessly steep.
-inline constexpr f32 FLATTEST = 0.25F;                        ///< Smallest cosine of the sun, when the light of a hidden side is guessed from the other one.
-inline constexpr f32 LIFT = 1.0F;                             ///< World units above the ground from which light from below is averaged.
-inline constexpr f32 TOUCH = 0.05F;                           ///< World units between two surfaces that are still one thing.
-
-// ---- Solid things that go down to the ground on their hidden side
-inline constexpr u32 MOST_AWAY = 64;    ///< To their far edge. Wider ones are solid down to the ground.
-inline constexpr f32 EDGE_GAP = 0.15F;  ///< World units, besides what one step on a flat top is. A larger one is another thing.
-
-// ---- Glowing air. Its picture has light, and place and size multiplied with the brightness (red + green + blue), so that averages are right.
-inline constexpr u32 AIR_MIPS = 5;
-inline constexpr u32 AIR_STEP = 1U << (AIR_MIPS - 1);
-inline constexpr f32 AIR_BRIGHTEST = 4000.0F;  ///< Brighter air is as bright as this, otherwise its places and heights would be too large.
-inline constexpr f32 AIR_UNITS = 16.0F;        ///< Heights are divided by this, places in the picture by the other one. So they fit into half floats.
-inline constexpr f32 AIR_TEXELS = 256.0F;
-inline constexpr f32 BORDER = 8.0F;      ///< It fades out that far from the border of the picture. The rest comes from a list of lights.
-inline constexpr u32 MOST_OUTSIDE = 32;  ///< Lights in that list.
-
-// ---- Lights that a ray stores
-inline constexpr u32 SLOTS = 4;           ///< It can tell that many apart, see slotOf().
-inline constexpr f32 LOW_LIGHT = 0.15F;   ///< Tangent of the angle above the horizontal where the slot of low lights ends.
-inline constexpr f32 NEAR_LIGHT = 0.75F;  ///< Distances of the probes after the end of the last cascade where the slot of near lights ends.
-inline constexpr f32 LIGHT_SIZE = 0.15F;  ///< Half of it in world units, when something hides a light.
-inline constexpr u32 RAY_BYTES = 68;      ///< Of a stored ray, all numbers together.
-inline constexpr u32 LIGHT_BYTES = 24;    ///< Of a probe of the first cascade.
-
-// ---- From probe to probe, and to the pixels
-inline constexpr f32 LEAST_WEIGHT = 0.063F;  ///< Of one of the four probes around a place. Those with less are left out.
-inline constexpr f32 WEIGHT_SLOPE = 30.0F;   ///< They lose it slowly: it is multiplied with this times what is above the least one, up to 1.
-inline constexpr f32 IN_FRONT = 2.0F;        ///< Probes in front of a surface lose weight, those behind it much more, see planeWeight().
-inline constexpr f32 BEHIND = 8.0F;
-inline constexpr f32 OFF_PLANE = 20.0F;  ///< The same between a probe and a pixel, for each world unit.
-inline constexpr f32 LONELY = 0.01F;     ///< A pixel reads 16 probes when its four have less weight together.
-inline constexpr f32 DARKEST = 0.15F;    ///< A pixel gets at least this part of the light that a surface like that of the probe gets.
+inline constexpr u32 AIR_STEP = 1U << (AIR_MIPS - 1);  ///< The size of the picture of the glowing air is a multiple of it.
+inline constexpr u32 RAY_BYTES = sizeof(CascadeRayData);
+inline constexpr u32 LIGHT_BYTES = 24;  ///< Of a probe of the first cascade.
 
 /// What the quality changes.
 struct Settings {
@@ -85,7 +50,7 @@ struct Level {
     vec2i first{0};  ///< Texel of the first one. Those outside of the picture sit on the texel next to them, see texelOf().
     u32 spacing = 0;
     u32 dirs = 0;
-    u32 group = 0;         ///< Probes that one group of threads does. With one thread for two directions all groups have the same size.
+    u32 group = 0;         ///< Probes that one group of threads does. With one thread for each direction all groups have the same size.
     f32 reach = 0.0F;      ///< Where its rays hand over to those of the next cascade, more or less.
     f32 begin = 0.0F;      ///< Of its rays.
     f32 known = 0.0F;      ///< Until here the cascade before knows everything. 0 for the first one.

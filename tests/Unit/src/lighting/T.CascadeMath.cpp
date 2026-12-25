@@ -202,7 +202,7 @@ TEST(CascadeMath, ProbesBehindASurfaceHardlyCount) {
 
 TEST(CascadeMath, MemoryStaysSmall) {
     const auto mib = [](GiQuality quality) { return as<f64>(layoutOf({.visible = {1920, 1080}, .guard = 64}, quality).bytes()) / 1024.0 / 1024.0; };
-    EXPECT_NEAR(mib(GiQuality::LOW), 10.2, 0.3);
-    EXPECT_NEAR(mib(GiQuality::MEDIUM), 17.2, 0.3);
-    EXPECT_NEAR(mib(GiQuality::HIGH), 39.9, 0.3);
+    EXPECT_NEAR(mib(GiQuality::LOW), 10.5, 0.1);
+    EXPECT_NEAR(mib(GiQuality::MEDIUM), 17.8, 0.1);
+    EXPECT_NEAR(mib(GiQuality::HIGH), 40.9, 0.2);
 }

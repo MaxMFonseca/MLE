@@ -103,6 +103,9 @@ Photo photograph(const Stage& stage, const Shot& shot);
 /// What mle/light.glsl says about places in the world, with the light of a shot
 std::vector<LightProbeResult> probeLight(const Stage& stage, const Shot& shot, const std::vector<LightProbe>& probes);
 
+/// A color in R11G11B10F. What glm has for this is wrong for the smallest numbers.
+vec3f unpackLight(u32 packed);
+
 /// An image of a graph as numbers, when the graph has run. Any format that the lighting uses.
 class Pixels final {
   public:

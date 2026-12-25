@@ -1,0 +1,5 @@
+add_executable(Cascades Cascades.cpp)
+target_link_libraries(Cascades PRIVATE MLECardKit)
+mle_compile_options(Cascades)
+mle_windows_manifest(Cascades)
+mle_add_resources(Cascades)

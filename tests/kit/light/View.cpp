@@ -35,4 +35,8 @@ vec2f View::projectDirection(vec3f pos, vec3f dir) const {
     const vec2f move{glm::dot(dir, right_), -glm::dot(dir, up_)};
     return (move * depth - place * deeper) * (pixels_per_slope_ / (depth * depth));
 }
+
+vec2i View::groundMoved() const {
+    return vec2i{glm::round(-projectDirection(camera_.target, {vec2f{camera_.target}, 0.0F}))};
+}
 }  // namespace mle::light

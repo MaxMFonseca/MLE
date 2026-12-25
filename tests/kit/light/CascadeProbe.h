@@ -6,7 +6,7 @@
 #include "Cascades.h"
 
 namespace mle::light {
-/// The work of one probe of a cascade. On the graphics card this is one group of threads, or a part of one, with one thread for two directions.
+/// The work of one probe of a cascade. On the graphics card this is one group of threads, or a part of one, with one thread for each direction.
 /// There all threads wait after march(), because lights are hidden by what the rays next to them have found.
 class CascadeProbe final {
   public:

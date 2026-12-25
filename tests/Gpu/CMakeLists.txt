@@ -1,7 +1,7 @@
 file(GLOB_RECURSE sources CONFIGURE_DEPENDS "src/*.cpp" "src/*.h")
 
 add_executable(Gpu ${sources})
-target_link_libraries(Gpu PRIVATE MLE GTest::gtest)
+target_link_libraries(Gpu PRIVATE MLECardKit GTest::gtest)
 mle_compile_options(Gpu)
 mle_windows_manifest(Gpu)
 mle_precompile(Gpu Pch.h)

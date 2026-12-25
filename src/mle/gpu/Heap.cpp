@@ -66,6 +66,8 @@ void Heap::createSamplers() {
     infos[ANISO_REPEAT] = info(vk::Filter::eLinear, eRepeat);
     infos[ANISO_REPEAT].anisotropyEnable = vk::True;
     infos[ANISO_REPEAT].maxAnisotropy = std::min(MAX_ANISOTROPY, Gpu::i().card().props.limits.maxSamplerAnisotropy);
+    infos[LINEAR_BLACK] = info(vk::Filter::eLinear, eClampToBorder);
+    infos[LINEAR_BLACK].borderColor = vk::BorderColor::eFloatTransparentBlack;
     // Depth goes from 1, which is near, to 0. Beyond the edge it is 0, so nothing is in the way of the light there.
     infos[MLE_SHADOW] = info(vk::Filter::eLinear, eClampToBorder);
     infos[MLE_SHADOW].compareEnable = vk::True;

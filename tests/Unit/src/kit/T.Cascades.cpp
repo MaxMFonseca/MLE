@@ -72,6 +72,22 @@ Object wall(f32 y, f32 half_width, f32 height, vec3f emission) {
 }
 }  // namespace
 
+// All of a wall that is seen from the side is in the same direction. Rounding must not decide where it is.
+TEST(Blocked, AsFarAwayAsTheFirstOfEqualEdges) {
+    for (const f32 from : {-inf<f32>(), 0.2F}) {
+        Blocked blocked;
+        blocked.add({.from = from, .to = 0.5F, .near = 1.0F});
+        blocked.add({.from = from, .to = 0.5003F, .near = 0.5F});
+        const auto near = [&] { return from < 0.0F ? blocked.near() : blocked.floating()[0].near; };
+        const auto to = [&] { return from < 0.0F ? blocked.horizon() : blocked.floating()[0].to; };
+        EXPECT_EQ(near(), 1.0F);
+        EXPECT_EQ(to(), 0.5003F);
+        blocked.add({.from = from, .to = 0.6F, .near = 0.25F});
+        EXPECT_EQ(near(), 0.25F);
+        EXPECT_EQ(to(), 0.6F);
+    }
+}
+
 TEST(Cascades, OpenGroundSeesTheWholeSky) {
     for (const GiQuality quality : {GiQuality::LOW, GiQuality::MEDIUM, GiQuality::HIGH}) {
         const Lit lit{unwrap(makeScene("furnace")), cascades::Settings::of(quality), View{NEAR_CAMERA, {112, 64}, 16}};

@@ -42,6 +42,17 @@ TEST(Card, NamesWhatIsMissing) {
     card.props.limits.maxImageDimension2D = 4096;
     expectReason(card, "maxImageDimension2D of 8192 (it has 4096)");
 
+    card = madeUp("Small groups of threads");
+    card.props.limits.maxComputeWorkGroupInvocations = 128;
+    expectReason(card, "maxComputeWorkGroupInvocations of 256 (it has 128)");
+
+    card = madeUp("Threads that can't see each other");
+    card.props11.subgroupSupportedOperations = vk::SubgroupFeatureFlagBits::eBasic;
+    expectReason(card, "subgroup quad");
+    card = madeUp("Only in fragment shaders");
+    card.props11.subgroupSupportedStages = vk::ShaderStageFlagBits::eFragment;
+    expectReason(card, "subgroup quad");
+
     card = madeUp("No format");
     card.formats.at(std::to_underlying(Fmt::D32F)) = {};
     expectReason(card, "D32F");

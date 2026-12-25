@@ -71,6 +71,10 @@ constexpr std::array FEATURES = {
 constexpr std::array LIMITS = {
     LIMIT(props.limits, maxImageDimension2D, 8192),
     LIMIT(props.limits, maxColorAttachments, 8),
+    // Indirect light, see cascade.comp.
+    LIMIT(props.limits, maxComputeWorkGroupInvocations, 256),
+    LIMIT(props.limits, maxComputeWorkGroupSize[0], 256),
+    LIMIT(props.limits, maxComputeSharedMemorySize, 24'576),
     LIMIT(props12, maxPerStageDescriptorUpdateAfterBindSampledImages, 65'536),
     LIMIT(props12, maxPerStageDescriptorUpdateAfterBindStorageImages, 65'536),
 };
@@ -129,8 +133,10 @@ GpuCard readCard(vk::PhysicalDevice device, vk::Instance instance, bool headless
     }
 
     card.props12.pNext = &card.props13;
-    vk::PhysicalDeviceProperties2 props{.pNext = &card.props12};
+    card.props11.pNext = &card.props12;
+    vk::PhysicalDeviceProperties2 props{.pNext = &card.props11};
     device.getProperties2(&props);
+    card.props11.pNext = nullptr;
     card.props12.pNext = nullptr;  // The card is copied and moved.
     device.getFeatures2(&card.features.chain());
     for (usize i = 0; i < FMT_COUNT; ++i) {
@@ -189,6 +195,10 @@ std::vector<std::string> missing(const GpuCard& card) {
         if (const u32 has = need.of(card); has < need.min) {
             ret.push_back(fmt::format("{} of {} (it has {})", need.name, need.min, has));
         }
+    }
+    if (!(card.props11.subgroupSupportedOperations & vk::SubgroupFeatureFlagBits::eQuad) ||
+        !(card.props11.subgroupSupportedStages & vk::ShaderStageFlagBits::eCompute)) {
+        ret.emplace_back("subgroup quad operations in compute shaders");
     }
     for (const auto& need : FORMATS) {
         if ((card.formats.at(std::to_underlying(need.format)) & need.features) != need.features) {

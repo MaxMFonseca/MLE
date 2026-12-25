@@ -20,9 +20,11 @@ function(mle_test_properties)
 endfunction()
 
 add_subdirectory(kit/light)  # Scenes and exact answers for tests of the lighting.
+add_subdirectory(kit/card)   # The same scenes on the graphics card.
 add_subdirectory(Unit)       # Logic. Needs no window, no graphics card and no sound card.
 add_subdirectory(Gpu)        # The graphics card without a window. Every message of the Vulkan validation layer is a failure.
 add_subdirectory(Stress)     # Damaged files, many threads, and times to look at. Needs seconds.
 add_subdirectory(Engine)     # Starts the whole engine.
 add_subdirectory(Game)       # A small game, as others make them. Also what players get.
 add_subdirectory(Listen)     # No test: a program that plays your music in both formats.
+add_subdirectory(Cascades)   # No test: a program that measures indirect light and draws pictures of it.

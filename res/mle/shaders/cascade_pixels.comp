@@ -1,0 +1,51 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/cascades.glsl"
+
+// The light of the four probes around each pixel
+MLE_PUSH(CascadePixelsPC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+vec3 pos;
+vec3 normal;
+vec3 all = vec3(0);
+float weights = 0;
+
+void add(ivec2 index, float close, float other_plane) {
+    const CascadeLevelData level = rc.level[0];
+    index = clamp(index, ivec2(0), level.size - 1);
+    const CascadeProbeData probe = pc.probes.data[index.y * level.size.x + index.x];
+    const vec3 probe_normal = unpackNormal(probe.normal);
+    const float off = abs(dot(probe_normal, probe.pos - pos));
+    const float weight = close * (other_plane + exp(-OFF_PLANE * off) * pow2(pow2(max(0, dot(normal, probe_normal)))));
+    const mat3x4 colors = mat3x4(mleFetch2D(pc.red, index, 0), mleFetch2D(pc.green, index, 0), mleFetch2D(pc.blue, index, 0));
+    // Far from the normal of the probe the light is a bad guess that can even be negative.
+    all += weight * max(DARKEST * (vec4(probe_normal, 1) * colors), vec4(normal, 1) * colors);
+    weights += weight;
+}
+
+void main() {
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy) + pc.corner;
+    if (mleFetch2D(rc.depth, pixel, 0).r == 0) {
+        mleStore(pc.light, pixel, vec4(0));  // Nobody has drawn anything there.
+        return;
+    }
+    pos = positionAt(rc.depth, pixel);
+    normal = unpackNormal10(mleFetch2D(rc.camera_normal, pixel, 0).xy);
+    const vec2 place = (toTexels(vec2(pixel) + 0.5) - vec2(rc.level[0].first) - 0.5) / float(rc.level[0].spacing);
+    const ivec2 first = ivec2(floor(place));
+    const vec2 part = place - vec2(first);
+    for (int i = 0; i < 4; ++i) {
+        const ivec2 corner = ivec2(i & 1, i >> 1);
+        const vec2 close = 1 - abs(vec2(corner) - part);
+        add(first + corner, close.x * close.y + 1e-3, 1e-5);
+    }
+    // Small tops often have none of the four probes, but another one that is a bit further away.
+    const float alone = 1 - weights / LONELY;
+    for (int i = 0; i < 16 && alone > 0; ++i) {
+        const ivec2 corner = ivec2(i % 4, i / 4) - 1;
+        const vec2 close = max(vec2(0), 1 - 0.5 * abs(vec2(corner) - part));
+        add(first + corner, alone * close.x * close.y, 0);
+    }
+    mleStore(pc.light, pixel, vec4(all / (weights * PI), 1));
+}

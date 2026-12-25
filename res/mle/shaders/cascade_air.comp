@@ -1,0 +1,56 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/cascades.glsl"
+
+// Glowing air: what others have drawn, and solid things that float and glow, like projectiles
+MLE_PUSH(CascadeAirPC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+float insideShare(float to_border) { return clamp(to_border / BORDER, 0, 1); }
+
+// Light inside of things doesn't get out.
+Air cutAir(ivec2 texel, Air air) {
+    const float weight = brightness(air.light);
+    if (!(weight > 0)) {
+        return air;
+    }
+    const vec2 at = vec2(texel) + 0.5;
+    const float ray_z = texelRay(at).z;
+    const vec4 solid = mleFetch2D(rc.solid, texel, 0);
+    const float top = rc.eye.z + ray_z / (solid.x + floorNear() * ray_z);
+    const float height = air.shape.x * (AIR_UNITS / weight);
+    const float tall = max(1e-3, air.shape.y * (AIR_UNITS / weight));
+    const float above = clamp(height + tall - top, 0, 2 * tall);
+    const float below = solid.w >= ENDLESS_HALF ? 0 : clamp(top - solid.w - (height - tall), 0, 2 * tall);
+    const float part = min(1, (above + below) / (2 * tall));
+    if (part > 0.999) {
+        return air;
+    }
+    const float middle = (above * (height + tall - 0.5 * above) + below * (height - tall + 0.5 * below)) / max(1e-6, above + below);
+    return Air(air.light * part, vec4(vec2(middle, tall * part) * (weight * part / AIR_UNITS), air.shape.zw * part));
+}
+
+void main() {
+    const ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    Air air = Air(vec3(0), vec4(0));
+    if (isInside(vec2(texel) + 0.5)) {
+        const vec2 place = vec2(texel) + 0.5;
+        const vec2 to_border = min(place, vec2(rc.size) - place);
+        if (pc.from != 0) {
+            const float share = insideShare(to_border.x) * insideShare(to_border.y);
+            air = Air(share * mleFetch2D(pc.from, texel, 0).rgb, share * mleFetch2D(pc.from_shape, texel, 0));
+        }
+        const ivec2 pixel = pixelOf(texel);
+        const vec3 emission = emissionAt(pixel);
+        if (isAir(occluderAt(pixel), emission)) {
+            const vec3 light = max(vec3(0), emission - rc.sky);  // It hides the sky, and air doesn't.
+            const float tall = 0.5 * NORMAL_THICK;
+            const vec2 heights = vec2(positionAt(rc.depth, pixel).z - tall, tall) / AIR_UNITS;
+            air.light += light;
+            air.shape += brightness(light) * vec4(heights, (place - 0.5 * vec2(rc.size)) / AIR_TEXELS);
+        }
+        air = packedAir(cutAir(texel, air));
+    }
+    mleStore(pc.air, texel, vec4(air.light, 1));
+    mleStore(pc.shape, texel, air.shape);
+}

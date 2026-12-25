@@ -24,6 +24,7 @@ struct GpuFeatures {
 struct GpuCard {
     vk::PhysicalDevice vk;
     vk::PhysicalDeviceProperties props;  ///< Name, version and limits
+    vk::PhysicalDeviceVulkan11Properties props11;
     vk::PhysicalDeviceVulkan12Properties props12;
     vk::PhysicalDeviceVulkan13Properties props13;
     vk::PhysicalDeviceMemoryProperties memory;

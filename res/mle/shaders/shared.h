@@ -79,10 +79,11 @@ const u32 LINEAR_MIRROR = 2;
 const u32 NEAREST_CLAMP = 3;
 const u32 NEAREST_REPEAT = 4;
 const u32 ANISO_REPEAT = 5;  // Like LINEAR_REPEAT, and still sharp on ground that is seen from the side
+const u32 LINEAR_BLACK = 6;  // Beyond the edge there is nothing.
 
 // The rest is only for heap.glsl and Heap.cpp.
-const u32 MLE_SHADOW = 6;
-const u32 MLE_SAMPLERS = 7;
+const u32 MLE_SHADOW = 7;
+const u32 MLE_SAMPLERS = 8;
 // Pictures for number 0, one for each way to read an image
 const u32 MLE_MISSING = 0;
 const u32 MLE_MISSING_ARRAY = 1;

@@ -39,6 +39,9 @@ class View final {
     [[nodiscard]] vec3f project(vec3f pos) const;
     /// How the position in the picture changes when a place moves by dir.
     [[nodiscard]] vec2f projectDirection(vec3f pos, vec3f dir) const;
+    /// The ground in the middle of the picture, in pixels since the camera was at 0. A renderer adds up the steps from picture to picture instead, so that
+    /// nothing moves when the camera comes closer.
+    [[nodiscard]] vec2i groundMoved() const;
 
   private:
     Camera camera_;

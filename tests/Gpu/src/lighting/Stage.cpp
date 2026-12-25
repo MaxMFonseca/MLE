@@ -181,6 +181,12 @@ std::vector<LightProbeResult> probeLight(const Stage& stage, const Shot& shot, c
     return readValues<LightProbeResult>(*results);
 }
 
+vec3f unpackLight(u32 packed) {
+    // They are half floats with fewer bits.
+    return {glm::unpackHalf1x16(as<u16>((packed & 0x7FFU) << 4U)), glm::unpackHalf1x16(as<u16>(((packed >> 11U) & 0x7FFU) << 4U)),
+            glm::unpackHalf1x16(as<u16>((packed >> 22U) << 5U))};
+}
+
 Pixels::Pixels(Graph& g, const GraphImage& image) :
     format_(image.format()),
     buffer_(unwrap(Gpu::i().create(BufferCI{.name = "Pixels", .size = imageBytes(image.format(), image.extent()), .readback = true}))) {
@@ -202,7 +208,10 @@ std::vector<vec4f> Pixels::read(const GpuPoint& point) const {
                 ret[i] = glm::unpackHalf4x16(number(u64{}));
                 break;
             case Fmt::R11G11B10F:
-                ret[i] = vec4f{glm::unpackF2x11_1x10(number(u32{})), 1.0F};
+                ret[i] = vec4f{unpackLight(number(u32{})), 1.0F};
+                break;
+            case Fmt::A2B10G10R10:
+                ret[i] = glm::unpackUnorm3x10_1x2(number(u32{}));
                 break;
             case Fmt::RGBA8:
             case Fmt::RGBA8_SRGB:

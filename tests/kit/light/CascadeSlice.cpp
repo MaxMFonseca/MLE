@@ -50,13 +50,16 @@ f32 brightness(vec3f v) {
 
 void Blocked::raise(const Part& part) {
     if (part.to > horizon_) {
+        near_ = part.to > horizon_ + cascades::SAME_EDGE ? part.near : near_;
         horizon_ = part.to;
-        near_ = part.near;
     }
 }
 
 void Blocked::add(const Part& part) {
-    const auto both = [](const Part& x, const Part& y) { return Part{std::min(x.from, y.from), std::max(x.to, y.to), x.to > y.to ? x.near : y.near}; };
+    // Everything on the side of a wall is seen in the same direction. The first edge counts then, and not the one that rounding makes a bit higher
+    const auto both = [](const Part& x, const Part& y) {
+        return Part{std::min(x.from, y.from), std::max(x.to, y.to), y.to > x.to + cascades::SAME_EDGE ? y.near : x.near};
+    };
     Part& a = floating_[0];
     Part& b = floating_[1];
     if (part.from <= horizon_) {

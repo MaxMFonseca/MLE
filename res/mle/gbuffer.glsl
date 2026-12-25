@@ -13,6 +13,7 @@
 
 #include "mle/shaders/color.glsl"
 #include "mle/shaders/heap.glsl"
+#include "mle/shaders/normal.glsl"
 #include "mle/shaders/view.h"
 
 MLE_VIEW(ViewData, view)
@@ -29,21 +30,6 @@ struct Surface {
     uint occluder;    // OCCLUDER_
 };
 
-// A direction as a place in a square from -1 to 1, with straight up in the middle: an octahedron, unfolded.
-vec2 packNormal(vec3 n) {
-    const float sum = abs(n.x) + abs(n.y) + abs(n.z);
-    if (!(sum > 1e-20 && sum < 1e20)) {
-        return vec2(0);
-    }
-    n /= sum;
-    return n.z >= 0 ? n.xy : (1 - abs(n.yx)) * vec2(n.x >= 0 ? 1 : -1, n.y >= 0 ? 1 : -1);
-}
-vec3 unpackNormal(vec2 p) {
-    const float z = 1 - abs(p.x) - abs(p.y);
-    const float below = max(-z, 0);
-    return normalize(vec3(p.x >= 0 ? p.x - below : p.x + below, p.y >= 0 ? p.y - below : p.y + below, z));
-}
-
 #ifdef MLE_DRAWS_SURFACES
 layout(location = 0) out vec4 mle_albedo;
 layout(location = 1) out vec4 mle_normal;
@@ -53,7 +39,7 @@ layout(location = 3) out vec4 mle_extra;
 void writeSurface(Surface s) {
     mle_albedo = vec4(s.albedo, s.occlusion);
     // 511 of 1023 is the middle, so flat ground and straight walls are exact.
-    mle_normal = vec4((round(packNormal(s.normal) * 511) + 511) / 1023, s.roughness, float(s.occluder) / 3);
+    mle_normal = vec4(packNormal10(s.normal), s.roughness, float(s.occluder) / 3);
     mle_emission = vec4(s.emission, 1);
     mle_extra = vec4(s.metal, s.glow, 0, 0);
 }
@@ -69,7 +55,7 @@ Surface readSurface(ivec2 pixel) {
     Surface s;
     s.albedo = albedo.rgb;
     s.occlusion = albedo.a;
-    s.normal = unpackNormal(vec2(ivec2(normal.xy * 1023 + 0.5) - 511) / 511);  // Whole numbers, so the middle is exact on all cards.
+    s.normal = unpackNormal10(normal.xy);
     s.roughness = normal.z;
     s.emission = cleanLight(mleFetch2D(view.gbuffer.emission, pixel, 0).rgb);
     s.glow = extra.g;

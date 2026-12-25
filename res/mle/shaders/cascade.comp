@@ -1,0 +1,844 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_KHR_shader_subgroup_quad : require
+#include "mle/shaders/cascades.glsl"
+
+// One cascade: every probe looks around over the small pictures, and takes what the next cascade has found farther away. In the first
+// cascade the light goes to the probe, in the others into rays that the cascade before it reads. One thread does one direction, and two threads next to
+// each other share a stored ray.
+//
+// Pictures are read before it is known whether they are needed. The card gets several at once in the time of one.
+layout(constant_id = 0) const bool FIRST = false;
+layout(constant_id = 1) const uint THREADS = 192;
+layout(local_size_x = 192, local_size_x_id = 1) in;
+MLE_PUSH(CascadePC, pc)
+
+const uint COVER = SLOTS;  // What floating things hide of the sky, as a light that is taken away. Its red is a solid angle.
+
+// ---- What blocks light in one half plane: everything below the horizon, and up to two parts that float over it. A direction is the cotangent of the
+// angle to the camera, from ENDLESS (to the camera) to -ENDLESS (away from it). A part has its lower end, its upper end, and 1 / distance of that.
+struct Blocked {
+    float horizon;
+    float near;  // 1 / distance
+    vec3 a;
+    vec3 b;
+};
+shared Blocked all_blocked[THREADS];
+shared vec4 all_colors[FIRST ? THREADS * 3 : 1];
+
+const vec3 NO_PART = vec3(ENDLESS, ENDLESS, 0);
+
+void raise(inout Blocked x, vec3 part) {
+    if (part.y > x.horizon) {
+        x.near = part.y > x.horizon + SAME_EDGE ? part.z : x.near;
+        x.horizon = part.y;
+    }
+}
+// Everything on the side of a wall is seen in the same direction. The first edge counts then, and not the one that rounding makes a bit higher.
+vec3 joined(vec3 p, vec3 q) { return vec3(min(p.x, q.x), max(p.y, q.y), q.y > p.y + SAME_EDGE ? q.z : p.z); }
+bool touching(vec3 p, vec3 q) { return p.x <= q.y && p.y >= q.x; }
+
+void block(inout Blocked x, vec3 part) {
+    if (part.x <= x.horizon) {
+        raise(x, part);
+    } else if (x.a.x >= ENDLESS) {
+        x.a = part;
+    } else if (touching(part, x.a)) {
+        x.a = joined(x.a, part);
+    } else {
+        x.b = x.b.x >= ENDLESS ? part : joined(x.b, part);
+    }
+    // A higher horizon can reach what floated, and the first part the second one.
+    for (int i = 0; i < 2; ++i) {
+        if (x.a.x <= x.horizon) {
+            raise(x, x.a);
+            x.a = x.b;
+            x.b = NO_PART;
+        } else if (x.b.x <= x.horizon) {
+            raise(x, x.b);
+            x.b = NO_PART;
+        }
+    }
+    if (x.b.x < ENDLESS && touching(x.b, x.a)) {
+        x.a = joined(x.a, x.b);
+        x.b = NO_PART;
+    }
+}
+
+// The open parts of a range, from below. Empty ones have the same number twice.
+void openRanges(Blocked x, float lo, float hi, out vec2 ranges[3]) {
+    lo = max(lo, x.horizon);
+    const bool swapped = x.b.x < x.a.x;
+    for (int i = 0; i < 2; ++i) {
+        const vec3 part = (i == 0) == swapped ? x.b : x.a;
+        ranges[i] = vec2(0);
+        if (part.x < hi && part.y > lo) {
+            ranges[i] = vec2(lo, max(lo, part.x));
+            lo = part.y;
+        }
+    }
+    ranges[2] = vec2(lo, max(lo, hi));
+}
+// How much of a range is open, from 0 to 1
+float openShare(Blocked x, float lo, float hi) {
+    const float whole = hi - lo;
+    lo = max(lo, x.horizon);
+    float width = max(0, hi - lo);
+    width -= max(0, min(hi, x.a.y) - max(lo, x.a.x));
+    width -= max(0, min(hi, x.b.y) - max(lo, x.b.x));
+    return max(0, width) / whole;
+}
+
+// The squares of larger ones would be endless.
+float cosOf(float c) { return clamp(c, -1e9, 1e9) / sqrt(1 + pow2(clamp(c, -1e9, 1e9))); }
+float sinOf(float c) { return 1 / sqrt(1 + pow2(clamp(c, -1e9, 1e9))); }
+float angleOf(float c) { return atan(1, clamp(c, -1e9, 1e9)); }
+
+// ---- The probe
+struct Probe {
+    vec3 pos;
+    float ground;
+    vec3 normal;
+    vec2 place;  // In the small pictures
+};
+Probe probeAt(CascadeLevelData level, ivec2 index) {
+    const CascadeProbeData data = pc.probes.data[level.first_probe + index.y * level.size.x + index.x];
+    return Probe(data.pos, data.ground, unpackNormal(data.normal), toTexels(vec2(pixelOf(probeTexel(level, index))) + 0.5));
+}
+
+CascadeLevelData level;
+Probe probe;
+vec3 probe_ray;
+float near_eye;  // 1 / its depth
+vec3 to_camera;
+vec3 axis_x;
+vec3 axis_y;
+float width;  // Of one direction, in radians
+float floor_near;
+
+void axesAround(vec3 n, out vec3 x, out vec3 y) {
+    // Duff et al., Building an Orthonormal Basis, Revisited
+    const float s = n.z >= 0 ? 1 : -1;
+    const float a = -1 / (s + n.z);
+    const float b = n.x * n.y * a;
+    x = vec3(1 + s * n.x * n.x * a, s * b, -s * n.x);
+    y = vec3(b, s + n.y * n.y * a, -n.y);
+}
+
+// Where things are in the half plane of one ray, seen from the probe. Lengths in the picture are texels.
+struct Slice {
+    vec3 side;  // At a right angle to the direction to the camera
+    vec2 move;  // In the picture, for one texel
+    vec3 ray_step;
+    float to_side;
+    float scale;
+    float offset;
+    float level;  // The horizontal plane through the probe
+};
+Slice sliceOf(float direction) {
+    const float angle = direction * width;
+    Slice s;
+    s.side = axis_x * cos(angle) + axis_y * sin(angle);
+    s.move = normalize(projectDirection(probe.pos, s.side));
+    s.ray_step = (rc.right * s.move.x - rc.up * s.move.y) * (float(rc.texel) / rc.focal);
+    s.to_side = dot(s.ray_step, s.side);
+    s.scale = length(probe_ray) / (near_eye * s.to_side);
+    s.offset = dot(s.ray_step, to_camera) / s.to_side;
+    s.level = -s.side.z / to_camera.z;
+    return s;
+}
+// The direction of what is seen at a place of the picture in some depth
+float directionAt(Slice s, float u, float near) { return s.scale * (near - near_eye) / u + s.offset; }
+// World height above the probe of what is seen at a place of the picture in some direction
+float heightAt(Slice s, float u, float c) {
+    const float near = (c - s.offset) * u / s.scale + near_eye;
+    return (c - s.level) * to_camera.z * u * s.to_side / near;
+}
+// Where in the picture something is seen. near: 1 / its distance from the line to the camera
+float texelsTo(Slice s, float near, float c) {
+    const float inverse = s.scale * s.to_side * near + s.offset - c;
+    return inverse > 1e-6 ? s.scale * near_eye / inverse : ENDLESS;
+}
+
+// The two rays next to a direction
+struct Between {
+    uint first;
+    uint second;
+    float part;  // Of the second one
+    float a;     // Distance from the line to the camera
+    float c;
+};
+Between between(vec3 v) {
+    const vec2 aside = vec2(dot(v, axis_x), dot(v, axis_y));
+    float turn = atan(aside.y, aside.x) / width - 0.5;
+    turn += turn < 0 ? float(level.dirs) : 0;
+    Between ret;
+    ret.first = min(uint(max(turn, 0)), level.dirs - 1);
+    ret.second = ret.first + 1 == level.dirs ? 0 : ret.first + 1;
+    ret.part = turn - float(ret.first);
+    ret.a = max(0.02, length(aside));
+    ret.c = dot(v, to_camera) / ret.a;
+    return ret;
+}
+
+// ---- What this thread has found
+struct Light {
+    vec3 energy;  // Radiance times solid angle for one radian around the line to the camera
+    vec2 at;      // From the probe
+    float height;
+    float spread;  // Standard deviation of the distances
+    bool lying;    // Glowing ground, seen from above
+};
+// All but the energy is multiplied with weights.
+struct LightSum {
+    vec3 energy;
+    vec2 at;
+    float height;
+    float squares;  // Of the distances, with the spread
+    float lying;
+    float weight;
+    float distance;
+};
+LightSum sums[FIRST ? 1 : SLOTS + 1];
+vec4 colors[3] = vec4[3](vec4(0), vec4(0), vec4(0));
+float hidden = 0;    // Part of the sky below the horizon
+float near_sum = 0;  // 1 / distance of the horizon, with that as a weight
+vec3 ground_sum = vec3(0);
+float ground_part;   // How much of what is below the horizontal the next cascade has to bring
+uint first_blocked;  // Those of this probe begin here.
+
+float share(float distance) { return level.ramp_to >= ENDLESS ? 1 : clamp((level.ramp_to - distance) / (level.ramp_to - level.ramp_from), 0, 1); }
+float after(float border, float distance, float around) {
+    const float rest = distance + around - border;
+    return rest <= 0 ? 0 : (rest >= 2 * around ? distance - border : rest * rest / (4 * around));
+}
+float restAfter(float distance, float around) {
+    return level.ramp_to >= ENDLESS ? 0 : (after(level.ramp_from, distance, around) - after(level.ramp_to, distance, around)) / (level.ramp_to - level.ramp_from);
+}
+float planeWeight(float off) { return exp(max(-50, off < 0 ? BEHIND * off : -IN_FRONT * off)); }
+float wrap(float cosine) {
+    const float x = max(0, 1 - 2 * cosine);
+    return x * (0.188 + 1.003 * sqrt(x));
+}
+float tangentOf(vec3 v) { return v.z / max(0.02, length(v.xy)); }
+// Part of the sky above a horizon with this tangent, with light from above counting more
+float skyAbove(float tangent) { return 1 / (1 + tangent * tangent); }
+
+void addColor(vec3 energy, vec3 dir, float more) {
+    const vec4 weight = vec4(dir - probe.normal * more, more) * width;
+    colors[0] += energy.r * weight;
+    colors[1] += energy.g * weight;
+    colors[2] += energy.b * weight;
+}
+void addToProbe(vec3 energy, vec3 v) {
+    const vec3 dir = normalize(v);
+    const float cosine = dot(probe.normal, dir);
+    if (cosine > 0) {
+        addColor(energy, dir, wrap(cosine));
+    }
+}
+// The same radiance between two directions
+void addRange(Slice s, float lo, float hi, vec3 radiance) {
+    lo = max(lo, -dot(probe.normal, s.side) / max(1e-3, dot(probe.normal, to_camera)));  // The surface sees everything above this one.
+    if (lo >= hi || radiance == vec3(0)) {
+        return;
+    }
+    const float a = angleOf(lo);
+    const float b = angleOf(hi);
+    const vec2 sines = vec2(sinOf(lo), sinOf(hi));
+    const vec2 cosines = vec2(cosOf(lo), cosOf(hi));
+    const float up = 0.5 * (sines.x * sines.x - sines.y * sines.y);
+    const float aside = 0.5 * ((a - cosines.x * sines.x) - (b - cosines.y * sines.y));
+    float wraps = 0;
+    for (int i = 0; i < 3; ++i) {
+        const float angle = mix(a, b, 0.5 * float(i));
+        wraps += (i == 1 ? 4 : 1) * wrap(max(0, dot(probe.normal, to_camera * cos(angle) + s.side * sin(angle))));
+    }
+    addColor(radiance, to_camera * up + s.side * aside, (cosines.y - cosines.x) * wraps / 6);
+}
+
+void addTo(uint slot, Light light) {
+    const float far = max(0.01, length(light.at));
+    const float w = brightness(light.energy) / far;  // Near ones count more, so that the middle is right for the direction.
+    sums[slot].energy += light.energy;
+    sums[slot].at += w * light.at;
+    sums[slot].height += w * light.height;
+    sums[slot].squares += w * (light.spread * light.spread + far * far);
+    sums[slot].lying += light.lying ? w : 0;
+    sums[slot].weight += w;
+    sums[slot].distance += w * far;
+}
+void addLight(Light light, float tangent, float distance) {
+    addTo(tangent < 0 ? 0 : (distance < level.near_until ? 3 : (tangent < LOW_LIGHT ? 1 : 2)), light);
+}
+
+// ---- What this cascade finds itself
+float mipOf(float distance) { return log2(max(1, distance * width)); }
+
+Air airNear(vec2 at, float mip) {
+    Air ret = Air(vec3(0), vec4(0));
+    for (float one = mip; one < mip + 1.5; ++one) {
+        const vec2 uv = at / vec2(rc.air_size);
+        const vec3 light = mleTex2D(rc.air, LINEAR_BLACK, uv, one).rgb;
+        const vec4 shape = mleTex2D(rc.air_shape, LINEAR_BLACK, uv, one);
+        const float all = brightness(light);
+        if (all > 0) {
+            // How much each of the two mips counts depends on the place of the light that it has, not on the place of the sample.
+            const float far = length(shape.zw * (AIR_TEXELS / all) + 0.5 * vec2(rc.size) - probe.place);
+            const float mixed = clamp(2 * (mipOf(far) - mip) - 0.5, 0, 1);
+            const float weight = one == mip ? 1 - mixed : mixed;
+            ret.light += weight * light;
+            ret.shape += weight * shape;
+        }
+    }
+    return ret;
+}
+
+// Glowing air at one step. area: of the picture that the step stands for, for one radian
+void addAir(Slice s, Blocked blocked, float u, float area, float steps) {
+    const float mip = min(floor(mipOf(u)), AIR_MIPS - 2);
+    const vec2 at = probe.place + s.move * u;
+    Air air;
+    if (FIRST) {
+        // Two samples, half the distance between two rays apart: together with those of the other rays they cover the picture evenly.
+        const vec2 across = vec2(-s.move.y, s.move.x) * (0.25 * width * u);
+        const Air one = airNear(at - across, mip);
+        const Air two = airNear(at + across, mip);
+        air = Air(0.5 * (one.light + two.light), 0.5 * (one.shape + two.shape));
+    } else {
+        air = airNear(at, mip);
+    }
+    const float all = brightness(air.light);
+    if (!(all > 0)) {
+        return;
+    }
+
+    const vec2 place = air.shape.zw * (AIR_TEXELS / all) + 0.5 * vec2(rc.size);
+    const vec3 v = atHeight(place, min(air.shape.x * (AIR_UNITS / all), rc.eye.z - 1)) - probe.pos;
+    const float up = dot(v, to_camera);
+    const float a = sqrt(max(4e-4, dot(v, v) - up * up));
+    const float c = up / a;
+    const float around = max(1e-3, air.shape.y * (AIR_UNITS / all)) / (to_camera.z * a);
+    // It is a line towards the camera. The integral of direction / distance^2 over all of it that is seen: to the camera and to the side
+    vec2 seen = vec2(0);
+    vec2 ranges[3];
+    openRanges(blocked, c - around, c + around, ranges);
+    for (int i = 0; i < 3; ++i) {
+        const vec2 r = ranges[i];
+        seen += r.x < r.y ? vec2(sinOf(r.x) - sinOf(r.y), cosOf(r.y) - cosOf(r.x)) : vec2(0);
+    }
+    const float distance = length(place - probe.place);
+    const float weight = share(distance);
+    if (seen.y <= 0 || weight <= 0) {
+        return;
+    }
+    const vec3 through = texelRay(place);
+    const float texel = s.to_side * (v.z + probe.pos.z - rc.eye.z) / through.z;  // World units there
+    const float size = texel * texel * area * length(probe_ray) / length(through);
+    const vec3 energy = air.light * (weight * size * length(seen) / (2 * around * a * a));
+    const vec3 to = v + to_camera * ((seen.x / seen.y - c) * a);
+    if (FIRST) {
+        addToProbe(energy, to);
+    } else {
+        addLight(Light(energy, place - probe.place, probe.pos.z + to.z, 0.3 * steps, false), tangentOf(to), distance);
+    }
+}
+
+// The light of what one texel covers
+void addSurfaceLight(Slice s, Blocked blocked, ivec2 texel, float u, float steps, float back, vec2 ends, bool handed_over) {
+    const float weight = share(u);
+    const vec3 source = mleFetch2D(rc.source, texel, 0).rgb;
+    const vec3 emission = mleFetch2D(rc.emission, texel, 0).rgb;
+    const vec4 packed_normal = mleFetch2D(rc.normal, texel, 0);
+    if (weight <= 0 || source == vec3(0)) {
+        return;
+    }
+    const vec3 normal = unpackNormal10(packed_normal.xy);
+    const bool ground = packed_normal.a > 0.5;
+
+    // The camera sees only one side. The other one glows as well, and what the sun does there is guessed from this side.
+    const float plane = -dot(normal, s.side) / max(1e-3, dot(normal, to_camera));
+    const float to_sun = max(0, -dot(s.side.xy, rc.sun_dir.xy)) / length(s.side.xy);
+    const vec3 other_side = emission + (source - emission) * (to_sun / max(FLATTEST, dot(normal, rc.sun_dir)));
+
+    const float lower_end = min(ends.x, ends.y);
+    vec2 ranges[3];
+    openRanges(blocked, back, max(ends.x, ends.y), ranges);
+    for (int i = 0; i < 3; ++i) {
+        const float lo = ranges[i].x;
+        const float hi = ranges[i].y;
+        if (lo >= hi) {
+            continue;
+        }
+        // Below the horizontal and above it. There the next cascade knows everything but what glows.
+        for (int side = 0; side < 2; ++side) {
+            float from = side == 0 ? lo : max(lo, s.level);
+            const float to = side == 0 ? min(hi, s.level) : hi;
+            const vec3 radiance = !ground && min(to, 1e4) + max(from, -1e4) > 2 * plane ? other_side : source;
+            if (FIRST) {
+                const vec3 rest = handed_over ? vec3(0) : radiance - emission;
+                addRange(s, from, to, side == 0 ? emission * weight + rest : radiance * weight);
+                continue;
+            }
+            // What is lower than the first texel is nearer than this cascade begins.
+            const vec3 light = side == 0 ? emission : radiance;
+            from = side == 0 || blocked.horizon <= -ENDLESS ? max(from, lower_end) : from;
+            if (from < to && light != vec3(0)) {
+                const float c = (cosOf(from) + cosOf(to)) / max(1e-4, sinOf(from) + sinOf(to));
+                const float above = c - s.level;
+                addLight(Light(light * (weight * (cosOf(to) - cosOf(from))), s.move * u, probe.pos.z + heightAt(s, u, c), 0.3 * steps, side == 0),
+                         side == 0 ? min(-1e-3, above) : above, u);
+            }
+        }
+    }
+}
+
+// 1 / depth of the surface in a texel at another place
+float solidNear(vec4 solid, ivec2 texel, vec2 at, float ray_z) { return solid.x + dot(solid.yz, at - vec2(texel) - 0.5) + floor_near * ray_z; }
+
+// Walks over the small pictures. Returns what blocks light until the ramp, after which the next cascade knows everything.
+Blocked march(Slice s) {
+    // See Walk in CascadeMath.h.
+    const bool along_x = abs(s.move.x) > abs(s.move.y);
+    const float first_place = along_x ? probe.place.x : probe.place.y;
+    const float first_move = along_x ? s.move.x : s.move.y;
+    const float texel_step = 1 / abs(first_move);
+    float steps = texel_step;
+    float u = (floor(first_place) + 0.5 - first_place) / first_move;
+    u += steps * ceil((max(level.begin, 0.5 * steps + 1e-3) - u) / steps);
+    float longer_after = LONG_AFTER;
+
+    Blocked blocked = Blocked(-ENDLESS, 0, NO_PART, NO_PART);
+    Blocked ret = blocked;
+    bool handed_over = false;
+    // The average radiance of the ground, by the sine of the angle under which it is seen
+    vec3 ground = vec3(0);
+    float ground_all = 0;
+    float ground_rest = 0;
+    // The last thing that the ray has seen
+    bool any = false;
+    ivec2 last_texel = ivec2(0);
+    vec4 last_solid = vec4(0);
+    float last_top = -ENDLESS;
+    float last_bottom = -ENDLESS;
+
+    for (int i = 0; i < 16384; ++i) {
+        while (longer_after < ENDLESS && u > longer_after) {
+            longer_after = longer_after == LONG_AFTER ? LONGER_AFTER : ENDLESS;
+            steps *= 2;
+            u += 0.25 * steps;
+        }
+        const float look_u = u - 0.25 * texel_step;
+        if (i == 0) {
+            const float rest = u - 0.5 * steps;
+            if (FIRST && rest > 0.05) {
+                addAir(s, blocked, 0.667 * rest, 0.5 * rest * rest, steps);  // The piece of the picture before the first step
+            }
+            const vec2 before = probe.place + s.move * (look_u - steps);
+            if (isInside(before)) {
+                any = true;
+                last_texel = ivec2(before);
+                last_solid = mleFetch2D(rc.solid, last_texel, 0);
+            }
+        }
+        if (!(u < level.end)) {
+            break;
+        }
+
+        const vec2 look = probe.place + s.move * look_u;
+        const vec2 at = probe.place + s.move * u;
+        if (!isInside(look)) {
+            addAir(s, blocked, u, u * steps, steps);  // The mips of a glow at the border reach out of the picture.
+            break;
+        }
+        if (!handed_over && u > level.ramp_from) {
+            ret = blocked;
+            handed_over = true;
+        }
+        const ivec2 texel = ivec2(look);
+        const vec4 solid = mleFetch2D(rc.solid, texel, 0);
+        const vec3 any_air = mleTex2D(rc.air, LINEAR_BLACK, at / vec2(rc.air_size), float(AIR_MIPS - 1)).rgb;
+        if (brightness(any_air) > 0) {
+            addAir(s, blocked, u, u * steps, steps);
+        }
+
+        const vec3 ray = probe_ray + s.ray_step * u;
+        const float near = solidNear(solid, texel, at, ray.z);
+        const float z = rc.eye.z + ray.z / near;
+        if (!FIRST && !handed_over && u > level.known) {
+            const float a = u * s.to_side / near;
+            const float down = max(probe.pos.z, probe.ground + LIFT) - z;
+            const float sine = max(0, down / sqrt(a * a + down * down));
+            if (ground_all == 0) {
+                ground_all = sine;
+                ground_rest = sine;
+            }
+            const vec4 packed_normal = mleFetch2D(rc.normal, texel, 0);
+            const vec3 source_here = mleFetch2D(rc.source, texel, 0).rgb;
+            const vec3 emission_here = mleFetch2D(rc.emission, texel, 0).rgb;
+            if (sine < ground_rest) {
+                const vec3 normal = unpackNormal10(packed_normal.xy);
+                if (packed_normal.a > 0.5 || down * normal.z > a * dot(normal, s.side)) {
+                    ground += (ground_rest - sine) * (source_here - emission_here);
+                }
+                ground_rest = sine;
+            }
+        }
+
+        // It covers everything from the near end of the step to its far end, and what is below that down to its thickness.
+        const float reach = 0.5 * steps;
+        const float more = reach * (dot(solid.yz, s.move) + floor_near * s.ray_step.z);
+        vec2 nears = near + vec2(-more, more);
+        // When this surface gets below the last one within a step, there is an edge between them, and both end where they meet. Otherwise the side of a
+        // wall would reach over its top and hide the light from it.
+        if (any) {
+            const float last_near = solidNear(last_solid, last_texel, at, ray.z);
+            const float last_more = dot(last_solid.yz, s.move) + floor_near * s.ray_step.z;
+            if (near + 2 * more < last_near + last_more * steps) {
+                nears = min(nears, last_near + last_more * vec2(-reach, reach));
+            }
+        }
+        const vec2 ends = vec2(directionAt(s, max(0.5 * reach, u - reach), nears.x), directionAt(s, u + reach, nears.y));
+        const float front = max(ends.x, ends.y);
+        const float bottom = solid.w >= ENDLESS_HALF ? -ENDLESS : z - solid.w;
+        if (front > blocked.horizon + 1e-4) {
+            float back = -ENDLESS;
+            if (bottom > -ENDLESS) {
+                back = directionAt(s, u, ray.z / (bottom - rc.eye.z));
+                if (any && last_bottom > -ENDLESS && bottom <= last_top + TOUCH && last_bottom <= z + TOUCH) {
+                    back = min(back, directionAt(s, u, ray.z / (last_bottom - rc.eye.z)));  // Neighbours that touch leave no gap.
+                }
+            }
+            addSurfaceLight(s, blocked, texel, u, steps, back, ends, handed_over);
+            block(blocked, vec3(back, front, near / (u * s.to_side)));
+        }
+        any = true;
+        last_texel = texel;
+        last_solid = solid;
+        last_top = z;
+        last_bottom = bottom;
+        u += steps;
+    }
+
+    // What is left of the ground comes from the next cascade: mergeSky() multiplies it.
+    ground_sum += ground_all > 0 ? ground / ground_all : vec3(0);
+    ground_part = ground_all > 0 ? ground_rest / ground_all : 1;
+    return handed_over ? ret : blocked;
+}
+
+// Lights outside of the picture. Each cascade adds those that are as far away as its rays go.
+void addOutside(uint direction) {
+    const float begin = FIRST ? 0 : level.known - 1.5 * float(level.spacing);
+    for (uint i = 0; i < rc.outside_count; ++i) {
+        const CascadeOutsideData light = rc.outside[i];
+        const vec2 at = light.place - probe.place;
+        const float distance = length(at);
+        const float weight = share(distance);
+        if (weight <= 0 || distance < begin) {
+            continue;
+        }
+        const vec3 v = light.center - probe.pos;
+        const Between rays = between(v);
+        const float size = max(0.02, light.tall) / (rays.a * to_camera.z);
+        for (uint k = 0; k < 2; ++k) {
+            const uint d = k == 0 ? rays.first : rays.second;
+            if (d != direction) {
+                continue;
+            }
+            const float open = (k == 0 ? 1 - rays.part : rays.part) * openShare(all_blocked[first_blocked + d], rays.c - size, rays.c + size);
+            const vec3 energy = light.intensity * (open * weight / (width * dot(v, v)));
+            if (open <= 0) {
+                continue;
+            }
+            if (FIRST) {
+                addToProbe(energy, v);
+            } else {
+                addLight(Light(energy, at, light.center.z, 0.6, false), tangentOf(v), distance);
+            }
+        }
+    }
+}
+
+// ---- What the next cascade has found
+struct Around {
+    uint index;  // Of the probe
+    float weight;
+    Probe probe;
+};
+Around around_us[4];
+
+void findAround(CascadeLevelData next) {
+    const float to_plane = 1 / (float(next.spacing) * rc.texel_size);
+    const vec2 place = (probe.place - vec2(next.first) - 0.5) / float(next.spacing);
+    const ivec2 first = ivec2(floor(place));
+    const vec2 part = place - vec2(first);
+    vec4 weights;
+    for (int k = 0; k < 4; ++k) {
+        const ivec2 corner = ivec2(k & 1, k >> 1);
+        const ivec2 index = clamp(first + corner, ivec2(0), next.size - 1);
+        around_us[k].index = uint(index.y * next.size.x + index.x);
+        around_us[k].probe = probeAt(next, index);
+        const vec2 close = 1 - abs(vec2(corner) - part);
+        weights[k] = (max(0, close.x * close.y) + 1e-6) * planeWeight(dot(probe.normal, around_us[k].probe.pos - probe.pos) * to_plane);
+    }
+    // On flat ground the last of the four always has 1/16, and that isn't worth its work. All of them lose their weight slowly, so that nothing jumps.
+    weights /= weights.x + weights.y + weights.z + weights.w;
+    weights *= clamp((weights - LEAST_WEIGHT) * WEIGHT_SLOPE, 0, 1);
+    weights /= weights.x + weights.y + weights.z + weights.w;
+    for (int k = 0; k < 4; ++k) {
+        around_us[k].weight = weights[k];
+    }
+}
+
+// Brings a light from a probe of the next cascade to this one.
+void mergeLight(Probe from, CascadeStoredLight stored, bool cover, float weight) {
+    vec3 energy = unpackColor(stored.energy);
+    if (energy == vec3(0)) {
+        return;
+    }
+    const vec2 light_at = unpackHalf2x16(stored.at);
+    const vec2 heights = unpackHalf2x16(stored.height);
+    const float height = heights.x + from.ground;
+    const float spread = abs(heights.y);
+    const bool lying = (stored.height & 0x80000000) != 0;
+
+    const vec2 place = from.place + light_at;
+    vec2 at = place - probe.place;
+    // This probe has found the light of everything that is near in the picture itself, and until the ramp begins everything that covers.
+    const float distance = max(1e-3, length(at + light_at * min(1, spread * spread / max(1e-12, dot(light_at, light_at)))));
+    const float around = max(0.01, 1.73 * spread);  // Half its width when it is even
+    const float part = cover ? clamp((distance + around - level.ramp_from) / (2 * around), 0, 1) : restAfter(distance, around);
+    if (part <= 0) {
+        return;
+    }
+
+    vec3 pos = atHeight(place, height);
+    const vec3 from_there = pos - from.pos;
+    float scale = dot(from_there, from_there) / max(1e-4, dot(pos - probe.pos, pos - probe.pos));
+    if (lying) {
+        // Wide ground: the middle of the part that this probe hasn't found, not of the whole light
+        const float far = max(1e-3, length(at));
+        at *= 0.5 * (max(far - around, min(level.ramp_from, far + around)) + far + around) / far;
+        pos = atHeight(probe.place + at, height);
+    }
+    const vec3 v = pos - probe.pos;
+    if (cover && v.z <= 0) {
+        return;
+    }
+    if (lying && v.z * from_there.z > 0) {
+        scale *= sqrt(scale) * min(4, v.z / from_there.z);  // And it is seen from the side: height / distance^3.
+    }
+    // What hides it is between the two rays next to its real direction. Glowing ground lies on the horizon, only what is above it can hide it.
+    const Between rays = between(v);
+    const float size = LIGHT_SIZE / (rays.a * to_camera.z);
+    const float lo = lying ? rays.c : rays.c - size;
+    const float open = mix(openShare(all_blocked[first_blocked + rays.first], lo, rays.c + size),
+                           openShare(all_blocked[first_blocked + rays.second], lo, rays.c + size), rays.part);
+    if (open <= 0) {
+        return;
+    }
+    energy *= weight * part * open * scale;
+    if (FIRST) {
+        addToProbe(cover ? rc.sky * -energy.r : energy, v);
+        return;
+    }
+    const Light light = Light(energy, at, height, spread, lying);
+    if (cover) {
+        addTo(COVER, light);
+    } else {
+        addLight(light, tangentOf(v), length(at));
+    }
+}
+
+float whereSeen(Slice s, vec3 part, float c) { return texelsTo(s, part.z * max(0.05, (c - s.level) / max(0.05, part.y - s.level)), c); }
+
+// As if it were a plate in the height of its upper end: it ends where that is seen under the lower end.
+void addCover(Slice s, vec3 part, float horizon) {
+    const float bottom = max(part.x, s.level + horizon);
+    const float from = texelsTo(s, part.z, part.y);
+    const float far = max(from, min(whereSeen(s, part, bottom), 2 * level.reach));
+    const float cosine = 0.5 * (cosOf(part.y) + cosOf(bottom));
+    const float middle = clamp(whereSeen(s, part, cosine / sqrt(1 - cosine * cosine)), from, far);
+    const float spread = 0.29 * (far - from);
+    // Whoever reads it moves it outwards, because near parts count more in other lights. Here is nothing to correct, so the opposite comes first.
+    const float inwards = 1 / (1 + spread * spread / max(1e-4, middle * middle));
+    addTo(COVER, Light(vec3(cosOf(part.y) - cosOf(bottom), 0, 0), s.move * (middle * inwards), probe.pos.z + heightAt(s, from, part.y), spread, false));
+}
+
+// Horizon, sky, and what is below the horizontal
+void mergeSky(Slice s, uint d, Blocked blocked, float ground_rest, bool last) {
+    const float lowest = max(0, blocked.horizon - s.level);
+    const float own_above = skyAbove(lowest);
+    const float own_near = lowest > 0 ? 1 / texelsTo(s, blocked.near, blocked.horizon) : 0;
+    float above = last ? own_above : 0;
+    float near = last ? (1 - own_above) * own_near : 0;
+    vec3 ground = last ? rc.far_ground : vec3(0);
+    for (int k = 0; k < 4 && !last; ++k) {
+        const float weight = around_us[k].weight;
+        if (weight <= 0) {
+            continue;
+        }
+        const uint index = around_us[k].index * level.dirs + d;
+        const vec2 edge = unpackHalf2x16(pc.next.data[index].horizon);
+        ground += weight * unpackColor(pc.next.data[index].ground);
+        float above_here = own_above;
+        float near_here = own_near;
+        // Its horizon, seen from here
+        const vec2 place = around_us[k].probe.place + s.move / max(1e-6, edge.y);
+        const vec3 v = atHeight(place, edge.x + around_us[k].probe.ground) - probe.pos;
+        const float a = dot(v, s.side);
+        if (edge.y > 0 && a > 0) {
+            const float u = length(place - probe.place);
+            const float tangent = v.z / (max(0.02, a) * to_camera.z);
+            if (tangent > lowest && u > level.ramp_from) {
+                above_here = skyAbove(tangent);
+                near_here = 1 / u;
+            }
+            // Something that seems to float stands on the ground when the other probe sees no gap below it.
+            for (int i = 0; i < 2; ++i) {
+                const vec3 part = i == 0 ? blocked.a : blocked.b;
+                if (part.x - s.level <= 1.1 * tangent + 0.05 && skyAbove(max(0, part.y - s.level)) < above_here) {
+                    above_here = skyAbove(max(0, part.y - s.level));
+                    near_here = 1 / texelsTo(s, part.z, part.y);
+                }
+            }
+        }
+        above += weight * above_here;
+        near += weight * (1 - above_here) * near_here;
+    }
+
+    const float horizon = sqrt(max(0, 1 / max(1e-4, above) - 1));
+    if (FIRST) {
+        vec2 ranges[3];
+        openRanges(blocked, s.level + horizon, ENDLESS, ranges);
+        for (int i = 0; i < 3; ++i) {
+            addRange(s, ranges[i].x, ranges[i].y, rc.sky);
+        }
+        openRanges(blocked, -ENDLESS, s.level, ranges);
+        for (int i = 0; i < 3; ++i) {
+            addRange(s, ranges[i].x, ranges[i].y, ground);
+        }
+        return;
+    }
+    ground_sum += ground * ground_rest;
+    hidden += 1 - above;
+    near_sum += near;
+    for (int i = 0; i < 2; ++i) {
+        const vec3 part = i == 0 ? blocked.a : blocked.b;
+        if (part.x < ENDLESS && part.y > s.level + horizon) {
+            addCover(s, part, horizon);
+        }
+    }
+}
+
+// The average of both directions
+CascadeStoredLight stored(LightSum sum) {
+    if (!(sum.weight > 0)) {
+        return CascadeStoredLight(0, 0, 0);
+    }
+    const float far = sum.distance / sum.weight;
+    const float spread = sqrt(max(0, sum.squares / sum.weight - far * far));
+    const uint sign_bit = sum.lying > 0.5 * sum.weight ? 0x80000000 : 0;
+    return CascadeStoredLight(packColor(0.5 * sum.energy), packHalf2x16(sum.at / sum.weight),
+                              packHalf2x16(vec2(sum.height / sum.weight - probe.ground, spread)) | sign_bit);
+}
+
+void main() {
+    level = rc.level[pc.level];
+    const bool last = pc.level + 1 == rc.levels;
+    const uint threads = level.dirs;  // Of one probe
+    const uint number = gl_WorkGroupID.x * level.group + gl_LocalInvocationID.x / threads;
+    const uint direction = gl_LocalInvocationID.x % threads;
+    first_blocked = (gl_LocalInvocationID.x / threads) * level.dirs;
+    const bool valid = number < uint(level.size.x * level.size.y);  // The last group can have too many.
+    const ivec2 index = ivec2(number % level.size.x, number / level.size.x);
+
+    width = 2 * PI / float(level.dirs);
+    Slice slice;
+    if (valid) {
+        probe = probeAt(level, index);
+        const ivec2 pixel = pixelOf(probeTexel(level, index));
+        probe_ray = pixelRay(vec2(pixel) + 0.5);
+        near_eye = nearAt(rc.depth, pixel);
+        to_camera = normalize(-probe_ray);
+        axesAround(to_camera, axis_x, axis_y);
+        floor_near = floorNear();
+        for (uint i = 0; i < (FIRST ? 0 : SLOTS + 1); ++i) {
+            sums[i] = LightSum(vec3(0), vec2(0), 0, 0, 0, 0, 0);
+        }
+        slice = sliceOf(float(direction) + 0.5);
+        all_blocked[first_blocked + direction] = march(slice);
+    }
+    memoryBarrierShared();
+    barrier();
+    if (valid) {
+        addOutside(direction);
+        if (!last) {
+            findAround(rc.level[pc.level + 1]);
+        }
+        for (int k = 0; k < 4 && !last; ++k) {
+            if (around_us[k].weight > 0) {
+                // Its rays are averages of two directions, so there are as many of them as directions here.
+                const uint ray = around_us[k].index * level.dirs + direction;
+                for (uint slot = 0; slot < SLOTS; ++slot) {
+                    mergeLight(around_us[k].probe, pc.next.data[ray].lights[slot], false, around_us[k].weight);
+                }
+                mergeLight(around_us[k].probe, pc.next.data[ray].cover, true, around_us[k].weight);
+            }
+        }
+        mergeSky(slice, direction, all_blocked[first_blocked + direction], ground_part, last);
+    }
+
+    if (!FIRST) {
+        // The other direction of the same ray is the neighbour of this thread. Vulkan does not promise it, but cards number the threads of a
+        // group like that when it has one dimension, and the tests see when they don't.
+        ground_sum += subgroupQuadSwapHorizontal(ground_sum);
+        hidden += subgroupQuadSwapHorizontal(hidden);
+        near_sum += subgroupQuadSwapHorizontal(near_sum);
+        for (uint i = 0; i < SLOTS + 1; ++i) {
+            sums[i].energy += subgroupQuadSwapHorizontal(sums[i].energy);
+            sums[i].at += subgroupQuadSwapHorizontal(sums[i].at);
+            sums[i].height += subgroupQuadSwapHorizontal(sums[i].height);
+            sums[i].squares += subgroupQuadSwapHorizontal(sums[i].squares);
+            sums[i].lying += subgroupQuadSwapHorizontal(sums[i].lying);
+            sums[i].weight += subgroupQuadSwapHorizontal(sums[i].weight);
+            sums[i].distance += subgroupQuadSwapHorizontal(sums[i].distance);
+        }
+        if (!valid || direction % 2 != 0) {
+            return;
+        }
+        CascadeRayData ray;
+        ray.ground = packColor(0.5 * ground_sum);
+        ray.horizon = 0;
+        hidden *= 0.5;
+        if (hidden > 1e-3 && near_sum > 0) {
+            const Slice middle = sliceOf(float(direction + 1));
+            const float near = unpackHalf2x16(packHalf2x16(vec2(0.5 * near_sum / hidden, 0))).x;
+            const float tangent = sqrt(hidden / max(1e-4, 1 - hidden));
+            ray.horizon = packHalf2x16(vec2(probe.pos.z + heightAt(middle, 1 / near, middle.level + tangent) - probe.ground, near));
+        }
+        ray.cover = stored(sums[COVER]);
+        for (uint slot = 0; slot < SLOTS; ++slot) {
+            ray.lights[slot] = stored(sums[slot]);
+        }
+        pc.rays.data[(number * threads + direction) / 2] = ray;
+        return;
+    }
+
+    for (int i = 0; i < 3; ++i) {
+        all_colors[gl_LocalInvocationID.x * 3 + i] = colors[i];
+    }
+    memoryBarrierShared();
+    barrier();
+    if (valid && direction == 0) {
+        for (uint k = 1; k < threads; ++k) {
+            for (int i = 0; i < 3; ++i) {
+                colors[i] += all_colors[(gl_LocalInvocationID.x + k) * 3 + i];
+            }
+        }
+        const vec4 most = vec4(ENDLESS_HALF);
+        mleStore(pc.red, index, clamp(colors[0], -most, most));
+        mleStore(pc.green, index, clamp(colors[1], -most, most));
+        mleStore(pc.blue, index, clamp(colors[2], -most, most));
+    }
+}
