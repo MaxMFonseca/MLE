@@ -1,0 +1,79 @@
+#pragma once
+
+#include <optional>
+#include <span>
+
+#include "GBuffer.h"
+#include "LampTiles.h"
+#include "SunShadow.h"
+#include "mle/shaders/direct.h"
+
+namespace mle {
+/// Light of the sun and the sky. For the unit of all powers see lightColor().
+struct Daylight {
+    vec3f sun_dir{0.0F, 0.0F, 1.0F};  ///< To the sun, in any length
+    Color sun_color = Color::WHITE;
+    f32 sun_power = 1.0F;  ///< On something that faces the sun. When it is 0, nobody has to draw a SunShadow.
+    Color sky_color = Color::WHITE;
+    f32 sky_power = 0.2F;  ///< Flat ground gets all of it, and a wall half.
+    Color ground_color = Color::BLACK;
+    f32 ground_power = 0.0F;  ///< Light that comes back from the ground: the other half of a wall, and everything that looks down
+};
+
+/// All light of a view in one frame, for shaders that include mle/light.glsl. Copy it into the functions of passes.
+///
+/// auto pass = g.graphics("Water").depthRead(gbuffer.depth).color(light.lit, Keep{});
+/// light.lights.sample(pass);
+/// pass.run([=, this, lights = light.lights](Pass& p) { p.view(lights.view(p)); ... });
+class Lights final {
+  public:
+    template <PassKind KIND>
+    void sample(PassBuilder<KIND>& pass) const {
+        if (shadow_map_) {
+            pass.sample(*shadow_map_);
+        }
+    }
+    /// For p.view(), in a pass after sample()
+    [[nodiscard]] ViewData view(const Pass& p) const;
+
+  private:
+    friend class DirectLight;
+    friend class Finish;
+
+    ViewData view_{};
+    std::optional<GraphImage> shadow_map_{};
+};
+
+/// Turns surfaces into a picture with the light of sun, lamps and sky. One is enough for all views. Render thread.
+class DirectLight final {
+  public:
+    struct In {
+        const GBuffer& gbuffer;
+        const ViewData& view;
+        const Daylight& day;
+        std::span<const Lamp> lamps{};
+        std::optional<SunShadow> shadow{};  ///< Without one, the sun shines through everything.
+        bool source = false;                ///< Somebody needs Out::source.
+    };
+    struct Out {
+        // Both have the size of the G-buffer.
+        /// Everything that the camera sees, not limited to 1. Where nothing was drawn, alpha is 0.
+        GraphImage lit{};
+        /// What lights the surroundings: the part `glow` of the emission, and the light of sun and lamps on surfaces without their reflections. Only
+        /// when In::source asks for it.
+        std::optional<GraphImage> source{};
+        Lights lights;
+    };
+
+    // More than 4 bytes for a pixel, because R11G11B10F has steps that can be seen in the dark, and no alpha for pictures without a background.
+    static constexpr auto LIT = Fmt::RGBA16F;
+    static constexpr auto SOURCE = Fmt::R11G11B10F;  ///< Nobody sees it, only its average over many pixels.
+
+    /// Between Gpu::beginFrame() and Gpu::endFrame()
+    [[nodiscard]] Out draw(Graph& g, const In& in);
+
+  private:
+    ComputePipeline<DirectLightPC> pipeline_ = Pipelines::i().add<DirectLightPC>(ComputeCI{.name = "DirectLight", .shader = "mle/shaders/direct.comp"});
+    LampTiles tiles_;
+};
+}  // namespace mle

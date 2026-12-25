@@ -1,0 +1,36 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/finish.h"
+#include "mle/shaders/heap.glsl"
+
+// Where neighbours are different enough to see it: 1 is an edge on the left of a pixel, and 2 one above it.
+
+MLE_PUSH(EdgesPC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// About as the eye sees differences. Beyond the picture its last pixels go on.
+vec4 colorAt(ivec2 pixel) {
+    const vec4 color = mleFetch2D(pc.picture, clamp(pixel, ivec2(0), textureSize(mleTexture2D(pc.picture), 0) - 1), 0);
+    return vec4(sqrt(color.rgb), color.a);
+}
+float difference(vec4 a, vec4 b) {
+    const vec4 d = abs(a - b);
+    return max(max(d.r, d.g), max(d.b, d.a));
+}
+
+void main() {
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    const vec4 color = colorAt(pixel);
+    const vec4 left = colorAt(pixel - ivec2(1, 0));
+    const vec4 above = colorAt(pixel - ivec2(0, 1));
+    const vec2 here = vec2(difference(color, left), difference(color, above));
+    float edges = 0;
+    if (max(here.x, here.y) > 0.1) {
+        // Next to a strong edge nobody sees a weak one, and it would only disturb the search for the ends of the strong one.
+        const vec2 behind = vec2(difference(left, colorAt(pixel - ivec2(2, 0))), difference(above, colorAt(pixel - ivec2(0, 2))));
+        const vec2 after = vec2(difference(color, colorAt(pixel + ivec2(1, 0))), difference(color, colorAt(pixel + ivec2(0, 1))));
+        const vec2 most = max(max(here, behind), after);
+        edges = dot(vec2(greaterThan(here, vec2(max(0.1, 0.5 * max(most.x, most.y))))), vec2(1, 2));
+    }
+    mleStore(pc.dst, pixel, vec4(edges / 255, 0, 0, 0));
+}

@@ -72,6 +72,27 @@ TEST(Camera, AgreesWithTheUsualMatrices) {
     EXPECT_GT(seen, 500);
 }
 
+// What shaders draw has to be where the cursor finds it, also with a guard band around the screen.
+TEST(Camera, ShadersSeeTheSameAsProject) {
+    RNG rng{4};
+    int seen = 0;
+    for (int i = 0; i < 2'000; ++i) {
+        const Camera camera = randomCamera(rng, 20.0F);
+        const vec3f point = randomVec(rng, 20.0F);
+        const f32 guard = i % 2 == 0 ? 64.0F : 0.0F;
+        const vec4f clip = camera.toPicture(SCREEN, guard) * camera.fromWorld() * vec4f{point, 1.0F};
+        const f32 distance = glm::dot(point - camera.pos, camera.turn * vec3f{0.0F, 1.0F, 0.0F});
+        EXPECT_NEAR(clip.w, distance, 1e-4F);
+        if (distance > 1.0F) {
+            ++seen;
+            const vec2f pixel = (vec2f{clip} / clip.w * 0.5F + 0.5F) * (SCREEN + (2.0F * guard));
+            expectPixel(camera.project(point, SCREEN), pixel - guard, 0.02F + (glm::length(pixel) * 1e-4F));
+            EXPECT_NEAR(clip.z / clip.w, camera.near / distance, 1e-6F) << "1 at `near`, 0 far away";
+        }
+    }
+    EXPECT_GT(seen, 500);
+}
+
 TEST(Camera, LooksAlongYWithoutATurn) {
     const Camera camera{.pos = {1.0F, 2.0F, 3.0F}};
     expectPixel(camera.project({1.0F, 12.0F, 3.0F}, SCREEN), SCREEN * 0.5F, 1e-3F);

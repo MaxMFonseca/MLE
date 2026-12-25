@@ -25,4 +25,21 @@ std::optional<vec2f> Camera::project(vec3f point, vec2f screen) const {
     const bool seen = p.y > 0.0F && std::isfinite(pixel.x) && std::isfinite(pixel.y);
     return seen ? std::optional{pixel} : std::nullopt;
 }
+
+mat4f Camera::fromWorld() const {
+    const mat3f axes = glm::transpose(mat3f{turn * vec3f{1.0F, 0.0F, 0.0F}, turn * vec3f{0.0F, 0.0F, 1.0F}, turn * vec3f{0.0F, -1.0F, 0.0F}});
+    mat4f ret{axes};
+    ret[3] = vec4f{-(axes * pos), 1.0F};
+    return ret;
+}
+
+mat4f Camera::toPicture(vec2f screen, f32 guard) const {
+    const vec2f scale = screen.y / std::tan(fov * 0.5F) / (screen + (2.0F * guard));
+    mat4f ret{0.0F};
+    ret[0][0] = scale.x;
+    ret[1][1] = -scale.y;  // Pixels go down.
+    ret[2][3] = -1.0F;
+    ret[3][2] = near;
+    return ret;
+}
 }  // namespace mle

@@ -1,0 +1,28 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/color.glsl"
+#include "mle/shaders/finish.h"
+#include "mle/shaders/heap.glsl"
+
+// What Grading makes of all colors, as a table
+
+MLE_PUSH(GradingPC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// Middle grey, black and white stay where they are, and around middle grey differences get this many times as large.
+float contrast(float x) {
+    const float grey = 0.4614;  // 0.18 in sRGB
+    return x < grey ? grey * pow(x / grey, pc.contrast) : 1 - (1 - grey) * pow((1 - x) / (1 - grey), pc.contrast);
+}
+
+void main() {
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    const vec3 before = vec3(pixel.x % GRADING_STEPS, pixel.y, pixel.x / GRADING_STEPS) / (GRADING_STEPS - 1);
+    const vec3 warm = clamp(toSrgb(min(fromSrgb(before) * pc.white, 1)), 0, 1);  // Some cards get a little more than 1.
+    const vec3 color = fromSrgb(vec3(contrast(warm.r), contrast(warm.g), contrast(warm.b)));
+    const float light = luminance(color);
+    const vec3 strong = max(mix(vec3(light), color, pc.saturation), 0);
+    const float bright = toSrgb(vec3(min(light, 1))).r;
+    const vec3 tint = mix(vec3(1), pc.shadows, (1 - bright) * (1 - bright)) * mix(vec3(1), pc.lights, bright * bright);
+    mleStore(pc.dst, pixel, vec4(toSrgb(min(strong * tint, 1)), 1));
+}

@@ -79,6 +79,7 @@ Linux is the main development platform. Windows is supported through Clang and t
 - Shaders read images by their numbers and buffers by their addresses, so nothing has to be bound for a single draw. A struct for both C++ and shaders is written once.
 - Shaders are compiled to pipelines in the background. A mod can replace them, and the one of the game stands in for a broken one.
 - A shader that changes is compiled again while the game runs, also when it only includes a changed file. With a mistake in it the old one stays, and the message has the file and the line.
+- Light for worlds that are seen from above: a sun with soft shadows that do not swim when the camera moves or turns around, up to 256 lamps in a picture, and light from sky and ground. All of it has one unit: with the power 1, a white card is as bright as something that glows with 1. Water, grass and smoke of a game include <code>mle/light.glsl</code> and get the same light as everything else.
 - Checks of the graphics card with clear messages for players, and a report for support. When a card stops working, the log says in which pass, if the driver can tell.
 
 ### Window and input
@@ -468,10 +469,12 @@ src/mle/
   client/     Main loop, clock of the game, and layers
   cook/       Turns glTF, PNG and JPEG files into what the graphics card reads: textures, meshes, skeletons, clips
   core/       Startup, folders, files, mods, logging, crash reports, settings, saves, jobs, and profiler
+  finish/     From light to the picture: bloom, exposure, grading, outlines, fog, anti-aliasing, blur
   game/       Helpers for top-down games
   gpu/        Vulkan device, memory, uploads, frames, images by number, pipelines, and the pictures of the window
   graph/      The passes of a frame: barriers, shared images, history, and times
   input/      Keyboard, mouse, gamepads, actions, recordings, and text fields
+  lighting/   What surfaces look like in images, sun, lamps and sky
   lua/        LuaJIT state, reading of tables, and C++/Lua bindings
   math/       GLM-backed math and shapes
   render/     Render thread and the packets it gets

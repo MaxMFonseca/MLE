@@ -62,8 +62,10 @@ constexpr std::array FEATURES = {
     FEATURE(v13, synchronization2),
     FEATURE(v13, dynamicRendering),
     FEATURE(v13, maintenance4),
-    FEATURE(v13, robustImageAccess),          // Beyond the edge of an image, shaders read black and write nothing.
-    FEATURE(v13, shaderTerminateInvocation),  // What `discard` in a shader becomes.
+    FEATURE(v13, robustImageAccess),  // Beyond the edge of an image, shaders read black and write nothing.
+    // What `discard` in a shader becomes: the first one in newer compilers, and the second one in older ones.
+    FEATURE(v13, shaderDemoteToHelperInvocation),
+    FEATURE(v13, shaderTerminateInvocation),
 };
 
 constexpr std::array LIMITS = {

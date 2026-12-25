@@ -14,6 +14,9 @@
 //   ... mleStore(pc.dst, pixel, mleTex2D(pc.src, LINEAR_CLAMP, uv));
 //
 // Number 0 is an image that is not there. Reading it gives a magenta checker, and writing into it does nothing.
+//
+// Write `return` after `discard`. The pixel is not drawn, but its shader can go on to help its neighbours. When it then reads a pointer or a buffer
+// at a place that is not there, the card stops.
 
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_samplerless_texture_functions : require

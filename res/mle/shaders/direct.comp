@@ -1,0 +1,26 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/light.glsl"
+#include "mle/shaders/direct.h"
+
+// Sun, lamps and constant ambient on everything in the images of GBuffer
+
+MLE_PUSH(DirectLightPC, pc)
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    const float depth = readDepth(pixel);
+    const Surface s = readSurface(pixel);
+    vec4 lit = vec4(s.emission, 0);
+    vec3 source = s.emission * s.glow;
+    if (depth > 0) {
+        const vec3 pos = worldPos(pixel, depth);
+        const Reflector r = reflector(s, normalize(view.eye - pos));
+        const Light light = lightAt(r, pos);
+        lit = vec4(s.emission + shade(light, s, r) + ambient(s), 1);
+        source += diffuseColor(s) * light.diffuse;
+    }
+    mleStore(pc.lit, pixel, vec4(cleanLight(lit.rgb), lit.a));
+    mleStore(pc.source, pixel, vec4(cleanLight(source), 1));
+}

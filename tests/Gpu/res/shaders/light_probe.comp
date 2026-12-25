@@ -1,0 +1,28 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/light.glsl"
+#include "shaders/shapes.h"
+
+MLE_PUSH(LightProbePC, pc)
+layout(local_size_x = 64) in;
+
+void main() {
+    const uint index = gl_GlobalInvocationID.x;
+    if (index >= pc.count) {
+        return;
+    }
+    const LightProbe probe = pc.probes.data[index];
+    const Surface s = Surface(probe.albedo, probe.occlusion, probe.normal, probe.roughness, vec3(0), 0, probe.metal, OCCLUDER_SOLID);
+    const Reflector r = reflector(s, probe.to_eye);
+    Light light = Light(vec3(0), vec3(0));
+    addLight(light, r, probe.to_light, vec3(1));
+
+    LightProbeResult result;
+    result.one_light = shade(light, s, r);
+    result.direct = directLight(s, probe.pos, probe.to_eye);
+    result.ambient = ambient(s);
+    result.fluence = fluence(vec2(0.5));
+    result.normal = unpackNormal(packNormal(probe.normal));
+    result.shadow = sunShadow(probe.pos, probe.normal);
+    pc.results.data[index] = result;
+}
