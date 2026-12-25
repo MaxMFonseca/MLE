@@ -46,6 +46,7 @@ struct GpuExtras {
     bool swapchain_maintenance = false;  ///< VK_EXT_swapchain_maintenance1: resizing the window without waiting for the card.
     bool device_fault = false;           ///< VK_EXT_device_fault: details after a DEVICE_LOST.
     bool calibrated_timestamps = false;  ///< VK_EXT_calibrated_timestamps: GPU times on the clock of the CPU.
+    bool buffer_marker = false;          ///< VK_AMD_buffer_marker: after a DEVICE_LOST we know which pass was the last one. NVIDIA has it too.
     bool wide_lines = false;
     bool float16 = false;  ///< Half floats in shader code. The GTX 10 series only stores them.
 };

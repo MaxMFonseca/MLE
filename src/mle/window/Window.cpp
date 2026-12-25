@@ -285,6 +285,7 @@ void Window::updateState() {
     State now = state_;
     now.focused = (flags & SDL_WINDOW_INPUT_FOCUS) != 0;
     now.minimized = (flags & SDL_WINDOW_MINIMIZED) != 0;
+    now.visible = (flags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED)) == 0;
     if (!now.minimized && size.x > 0 && size.y > 0) {
         now.size = size;
         now.pixel_density = SDL_GetWindowPixelDensity(window_);
@@ -597,7 +598,7 @@ Expected<VkSurfaceKHR> Window::createSurface(VkInstance instance) const {
     MLE_ASSERT_THREAD(MAIN);
     VkSurfaceKHR surface = nullptr;
     if (!SDL_Vulkan_CreateSurface(window_, instance, nullptr, &surface)) {
-        MLE_E("The window has no surface for Vulkan: {}", SDL_GetError());
+        MLE_E_EVERY(10s, "The window has no surface for Vulkan: {}", SDL_GetError());  // The renderer tries it again and again.
         return std::unexpected(Result::FAILED_TO_CREATE);
     }
     return surface;

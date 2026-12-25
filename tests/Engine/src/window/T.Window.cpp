@@ -34,6 +34,7 @@ TEST(Window, KeepsItsSizeWhileItIsMinimized) {
     SDL_SyncWindow(Window::i().getSDLWindow());
     Window::i().poll();
     EXPECT_EQ(Window::i().state().size, size);
+    EXPECT_FALSE(Window::i().state().minimized && Window::i().state().visible);
 
     SDL_RestoreWindow(Window::i().getSDLWindow());
     SDL_SyncWindow(Window::i().getSDLWindow());

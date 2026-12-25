@@ -10,7 +10,7 @@
 
 > MLE is under active development. It is not a finished engine, a stable SDK, or a drop-in framework yet.
 
-The whole engine is being reworked for top-down 3D games with many enemies on ordinary desktop hardware: a renderer built around Radiance Cascades for its global light, a new UI, and tools that prepare the assets of a game. The old renderer, UI and model code are gone already. Until the new ones are here, a game shows an empty window.
+The whole engine is being reworked for top-down 3D games with many enemies on ordinary desktop hardware: a renderer built around Radiance Cascades for its global light, a new UI, and tools that prepare the assets of a game. The old renderer, UI and model code are gone already. Until the new ones are here, a game shows a window with one color.
 
 Nothing stays compatible with older versions, and a game should pin the commit it builds against.
 
@@ -59,12 +59,14 @@ Linux is the main development platform. Windows is supported through Clang and t
 ### Graphics
 
 - Vulkan 1.3 with one queue for graphics and compute, and a second one for uploads on cards that have it.
+- A frame is a list of passes that say what they read and write. Barriers, memory for images, and times on the card come by themselves, passes that nobody needs are left out, and debug builds check the barriers against what the passes say. <code>graph.show Bloom:2</code> shows any image of the frame in the window, here its third mip, and <code>graph.dump</code> writes the passes into the log.
+- The window goes on whatever happens to it: other sizes, minimised, another setting for <code>gfx.vsync</code>. Uploads go on too, and the same frames run without a window for tests.
 - Memory for each frame, and images and buffers that any thread can destroy at any time.
 - Uploads from any thread and of any size, while frames run.
 - Shaders read images by their numbers and buffers by their addresses, so nothing has to be bound for a single draw. A struct for both C++ and shaders is written once.
 - Shaders are compiled to pipelines in the background. A mod can replace them, and the one of the game stands in for a broken one.
 - A shader that changes is compiled again while the game runs, also when it only includes a changed file. With a mistake in it the old one stays, and the message has the file and the line.
-- Checks of the graphics card with clear messages for players, and a report for support.
+- Checks of the graphics card with clear messages for players, and a report for support. When a card stops working, the log says in which pass, if the driver can tell.
 
 ### Window and input
 
@@ -399,10 +401,12 @@ src/mle/
   cook/       Turns glTF, PNG and JPEG files into what the graphics card reads: textures, meshes, skeletons, clips
   core/       Startup, folders, files, mods, logging, crash reports, settings, saves, jobs, and profiler
   game/       Helpers for top-down games
-  gpu/        Vulkan device, memory, uploads, frames, images by number, and pipelines
+  gpu/        Vulkan device, memory, uploads, frames, images by number, pipelines, and the pictures of the window
+  graph/      The passes of a frame: barriers, shared images, history, and times
   input/      Keyboard, mouse, gamepads, actions, recordings, and text fields
   lua/        LuaJIT state, reading of tables, and C++/Lua bindings
   math/       GLM-backed math and shapes
+  render/     The thread that draws the window
   utils/      Shared containers and utilities
   window/     SDL3 window, displays, and gamepads
 

@@ -63,6 +63,7 @@ void Uploader::addNew(Image& to, Bytes data) {
         .queue = queueForNew(to),
         .is_new = true,
     };
+    to.filled_ = true;
     to.first_upload_ = push(std::move(request), to.last_upload_);
 }
 

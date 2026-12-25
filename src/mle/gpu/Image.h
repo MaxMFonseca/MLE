@@ -73,9 +73,14 @@ class Image final {
 
     /// The first upload has arrived. Changes only in Gpu::beginFrame(). Without an upload it is always true.
     [[nodiscard]] bool ready() const;
+    /// It has pixels from an upload or a frame graph. Between frames it is in the layout UPLOADED then, and before that in eUndefined.
+    /// Render thread.
+    [[nodiscard]] bool filled() const { return filled_; }
 
   private:
     friend class Gpu;
+    friend class Graph;
+    friend class Swapchain;
     friend class Uploader;
 
     static Expected<std::unique_ptr<Image>> create(const ImageCI& ci);
@@ -104,6 +109,7 @@ class Image final {
     mutable std::mutex views_mutex_;
     mutable std::vector<View> views_;
 
+    bool filled_ = false;
     UploadId first_upload_;
     std::atomic<u64> last_upload_ = 0;  // Still writes to it
 };

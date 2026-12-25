@@ -5,6 +5,8 @@
 #include "Buffer.h"
 
 namespace mle {
+class Image;
+
 /// Memory that the CPU writes and the card reads, for one frame.
 template <typename T>
 struct FrameData {
@@ -28,6 +30,14 @@ class GpuFrame final {
     /// All commands of the frame.
     [[nodiscard]] vk::CommandBuffer cmd() const { return cmd_; }
 
+    /// The next picture of the window, and the layout that it needs when the frame is over. Null when nobody can see the window, or when no
+    /// Swapchain has begun the frame. Graph::show() draws into it.
+    struct Picture {
+        Image* image = nullptr;
+        vk::ImageLayout after = vk::ImageLayout::eUndefined;
+    };
+    [[nodiscard]] const Picture& picture() const { return picture_; }
+
     /// const auto cam = frame.alloc<CameraData>();
     /// *cam.cpu = {.view = view};
     /// push.camera = cam.gpu;
@@ -43,6 +53,7 @@ class GpuFrame final {
   private:
     friend class Commands;
     friend class Gpu;
+    friend class Swapchain;
 
     static constexpr u64 ALIGNMENT = 256;  // No card wants more for uniforms.
     struct Place {
@@ -55,6 +66,7 @@ class GpuFrame final {
     u64 number_ = 0;
     vk::CommandBuffer cmd_;
     GpuPoint point_;  // When the card has finished it
+    Picture picture_;
 
     BufferHnd memory_;
     vk::DescriptorSet view_set_;  // Of memory_, for Commands::view()

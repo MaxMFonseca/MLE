@@ -14,6 +14,7 @@
 #include "mle/cook/Build.h"
 #include "mle/game/Crowd.h"
 #include "mle/game/SpatialGrid.h"
+#include "mle/graph/Graph.h"
 #include "mle/lua/Batch.h"
 #include "mle/math/Heightfield.h"
 #include "mle/utils/RNG.h"
@@ -349,4 +350,75 @@ TEST(Times, CookAFolder) {
     fmt::print("Cook {} small pictures: {:.0f} ms, and again when nothing has changed: {:.0f} ms\n", COUNT, all, nothing);
     EXPECT_EQ(results[0].cooked, as<usize>(COUNT));
     EXPECT_EQ(results[1].cooked, 0U);
+}
+
+namespace {
+/// The passes of a whole game: shadows, surfaces, a depth pyramid, cascades, light, effects, bloom and a UI
+void declareGame(Graph& g, Image& screen, Buffer& particles) {
+    const vec2u size{1920, 1080};
+    const auto target = [&](Literal name, Fmt format) { return g.image(name, {.format = format, .extent = size}); };
+    const auto shadow = g.image("Shadow", {.format = Fmt::D32F, .extent = {2048, 2048}, .layers = 4});
+    for (u32 i = 0; i < 4; ++i) {
+        g.graphics("Shadow", i).depth(shadow.layer(i), Clear{});
+    }
+    const auto draws = g.buffer("Draws", 65'536);
+    g.compute("Particles.Move").readWrite(g.import(particles));
+    g.compute("Particles.Sort").readWrite(g.import(particles)).write(draws);
+
+    const auto depth = target("Depth", Fmt::D32F);
+    const auto albedo = target("Albedo", Fmt::RGBA8_SRGB);
+    const auto normal = target("Normal", Fmt::A2B10G10R10);
+    const auto glow = target("Glow", Fmt::R11G11B10F);
+    g.graphics("Terrain").color(albedo, Clear{}).color(normal, Clear{}).color(glow, Clear{}).depth(depth, Clear{});
+    g.graphics("Models").color(albedo, Keep{}).color(normal, Keep{}).color(glow, Keep{}).depth(depth, Keep{});
+    g.graphics("Decals").depthRead(depth).color(albedo, Keep{}).color(normal, Keep{}).color(glow, Keep{});
+    const auto hiz = g.image("HiZ", {.format = Fmt::RG32F, .extent = size / 4U, .mips = 9});
+    for (u32 i = 0; i < 9; ++i) {
+        g.compute("HiZ", i).sample(i == 0 ? depth : hiz.mip(i - 1)).write(hiz.mip(i));
+    }
+    const auto lit = g.history("Lit", {.format = Fmt::RGBA16F, .extent = size});
+    const auto rays = g.image("RC.Rays", {.format = Fmt::RGBA16F, .extent = {960, 540}, .layers = 7});
+    for (u32 c = 7; c-- > 0;) {
+        g.compute("RC.Trace", c).sample(hiz).sample(glow).sample(lit.prev).write(rays.layer(c));
+        if (c < 6) {
+            g.compute("RC.Merge", c).sample(rays.layer(c + 1)).readWrite(rays.layer(c));
+        }
+    }
+    g.graphics("Light").sample(albedo).sample(normal).sample(glow).sample(depth).sample(shadow).sample(rays.layer(0)).color(lit.cur, Clear{});
+    g.graphics("Water").sample(hiz).depthRead(depth).color(lit.cur, Keep{});
+    g.graphics("Particles").indirect(draws).read(g.import(particles)).depthRead(depth).color(lit.cur, Keep{});
+    const auto bloom = g.image("Bloom", {.format = Fmt::R11G11B10F, .extent = size / 2U, .mips = 7});
+    for (u32 i = 0; i < 7; ++i) {
+        g.graphics("Bloom.Down", i).sample(i == 0 ? lit.cur : bloom.mip(i - 1)).color(bloom.mip(i), Discard{});
+    }
+    for (u32 i = 6; i-- > 0;) {
+        g.graphics("Bloom.Up", i).sample(bloom.mip(i + 1)).color(bloom.mip(i), Keep{});
+    }
+    const auto window = g.import(screen);
+    g.graphics("Composite").sample(lit.cur).sample(bloom.mip(0)).color(window, Discard{});
+    for (u32 i = 0; i < 6; ++i) {
+        const auto portrait = g.image("Portrait", {.format = Fmt::RGBA8, .extent = {256, 256}});
+        g.graphics("Portrait", i).color(portrait, Clear{});
+        g.graphics("UI", i).sample(portrait).color(window, Keep{});
+    }
+}
+}  // namespace
+
+TEST(Times, PlanOfAGame) {
+    const ImageHnd screen{new Image(ImageCI{.name = "Window", .format = Fmt::BGRA8_SRGB, .extent = {1920, 1080}})};
+    const BufferHnd particles{new Buffer(BufferCI{.name = "Particles", .size = 1'000'000})};
+    GpuFrame frame;
+    GraphCache cache;
+    const auto declare = timeOf(200, [&] {
+        Graph g{frame, cache};
+        declareGame(g, *screen, *particles);
+    });
+    Graph g{frame, cache};
+    declareGame(g, *screen, *particles);
+    const auto plan = timeOf(200, [&] { cache.plan_.build(cache.desc_); });
+    std::string mistakes;
+    const auto check = timeOf(200, [&] { mistakes = cache.checker_.check(cache.desc_, cache.plan_); });
+    EXPECT_EQ(mistakes, "");
+    fmt::print("A graph with {} passes and {} parts of images: {:.4f} ms to declare, {:.4f} ms to plan {} barriers, {:.4f} ms to check them\n",
+               cache.desc_.passes.size(), cache.desc_.parts, declare, plan, cache.plan_.barriers_.size(), check);
 }

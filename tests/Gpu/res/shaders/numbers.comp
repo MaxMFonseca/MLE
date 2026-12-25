@@ -1,0 +1,14 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/heap.glsl"
+#include "shaders/mix.h"
+
+MLE_PUSH(NumbersPC, pc)
+layout(local_size_x = 16) in;
+
+void main() {
+    const u32 i = gl_GlobalInvocationID.x;
+    if (i < pc.count) {
+        pc.to.data[i] = pc.from.data[i];
+    }
+}

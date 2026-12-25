@@ -256,6 +256,7 @@ Result Gpu::beginFrame(std::chrono::nanoseconds timeout) {
 
     frame.number_ = number;
     frame.cmd_ = queue().begin("Frame");
+    frame.picture_ = {};
     frame.used_ = 0;
     frame_open_ = true;
     Jobs::i().runLane(JobLane::RENDER);
@@ -275,6 +276,9 @@ Expected<GpuPoint> Gpu::endFrame(std::span<const vk::SemaphoreSubmitInfo> wait, 
     frame_open_ = false;
     const auto point_r = queue().submit({.cmds = {&open.cmd_, 1}, .after = {&uploads_, 1}, .wait = wait, .signal = signal});
     open.point_ = point_r.value_or(GpuPoint{});
+    if (point_r) {
+        frame_submitted_ = open.number_;
+    }
     return point_r;
 }
 

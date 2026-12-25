@@ -9,7 +9,7 @@ target_compile_options(Engine PRIVATE -fno-access-control)
 target_include_directories(Engine PRIVATE ..)
 mle_add_resources(Engine)
 
-add_test(NAME Engine COMMAND Engine --gpu.software)
+add_test(NAME Engine COMMAND Engine --gpu.software --gpu.validation)
 # Three times in one program, with a new engine each time.
-add_test(NAME Engine.Restart COMMAND Engine --gpu.software --gtest_repeat=3 --gtest_recreate_environments_when_repeating)
+add_test(NAME Engine.Restart COMMAND Engine --gpu.software --gpu.validation --gtest_repeat=3 --gtest_recreate_environments_when_repeating)
 mle_test_properties(Engine Engine.Restart LABELS engine TIMEOUT 300)

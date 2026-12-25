@@ -29,7 +29,7 @@ enum class JobPrio : u8 {
 enum class JobLane : u8 {
     WORKER,  ///< Any worker.
     MAIN,    ///< The main thread, at the start of its next update, or while it waits for a job that needs this one.
-    RENDER,  ///< The render thread, at the start of its next frame, or while it waits like that.
+    RENDER,  ///< The render thread, at the start of its next frame, or while it waits like that. When Gpu::lost(), they run without a Gpu::frame().
 };
 
 namespace detail {

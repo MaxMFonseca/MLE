@@ -62,9 +62,13 @@ class Window final {
         f32 scale = 1.0F;          ///< How much larger the system wants text and UI, for example 1.5 on many laptops.
         bool focused = false;
         bool minimized = false;
-        u64 generation = 0;  ///< Another one after every change.
+        bool visible = false;  ///< False when nobody can see any of it, for example because it is minimized or hidden.
+        u64 generation = 0;    ///< Another one after every change.
 
         bool operator==(const State&) const = default;
+
+        /// For the pictures of the window: 0 when nobody would see them.
+        [[nodiscard]] vec2u visibleSize() const { return visible ? size : vec2u{}; }
     };
 
     struct DisplayMode {

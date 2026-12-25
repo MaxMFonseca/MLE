@@ -23,6 +23,7 @@ class CachingDriver final {
         content_.clear();
         given_.clear();
         refuses_ = false;
+        grows_ = 0;
     }
     ~CachingDriver() {
         waitForPipelines();
@@ -39,6 +40,8 @@ class CachingDriver final {
     }
     /// Until the end of the scope, it takes no data from a file.
     static void refuse() { refuses_ = true; }
+    /// So many times, another thread compiles something just after somebody has asked for the size.
+    static void grow(u32 times) { grows_ = times; }
     static void add(u8 byte) {
         std::scoped_lock lock(mutex_);
         content_.insert(content_.end(), 1000, byte);
@@ -62,9 +65,15 @@ class CachingDriver final {
         EXPECT_NE(threads::currentRole(), ThreadRole::RENDER) << "That would be a hitch.";
         std::scoped_lock lock(mutex_);
         if (data != nullptr) {
-            std::ranges::copy(content_, as<u8*>(data));
+            *size = std::min(*size, content_.size());
+            std::ranges::copy_n(content_.begin(), as<i64>(*size), as<u8*>(data));
+            return *size == content_.size() ? VK_SUCCESS : VK_INCOMPLETE;
         }
         *size = content_.size();
+        if (grows_ > 0) {
+            --grows_;
+            content_.insert(content_.end(), 1000, 9);
+        }
         return VK_SUCCESS;
     }
     static VKAPI_ATTR VkResult VKAPI_CALL compile(VkDevice device, VkPipelineCache cache, u32 count, const VkComputePipelineCreateInfo* infos,
@@ -88,6 +97,7 @@ class CachingDriver final {
     static inline Bytes given_;
     static inline Bytes last_;
     static inline bool refuses_ = false;
+    static inline u32 grows_ = 0;
 };
 
 /// What the driver gets at a start with this file
@@ -139,6 +149,22 @@ TEST(PipelineCache, TheNextStartHasWhatThisOneHasCompiled) {
         start();
     }
     std::filesystem::remove(path);
+}
+
+TEST(PipelineCache, CanGrowWhileItIsWritten) {
+    const CachingDriver driver;
+    const TempDir dir;
+    threads::setCurrent(ThreadRole::MAIN, "main");
+    {
+        PipelineCache cache{dir / "cache"};
+        CachingDriver::add(1);
+        CachingDriver::grow(3);
+        cache.save();
+        const auto content = CachingDriver::content();
+        EXPECT_EQ(content.size(), 4000U);
+        EXPECT_EQ(startWith(dir / "cache"), content);
+    }
+    threads::setCurrent(ThreadRole::RENDER, "main");
 }
 
 TEST(PipelineCache, IsOnlyWrittenWhenThereIsSomethingNew) {

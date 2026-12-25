@@ -78,7 +78,7 @@ class Commands {
     void copy(const Image& from, const ImagePart& from_part, const Image& to, const ImagePart& to_part);
 
     /// Debuggers show everything until endLabel() under this name.
-    void beginLabel(const std::string& name);
+    void beginLabel(const char* name);
     void endLabel();
 
   private:

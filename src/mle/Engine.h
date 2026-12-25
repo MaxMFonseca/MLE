@@ -11,6 +11,7 @@
 #include "mle/gpu/Gpu.h"
 #include "mle/gpu/Pipelines.h"
 #include "mle/input/Input.h"
+#include "mle/render/Renderer.h"
 #include "mle/window/Window.h"
 
 namespace mle {
@@ -32,6 +33,7 @@ class Engine final {
         ServiceScope<Input> input;
         ServiceScope<Audio> audio;
         ServiceScope<Client> client;
+        ServiceScope<Renderer> renderer;
     };
 
     Core core_;

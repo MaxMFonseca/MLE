@@ -14,6 +14,7 @@
 #include "mle/core/Mods.h"
 #include "mle/core/Profiler.h"
 #include "mle/core/Words.h"
+#include "mle/gpu/Gpu.h"
 #include "mle/gpu/Pipelines.h"
 #include "mle/input/Input.h"
 #include "mle/input/LuaInput.h"
@@ -123,6 +124,9 @@ void Client::update(const client::UpdateTiming& timing) {
     Profiler::i().collect();
     MLE_PERF_SCOPE("Update");
 
+    if (Gpu::i().lost()) {
+        requestStop();  // Nothing can be drawn any more. mle::run() tells the player.
+    }
     checkNextGameLayer();
     Console::i().dispatchChanges();
     Console::i().runCommandLine();

@@ -205,6 +205,7 @@ GpuExtras extras(const GpuCard& card) {
         .swapchain_maintenance = card.has(vk::EXTSwapchainMaintenance1ExtensionName),
         .device_fault = card.has(vk::EXTDeviceFaultExtensionName),
         .calibrated_timestamps = card.has(vk::EXTCalibratedTimestampsExtensionName),
+        .buffer_marker = card.has(vk::AMDBufferMarkerExtensionName),
         .wide_lines = card.features.core.features.wideLines == vk::True,
         .float16 = card.features.v12.shaderFloat16 == vk::True,
     };
@@ -255,8 +256,8 @@ std::string describe(const GpuCard& card) {
     line("Vulkan: {}", versionText(card.props.apiVersion));
 
     const auto can = extras(card);
-    line("Extras: memory budget {}, swapchain maintenance {}, device fault {}, calibrated timestamps {}, wide lines {}, float16 {}", can.memory_budget,
-         can.swapchain_maintenance, can.device_fault, can.calibrated_timestamps, can.wide_lines, can.float16);
+    line("Extras: memory budget {}, swapchain maintenance {}, device fault {}, calibrated timestamps {}, buffer marker {}, wide lines {}, float16 {}",
+         can.memory_budget, can.swapchain_maintenance, can.device_fault, can.calibrated_timestamps, can.buffer_marker, can.wide_lines, can.float16);
 
     for (u32 i = 0; i < card.memory.memoryHeapCount; ++i) {
         const auto& heap = card.memory.memoryHeaps[i];
@@ -312,6 +313,9 @@ vk::ResultValue<vk::Device> createDevice(const GpuCard& card, const GpuExtras& e
     }
     if (extras.calibrated_timestamps) {
         extensions.push_back(vk::EXTCalibratedTimestampsExtensionName);
+    }
+    if (extras.buffer_marker) {
+        extensions.push_back(vk::AMDBufferMarkerExtensionName);
     }
     vk::PhysicalDeviceSwapchainMaintenance1FeaturesEXT swapchain{.pNext = chain, .swapchainMaintenance1 = vk::True};
     if (extras.swapchain_maintenance) {

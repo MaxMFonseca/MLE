@@ -60,6 +60,7 @@ class GpuEnvironment : public ::testing::Environment {
     GpuEnvironment(int argc, char** argv) :
         args_(argv, argv + argc) {
         args_.push_back(ring_size_.data());
+        args_.push_back(check_.data());
     }
 
     void SetUp() override {
@@ -93,6 +94,7 @@ class GpuEnvironment : public ::testing::Environment {
 
   private:
     std::string ring_size_ = "--gpu.upload_ring_mb=4";  // Small, so it is always full.
+    std::string check_ = "--graph.check=on";            // In release builds too
     std::vector<char*> args_;
     std::unique_ptr<Core> core_;
 };

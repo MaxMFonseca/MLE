@@ -164,9 +164,9 @@ void Commands::copy(const Image& from, const ImagePart& from_part, const Image& 
     });
 }
 
-void Commands::beginLabel(const std::string& name) {
+void Commands::beginLabel(const char* name) {
     if (Gpu::i().debugUtils()) {
-        cmd_.beginDebugUtilsLabelEXT({.pLabelName = name.c_str()});
+        cmd_.beginDebugUtilsLabelEXT({.pLabelName = name});
     }
 }
 

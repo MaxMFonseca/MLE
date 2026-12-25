@@ -80,6 +80,8 @@ class Gpu final {
     /// Only here uploads become ready and old memory is freed, so frames have to go on without a picture too, like in a minimised window.
     /// In the end it runs the jobs of JobLane::RENDER, which can use frame().
     Result beginFrame(std::chrono::nanoseconds timeout = PATIENCE);
+    /// The number of the last frame that the card has got
+    [[nodiscard]] u64 lastSubmittedFrame() const { return frame_submitted_; }
     /// The one between beginFrame() and endFrame().
     [[nodiscard]] GpuFrame& frame();
     /// The semaphores are for the window: when its next picture is free, and when the frame is done and can be shown.
@@ -174,6 +176,7 @@ class Gpu final {
 
     std::array<GpuFrame, FRAMES_IN_FLIGHT> frames_;
     std::atomic<u64> frame_number_ = 1;  // Of the open frame, or the next one
+    u64 frame_submitted_ = 0;            // The last one that the card has got
     u64 frames_done_ = 0;                // The card has finished this one and all before it.
     bool frame_open_ = false;
     GpuPoint uploads_;  // The open frame can use what has arrived until here.
