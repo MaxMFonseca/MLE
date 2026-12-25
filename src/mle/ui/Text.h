@@ -36,8 +36,8 @@ struct Letter {
 /// What the marks in a text mean
 struct Marks {
     std::function<std::optional<u32>(std::string_view name)> color;
-    std::function<std::string(std::string_view action)> key;                      ///< What the player has to press for it
-    std::function<std::expected<u32, std::string>(std::string_view file)> image;  ///< Its number, or what is wrong
+    std::function<std::expected<std::string, std::string>(std::string_view action)> key;  ///< What the player has to press for it, or what is wrong
+    std::function<std::expected<u32, std::string>(std::string_view file)> image;          ///< Its number, or what is wrong
 };
 /// Reads a text like "<red400>12</> gold <icons/gold.png>". Returns what is wrong with the first mark that cannot be used, or nothing. Such a
 /// mark is shown as it is.

@@ -20,6 +20,7 @@ class LuaCVarsTest : public LuaTest {
     CVar<bool> flag_{"test.flag", true, ""};
     CVar<f32> volume_{"test.volume", 0.7F, "", {.min = 0.1F, .max = 1.5F, .step = 0.05F}};
     CVar<u32> count_{"test.count", 3, "", {.max = 10}};
+    CVar<f32> rate_{"test.rate", 0.0F, "", {.choices = {"0", "59.94", "60"}}};
     CVar<Fog> fog_{"test.fog", Fog::SOFT, ""};
     CVar<std::string> size_{"test.size", "", "", {.saved = true, .choices = {"1920 x 1080", "1280 x 720"}}};
 };
@@ -51,6 +52,7 @@ TEST_F(LuaCVarsTest, ReadsAndChangesEveryType) {
 TEST_F(LuaCVarsTest, TellsWhatAPageOfSettingsNeeds) {
     EXPECT_EQ(eval<std::string>("lua_text(cvars.info('test.volume'))"), "{ max = 1.5, min = 0.1, step = 0.05, type = \"number\" }");
     EXPECT_EQ(eval<std::string>("lua_text(cvars.info('test.count'))"), "{ max = 10, step = 1, type = \"number\" }");
+    EXPECT_EQ(eval<std::string>("lua_text(cvars.info('test.rate'))"), "{ choices = { 0, 59.94, 60 }, type = \"number\" }");
     EXPECT_EQ(eval<std::string>("lua_text(cvars.info('test.flag'))"), "{ type = \"bool\" }");
     EXPECT_EQ(eval<std::string>("lua_text(cvars.info('test.fog'))"), "{ choices = { \"off\", \"soft\" }, type = \"enum\" }");
     EXPECT_EQ(eval<std::string>("lua_text(cvars.info('test.size'))"), "{ choices = { \"1920 x 1080\", \"1280 x 720\" }, type = \"text\" }");

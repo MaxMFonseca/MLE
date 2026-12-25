@@ -3,6 +3,8 @@
 #include <spdlog/fmt/fmt.h>
 
 #include <algorithm>
+#include <string_view>
+#include <utility>
 
 #include "Box.h"
 
@@ -33,7 +35,8 @@ class Search final {
         const Node& node = tree_[parent];
         in_scroll_area = in_scroll_area || node.spec.place.scroll != Scroll::NONE;
         for (u32 child = node.first; child != NONE; child = tree_[child].next) {
-            const Box child_box = boxIn(node, box, tree_[child], screen_);
+            const Node& each = tree_[child];
+            const Box child_box = boxIn(node, box, node.spec.look.border, each, each.pos, each.spec.look, screen_);
             visit(child, child_box, in_scroll_area);
             visitChildren(child, child_box, in_scroll_area);
         }

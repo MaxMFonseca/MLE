@@ -78,11 +78,15 @@ class Actions final {
     /// The reference stays valid.
     [[nodiscard]] const Action& get(std::string_view name);
     [[nodiscard]] std::vector<std::string> names(std::string_view context);
+    /// Empty when a file has this action, otherwise a message that says which name could be meant.
+    [[nodiscard]] std::string whyMissing(std::string_view name) const;
 
     [[nodiscard]] std::vector<Binding> bindings(std::string_view name);
     Result rebind(std::string_view name, usize slot, std::string_view binding);
     Result reset(std::string_view name);
     [[nodiscard]] std::vector<std::string> conflicts(std::string_view name);
+    /// A press of this source would press this button if its context was the topmost one.
+    [[nodiscard]] bool isFor(Source source, KeyModFlags held, std::string_view name);
     /// Another number whenever a binding is another one.
     [[nodiscard]] u32 version() const { return version_; }
 

@@ -146,7 +146,7 @@ TEST_F(TextTest, LongTextsAreNoProblem) {
 
 TEST_F(TextTest, Marks) {
     const ui::Marks marks{.color = [](std::string_view name) { return name == "red" ? std::optional{0xFF0000FFU} : std::nullopt; },
-                          .key = [](std::string_view action) { return action == "dash" ? "Space" : "?"; },
+                          .key = [](std::string_view action) -> std::string { return action == "dash" ? "Space" : "?"; },
                           .image = [](std::string_view file) -> std::expected<u32, std::string> {
                               return file == "a.png" ? std::expected<u32, std::string>{7} : std::unexpected(fmt::format("there is no file {}", file));
                           }};
@@ -180,7 +180,7 @@ TEST_F(TextTest, Marks) {
 }
 
 TEST_F(TextTest, TheNameOfAKeyIsNeverBroken) {
-    const ui::Marks marks{.color = nullptr, .key = [](std::string_view) { return "Left Shift"; }, .image = nullptr};
+    const ui::Marks marks{.color = nullptr, .key = [](std::string_view) -> std::string { return "Left Shift"; }, .image = nullptr};
     EXPECT_EQ(ui::readMarks("ab <key:run> cd", marks, letters_), "");
     text_.measure(letters_, fonts_, ui::Fonts::TEST_FONT, false);
     EXPECT_NEAR(text_.longestPiece() * 20.0F, 112.0F, 0.01F) << "ten letters, and 0.3 of the size at both sides";

@@ -22,6 +22,11 @@ enum class Reaction : u8 {
     CANCELLED,  ///< The player does not want it.
 };
 
+/// Without Num Lock the keypad has arrows and more.
+[[nodiscard]] Source withoutNumLock(const Event& event);
+/// Where the character that ends at a position begins, with everything that belongs to it
+[[nodiscard]] usize previous(std::string_view text, usize position);
+
 /// The text of one input field with caret, selection, undo and clipboard. It draws nothing and listens to nobody:
 ///
 /// if (!event.consumed) {  // While the field has the focus.

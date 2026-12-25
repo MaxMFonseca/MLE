@@ -136,7 +136,11 @@ bool pushInfo(lua_State* L) {
         lua_createtable(L, as<int>(info.choices.size()), 0);
         int place = 0;
         for (const auto& choice : info.choices) {
-            pushText(L, choice);
+            if (info.type == CVarInfo::Type::NUMBER) {
+                lua_pushnumber(L, strTo<f64>(choice).value_or(0.0));
+            } else {
+                pushText(L, choice);
+            }
             lua_rawseti(L, -2, ++place);
         }
         lua_setfield(L, -2, "choices");

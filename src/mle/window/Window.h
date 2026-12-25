@@ -10,6 +10,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -111,6 +112,13 @@ class Window final {
     /// The same settings are the CVars window.mode and so on. They show what is there, but for EXCLUSIVE the size and refresh rate that were asked
     /// for, and for BORDERLESS the size of the window without it.
     Result apply(const Settings& settings);
+    /// Changes one of the CVars window.* for 15 seconds, because the player may see nothing any more after that. When he has not said "keep" by
+    /// then, everything is as it was before the first try. The new value counts at once.
+    Result tryOut(std::string_view name, std::string_view value);
+    void keep() { trial_.reset(); }
+    void undo();
+    /// Once in each turn. Returns how many seconds are left of the 15, or nothing when there is nothing to keep.
+    std::optional<i32> updateTrial(f32 dt);
     /// For a settings screen.
     [[nodiscard]] static std::vector<Display> displays();
     /// What EXCLUSIVE takes: the size that comes closest, then the refresh rate that comes closest, where 0 is the highest. Null when there are none.
@@ -122,6 +130,8 @@ class Window final {
 
     /// CONFINED and RELATIVE pause while another window has the focus.
     void setCursorMode(CursorMode mode);
+    /// For somebody who plays with keys: nobody sees it, in whatever mode it is.
+    void hideCursor(bool is_hidden);
     void setCursor(CursorShape shape);
     /// Moves as smoothly as the one of the system. Pixels as for setIcon(), and the one of them that points. When it changes, not in every update.
     Result setCursor(std::span<const u8> pixels, vec2i size, vec2i hot_spot);
@@ -148,9 +158,12 @@ class Window final {
     [[nodiscard]] bool waitFor(WindowMode mode);
 
     [[nodiscard]] Settings fromCVars() const;
+    void showCVars(const Settings& settings);
     void applyCVars();
     /// The other direction: what the system or the player has changed.
     void updateCVars();
+    /// The sizes and refresh rates that a settings screen offers
+    void updateChoices();
     void updateState();
 
   private:
@@ -162,17 +175,25 @@ class Window final {
     vec2i windowed_size_{};  // The last one when it did not cover the display. Not every system remembers it.
 
     CursorMode cursor_mode_ = CursorMode::NORMAL;
+    bool is_cursor_hidden_ = false;
     std::array<SDL_Cursor*, as<usize>(CursorShape::COUNT)> system_cursors_{};  // SDL frees them.
     SDL_Cursor* own_cursor_ = nullptr;
     Recti text_area_;
 
     CVar<WindowMode> mode_{"window.mode", WindowMode::BORDERLESS, "windowed, borderless or exclusive", {.saved = true}};
-    CVar<i32> width_{"window.width", 0, "Pixels of the window, or of the display in exclusive mode. 0 is up to the game", {.saved = true, .min = 0}};
-    CVar<i32> height_{"window.height", 0, "See window.width", {.saved = true, .min = 0}};
-    CVar<f32> refresh_rate_{"window.refresh_rate", 0.0F, "In exclusive mode. 0 is the highest", {.saved = true, .min = 0.0F}};
+    CVar<std::string> size_{
+        "window.size", "", "Pixels of the window, or of the display in exclusive mode: 1920 x 1080. Empty is up to the game", {.saved = true}};
+    CVar<f32> refresh_rate_{"window.refresh_rate", 0.0F, "In exclusive mode. 0 is the highest", {.saved = true, .min = 0.0F, .max = 1000.0F}};
     CVar<std::string> display_{"window.display", "", "Name of the display. Empty is the primary one", {.saved = true}};
     Settings shown_;                      // What updateCVars() has left in them. Anything else is a wish of the player.
     std::optional<Settings> unanswered_;  // What was there when the system had not yet done what init() has asked for.
+
+    struct Trial {
+        Settings before;  // Of the CVars
+        vec2i windowed_size{};
+        f32 seconds = 0.0F;
+    };
+    std::optional<Trial> trial_;
 
     mutable std::mutex mutex_;
     State state_;  // Written by the main thread, and only with the lock.

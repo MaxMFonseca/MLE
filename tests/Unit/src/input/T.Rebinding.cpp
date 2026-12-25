@@ -2,6 +2,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -20,6 +21,7 @@ class RebindingTest : public ActionsTest {
             open = "e, pad:x",
         },
         menu = { confirm = "space" },
+        engine = { performance = "f3" },
     })";
 
     void SetUp() override {
@@ -152,6 +154,20 @@ TEST_F(RebindingTest, EachSlotHasOneBinding) {
     EXPECT_EQ(Input::i().labels("game.dash"), (Names{"Space", "A"}));
 }
 
+TEST_F(RebindingTest, WithoutASlotItReplacesTheOneOfTheSameDevice) {
+    EXPECT_EQ(Input::i().rebind("game.dash", "pad:b"), Result::OK);
+    EXPECT_EQ(Input::i().bindings("game.dash"), (Names{"space", "pad:b"}));
+    EXPECT_EQ(Input::i().rebind("game.dash", "mouse_4"), Result::OK);
+    EXPECT_EQ(Input::i().bindings("game.dash"), (Names{"mouse_4", "pad:b"})) << "keyboard and mouse are one device";
+    EXPECT_EQ(Input::i().rebind("game.save", "pad:y"), Result::OK);
+    EXPECT_EQ(Input::i().bindings("game.save"), (Names{"ctrl+s", "pad:y"})) << "it had none for the gamepad";
+    rebind("game.save", 0, "none");
+    EXPECT_EQ(Input::i().rebind("game.save", "f5"), Result::OK);
+    EXPECT_EQ(Input::i().bindings("game.save"), (Names{"f5", "pad:y"})) << "an empty slot comes before a new one";
+    EXPECT_EQ(Input::i().rebind("game.save", "f5, f6"), Result::INVALID_ARGUMENT);
+    EXPECT_EQ(Input::i().rebind("game.svae", "f5"), Result::NOT_FOUND);
+}
+
 TEST_F(RebindingTest, AHeldKeyIsReleasedWhenItIsChanged) {
     press("space");
     press("w");
@@ -180,6 +196,11 @@ TEST_F(RebindingTest, AConflictIsTheSameBindingInTheSameContext) {
     rebind("game.open", 0, "none");
     rebind("game.dash", 0, "none");
     EXPECT_EQ(Input::i().conflicts("game.dash"), Names{});  // Two empty slots are no conflict.
+}
+
+TEST_F(RebindingTest, KeysOfTheEngineAreAConflictForEverybody) {
+    rebind("game.dash", 0, "f3");
+    EXPECT_EQ(Input::i().conflicts("game.dash"), Names{"engine.performance"}) << "the game never gets this key";
 }
 
 TEST_F(RebindingTest, LabelsAreForTheDeviceThatWasUsedLast) {

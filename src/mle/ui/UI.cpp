@@ -4,9 +4,12 @@
 #include <spdlog/fmt/fmt.h>
 
 #include <algorithm>
+#include <expected>
 #include <memory>
 #include <sol/sol.hpp>
+#include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "mle/core/Assert.h"
@@ -20,6 +23,7 @@
 #include "mle/lua/Lua.h"
 #include "mle/lua/ToString.h"
 #include "mle/utils/String.h"
+#include "mle/window/Window.h"
 
 namespace mle {
 namespace {
@@ -65,19 +69,39 @@ void UI::init(const CI& ci) {
         .L = lua_->state(),
         .fonts = &fonts_,
         .images = &images_,
-        .key_name = [](std::string_view action) { return Input::running() ? Input::i().label(action) : std::string{action}; },
+        .key_name = [](std::string_view action) -> std::expected<std::string, std::string> {
+            auto why = Input::i().whyMissing(action);
+            return why.empty() ? std::expected<std::string, std::string>{Input::i().label(action)} : std::unexpected{std::move(why)};
+        },
     });
     core_ = std::make_unique<ui::LuaCore>(ui::LuaCore::CI{.lua = lua_, .tree = &tree_, .keys = keys_.get()});
+    field_ = std::make_unique<ui::Field>(ui::Field::CI{.tree = &tree_, .fonts = &fonts_, .core = core_.get()});
+    pointing_ = std::make_unique<ui::Pointing>(ui::Pointing::CI{
+        .tree = &tree_,
+        .stage = &stage_,
+        .core = core_.get(),
+        .scrolling = &scrolling_,
+        .field = field_.get(),
+        .views = &views_,
+        .refresh = [this] { refresh(); },
+    });
+    tooltip_ = std::make_unique<ui::Tooltip>(tree_, *core_);
     Console::i().onAnyChange([this](const std::string& name) { std::ignore = core_->call("cvar_changed", name); });
-    set("drag", false);
-    set("window_trial", false);
+    labels_version_ = Input::i().labelsVersion();
+    updateTrial(0.0F);
     readTheme();
     readLanguages();
 }
 
 void UI::shutdown() {
     Console::i().onAnyChange({});
+    if (Window::running()) {
+        Window::i().hideCursor(false);
+    }
     records_.clear();
+    tooltip_.reset();
+    pointing_.reset();
+    field_.reset();
     core_.reset();
     keys_.reset();
 }
@@ -112,23 +136,101 @@ void UI::resize(vec2u window, f32 desktop_scale) {
     scale_.setDefault(std::clamp(desktop_scale / pixelsPerUnit(window_), 1.0F, MAX_SCALE));
 }
 
-vec2f UI::screen() const {
-    return vec2f{window_} / (pixelsPerUnit(window_) * scale_.get());
+f32 UI::pixels() const {
+    return pixelsPerUnit(window_) * scale_.get();
+}
+
+void UI::handle(std::span<input::Event> events) {
+    MLE_ASSERT_THREAD(MAIN);
+    for (auto& event : events) {
+        // Whoever has the press gets the release, also when somebody else takes everything by now.
+        if (event.consumed && event.type != input::EventType::RELEASE) {
+            continue;
+        }
+        const ui::Id field = field_->id();
+        const auto reaction = field_->handle(event);
+        if (reaction == input::Reaction::NOTHING) {
+            pointing_->handle(event, 1.0F / pixels());
+            continue;
+        }
+        event.consumed = true;
+        pointing_->noteAct();
+        if (reaction == input::Reaction::SUBMITTED) {
+            pointing_->submit(field);
+        }
+    }
+    Input::i().setOverUi(pointing_->isOverUi());
+    pointing_->showViews();
 }
 
 void UI::update(f32 dt) {
     MLE_ASSERT_THREAD(MAIN);
     MLE_PERF_SCOPE("UI");
-    std::ignore = core_->call("update");
+    updateTrial(dt);
+    views_.forget();
+    scrolling_.update(dt);
+    pointing_->update(dt, 1.0F / pixels());
+    if (Input::i().labelsVersion() != std::exchange(labels_version_, Input::i().labelsVersion())) {  // The player has another device in his hands.
+        std::ignore = core_->call("run_all");
+    }
     since_check_ += dt;
     if (check_.get() && since_check_ >= CHECK_SECONDS) {
         since_check_ = 0.0F;
         std::ignore = core_->call("check");
     }
+    const u32 runs = core_->call<u32>("update").value_or(0);
     layOut();
+    if (paint(dt) || pointing_->isPulling() || pointing_->hasToChoose()) {
+        pointing_->choose();
+        pointing_->showViews();
+    }
+    for (const ui::Id id : stage_.takeTyped()) {
+        core_->send(id, "on_typed");
+    }
+    tooltip_->update(pointing_->tooltipOwner(), runs, dt);
+    field_->update(dt, pixels());
+    pointing_->endTurn();
+}
+
+bool UI::moving() const {
+    return stage_.isMoving() || stage_.isSwaying() || scrolling_.isMoving() || pointing_->isPulling();
+}
+
+bool UI::isAtRest() const {
+    return !stage_.isMoving() && !scrolling_.isMoving() && !pointing_->isGuarding() && !tree_.needsPainting();
+}
+
+void UI::updateTrial(f32 dt) {
+    if (const auto seconds = Window::running() ? Window::i().updateTrial(dt) : std::nullopt) {
+        set("window_trial", [&](lua::TableWriter& w) { w.put("seconds", *seconds); });
+    } else {
+        set("window_trial", false);
+    }
+}
+
+void UI::refresh() {
+    std::ignore = core_->call("update");
+    if (tree_.needsPainting()) {
+        layOut();
+        paint(0.0F);
+        pointing_->choose();
+    }
+}
+
+bool UI::paint(f32 dt) {
+    auto player = pointing_->player();
+    tooltip_->findElement();
+    player.tooltip = tooltip_->element();
+    player.tooltip_owner = tooltip_->owner();
+    const bool has_painted = stage_.update(player, screen(), dt);
+    if (has_painted) {
+        views_.collect(stage_, pixels());
+    }
+    return has_painted;
 }
 
 void UI::layOut() {
+    scrolling_.forgetReset();
     layout_.run(screen());
     for (const auto& [node, key, text] : layout_.takeProblems()) {
         std::ignore = core_->call("report", node, key, text);
@@ -143,6 +245,7 @@ void UI::runAll() {
     const bool other_sizes = images_.reload();
     if (other_letters || other_sizes) {
         layout_.forgetTexts();
+        field_->forgetLetters();
     }
     readTheme();
     readLanguages();
@@ -164,6 +267,11 @@ void UI::readTheme() {
         layout_.setFont(font);
     } else {
         say("font", font_r ? Files::i().whyMissing(*font_r) : font_r.error());
+    }
+    if (const auto disabled_r = lua::to<f32>(theme.raw_get<sol::object>("disabled")); disabled_r) {
+        stage_.setDisabled(std::clamp(*disabled_r, 0.0F, 1.0F));
+    } else {
+        say("disabled", disabled_r.error());
     }
     const auto more_r = lua::to<std::vector<std::string>>(theme.raw_get<sol::object>("more_fonts"));
     if (!more_r) {

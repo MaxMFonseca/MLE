@@ -185,7 +185,7 @@ TEST(WindowInput, TextAndCompositions) {
     editing.edit.start = 1;
     editing.edit.length = 2;
     const auto events = convert({editing, text, SDL_Event{.type = SDL_EVENT_WINDOW_FOCUS_LOST}});
-    ASSERT_EQ(events.size(), 3U);
+    ASSERT_EQ(events.size(), 4U);
     EXPECT_EQ(events[0].type, EventType::COMPOSITION);
     EXPECT_EQ(events[0].text, "にほ");
     EXPECT_EQ(events[0].value, (vec2f{1.0F, 2.0F}));
@@ -193,6 +193,7 @@ TEST(WindowInput, TextAndCompositions) {
     EXPECT_EQ(events[1].text, "ж");
     EXPECT_EQ(events[2].type, EventType::COMPOSITION);
     EXPECT_EQ(events[2].text, "");  // The half word is gone.
+    EXPECT_EQ(events[3].type, EventType::RELEASE);
 }
 
 TEST(Window, FindsTheClosestDisplayMode) {
@@ -265,7 +266,7 @@ TEST_F(WindowTest, AModeThatTheSystemRefusesChangesNothing) {
 TEST_F(WindowTest, SettingsSurviveARestart) {
     start();
     ASSERT_EQ(Window::i().apply({.mode = WindowMode::WINDOWED, .size = {640, 480}}), Result::OK);
-    EXPECT_TRUE(saved("window.height = 480\nwindow.mode = windowed\nwindow.width = 640\n"));
+    EXPECT_TRUE(saved("window.mode = windowed\nwindow.size = 640 x 480\n"));
     stop();
     start();
     EXPECT_EQ(window(), "windowed 640x480");
@@ -307,8 +308,7 @@ TEST_F(WindowTest, WithoutItsDisplayItIsOnThePrimaryOne) {
 }
 
 TEST_F(WindowTest, SettingsOfAnotherComputerDoNoHarm) {
-    std::array<std::string, 9> args = {"game", "--window.mode",   "exclusive", "--window.display", "Sold last year", "--window.width",
-                                       "7680", "--window.height", "4320"};
+    std::array<std::string, 7> args = {"game", "--window.mode", "exclusive", "--window.display", "Sold last year", "--window.size", "7680 x 4320"};
     std::array<char*, args.size()> argv{};
     std::ranges::transform(args, argv.begin(), [](std::string& arg) { return arg.data(); });
     Console::i().parseArgs(argv.size(), argv.data());
@@ -320,11 +320,10 @@ TEST_F(WindowTest, SettingsOfAnotherComputerDoNoHarm) {
 TEST_F(WindowTest, TheConsoleChangesTheWindow) {
     start();
     EXPECT_EQ(Console::i().run("window.mode windowed"), Result::OK);
-    EXPECT_EQ(Console::i().run("window.width 700"), Result::OK);
-    EXPECT_EQ(Console::i().run("window.height 500"), Result::OK);
+    EXPECT_EQ(Console::i().run("window.size 700 x 500"), Result::OK);
     update();
     EXPECT_EQ(window(), "windowed 700x500");
-    EXPECT_EQ(Console::i().run("window.height 400"), Result::OK);
+    EXPECT_EQ(Console::i().run("window.size 700x400"), Result::OK);
     update();
     EXPECT_EQ(window(), "windowed 700x400");
 
@@ -340,12 +339,107 @@ TEST_F(WindowTest, TheConsoleChangesTheWindow) {
 TEST_F(WindowTest, ASizeSetInBorderlessIsForTheWindowLater) {
     start();
     ASSERT_EQ(window(), "borderless 1024x768");
-    for (const auto* line : {"window.width 700", "window.height 500", "window.mode windowed"}) {
+    for (const auto* line : {"window.size 700 x 500", "window.mode windowed"}) {
         EXPECT_EQ(Console::i().run(line), Result::OK);
         update();
         update();
     }
     EXPECT_EQ(window(), "windowed 700x500");
+}
+
+TEST_F(WindowTest, ATextThatIsNoSizeChangesNothing) {
+    start();
+    ASSERT_EQ(Window::i().apply({.mode = WindowMode::WINDOWED, .size = {640, 480}}), Result::OK);
+    for (const auto* text : {"large", "640", "640 x", "x 480", "640 x 480 x 2", "-640 x 480", "0 x 480", "640.5 x 480", "99999999999 x 480"}) {
+        EXPECT_EQ(Console::i().run(fmt::format("window.size {}", text)), Result::OK);
+        update();
+        EXPECT_EQ(window(), "windowed 640x480") << text;
+        EXPECT_EQ(Console::i().find("window.size")->toString(), "640 x 480") << text;
+    }
+}
+
+TEST_F(WindowTest, ASettingsPageOffersWhatFitsTheDisplay) {
+    start();
+    using Texts = std::vector<std::string>;
+    EXPECT_EQ(Console::i().find("window.size")->info().choices, (Texts{"1024 x 768"}));
+    EXPECT_EQ(Console::i().find("window.refresh_rate")->info().choices, (Texts{"0"}));
+    EXPECT_EQ(Console::i().find("window.display")->info().choices, (Texts{""})) << "the primary one, and there is no other";
+}
+
+/// Two tries, and the first one has left the fullscreen mode.
+TEST_F(WindowTest, ATryRemembersTheSizeForLaterToo) {
+    start();
+    ASSERT_EQ(Window::i().apply({.mode = WindowMode::WINDOWED, .size = {640, 480}}), Result::OK);
+    update();
+    ASSERT_EQ(Window::i().apply({.mode = WindowMode::BORDERLESS}), Result::OK);
+    update();
+    // As in fullscreen. The display of the tests has no modes for that.
+    Window::i().shown_ = {.mode = WindowMode::EXCLUSIVE, .size = {1024, 768}};
+    ASSERT_EQ(Window::i().size_.set("1024 x 768"), Result::OK);
+    ASSERT_EQ(Window::i().mode_.set(WindowMode::EXCLUSIVE), Result::OK);
+    ASSERT_EQ(Window::i().tryOut("window.mode", "windowed"), Result::OK);
+    ASSERT_EQ(Window::i().tryOut("window.size", "800 x 600"), Result::OK);
+    update();
+    EXPECT_EQ(Window::i().windowed_size_, (vec2i{800, 600}));
+    ASSERT_TRUE(Window::i().trial_);
+    EXPECT_EQ(Window::i().trial_->windowed_size, (vec2i{640, 480})) << "undo() cannot go back to fullscreen here";
+}
+
+TEST_F(WindowTest, ATryIsOverAfter15Seconds) {
+    start();
+    ASSERT_EQ(Window::i().apply({.mode = WindowMode::WINDOWED, .size = {640, 480}}), Result::OK);
+    EXPECT_EQ(Window::i().updateTrial(1.0F), std::nullopt);
+
+    ASSERT_EQ(Window::i().tryOut("window.size", "800 x 600"), Result::OK);
+    EXPECT_EQ(window(), "windowed 800x600") << "it counts at once";
+    update();
+    EXPECT_EQ(Window::i().updateTrial(0.5F), 15);
+    EXPECT_EQ(Window::i().updateTrial(4.0F), 11);
+    EXPECT_EQ(Window::i().updateTrial(10.0F), 1);
+    EXPECT_EQ(Window::i().updateTrial(0.6F), std::nullopt);
+    update();
+    EXPECT_EQ(window(), "windowed 640x480");
+    EXPECT_FALSE(saved("800 x 600"));
+
+    ASSERT_EQ(Window::i().tryOut("window.size", "800 x 600"), Result::OK);
+    Window::i().keep();
+    EXPECT_EQ(Window::i().updateTrial(20.0F), std::nullopt);
+    update();
+    EXPECT_EQ(window(), "windowed 800x600");
+    EXPECT_TRUE(saved("window.size = 800 x 600"));
+}
+
+TEST_F(WindowTest, UndoGoesBackToWhatWasThereBeforeTheFirstTry) {
+    start();
+    ASSERT_EQ(Window::i().apply({.mode = WindowMode::WINDOWED, .size = {640, 480}}), Result::OK);
+    ASSERT_EQ(Window::i().tryOut("window.size", "800 x 600"), Result::OK);
+    EXPECT_EQ(Window::i().updateTrial(10.0F), 5);
+    ASSERT_EQ(Window::i().tryOut("window.mode", "borderless"), Result::OK);
+    EXPECT_EQ(window(), "borderless 1024x768");
+    EXPECT_EQ(Window::i().updateTrial(1.0F), 14) << "the new one needs its time too";
+    Window::i().undo();
+    update();
+    EXPECT_EQ(window(), "windowed 640x480");
+    EXPECT_EQ(Window::i().updateTrial(1.0F), std::nullopt);
+}
+
+TEST_F(WindowTest, ATryThatChangesNothingIsNone) {
+    start();
+    EXPECT_EQ(Window::i().tryOut("window.mode", "exclusive"), Result::OK) << "this display cannot do it";
+    EXPECT_EQ(Window::i().tryOut("window.size", "800 x 600"), Result::OK) << "for the window later";
+    EXPECT_EQ(Window::i().updateTrial(1.0F), std::nullopt);
+    EXPECT_NE(Window::i().tryOut("window.mode", "large"), Result::OK);
+    EXPECT_NE(Window::i().tryOut("ui.scale", "1"), Result::OK);
+    EXPECT_EQ(window(), "borderless 1024x768");
+}
+
+TEST_F(WindowTest, ATryIsNotForTheNextStart) {
+    start();
+    ASSERT_EQ(Window::i().apply({.mode = WindowMode::WINDOWED, .size = {640, 480}}), Result::OK);
+    ASSERT_EQ(Window::i().tryOut("window.size", "800 x 600"), Result::OK);
+    stop();
+    start();
+    EXPECT_EQ(window(), "windowed 640x480");
 }
 
 TEST_F(WindowTest, AHugeSizeFitsTheDisplay) {

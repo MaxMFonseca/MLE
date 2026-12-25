@@ -3,6 +3,7 @@
 #include <spdlog/fmt/fmt.h>
 
 #include <algorithm>
+#include <utility>
 
 #include "Fonts.h"
 #include "mle/utils/String.h"
@@ -76,10 +77,14 @@ class MarkReader final {
             return true;
         }
         if (mark.starts_with(KEY)) {
-            const std::string name = marks_.key(mark.substr(KEY.size()));
+            const auto name_r = marks_.key(mark.substr(KEY.size()));
+            if (!name_r) {
+                problem_ = problem_.empty() ? name_r.error() : problem_;
+                return false;
+            }
             add({.kind = Letter::Kind::KEY_BEGIN});
-            for (usize i = 0; i < name.size();) {
-                add(nextChar(name, i), true);
+            for (usize i = 0; i < name_r->size();) {
+                add(nextChar(*name_r, i), true);
             }
             add({.kind = Letter::Kind::KEY_END, .joined = true});
             return true;

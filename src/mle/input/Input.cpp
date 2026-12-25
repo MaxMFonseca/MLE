@@ -38,6 +38,37 @@ constexpr std::array DIRECTIONS = {
     Direction{Source::PAD_RSTICK_RIGHT, {1.0F, 0.0F}},
 };
 
+/// 0: the button of this direction goes up, 2: it goes down, 1: it stays as it is
+int stageOf(vec2f value, const Direction& direction) {
+    const f32 amount = glm::dot(value, direction.towards);
+    return amount > DOWN_FROM ? 2 : amount < UP_FROM ? 0 : 1;
+}
+
+/// Adds an event to the one before it, so that many of them are not much work. Returns false when something would get lost.
+bool join(Event& last, const Event& event) {
+    if (last.type != event.type || last.source != event.source || last.inside != event.inside) {
+        return false;
+    }
+    if (event.type == EventType::CURSOR) {  // Some mice move 8000 times per second.
+        last.cursor = event.cursor;
+        last.value += event.value;
+        return true;
+    }
+    if (event.type != EventType::AXIS) {
+        return false;
+    }
+    if (!input::hasPosition(event.source)) {
+        const bool is_same_way = last.value.x * event.value.x >= 0.0F;  // A notch up and one down are two presses.
+        last.value += is_same_way ? event.value : vec2f{};
+        return is_same_way;
+    }
+    const bool changes_nothing = std::ranges::all_of(DIRECTIONS, [&](const Direction& direction) {
+        return input::whole(direction.button) != event.source || stageOf(last.value, direction) == stageOf(event.value, direction);
+    });
+    last.value = changes_nothing ? event.value : last.value;
+    return changes_nothing;
+}
+
 /// Up is positive, for the mouse too.
 vec2f movementOf(const Event& event) {
     return event.type == EventType::CURSOR ? vec2f{event.value.x, -event.value.y} : event.value;
@@ -57,12 +88,9 @@ void Input::shutdown() {
 
 void Input::push(Event event) {
     MLE_ASSERT_THREAD(MAIN);
-    // Some mice move 8000 times per second.
-    if (event.type == EventType::CURSOR && !pending_.empty() && pending_.back().type == EventType::CURSOR && pending_.back().inside == event.inside) {
-        event.value += pending_.back().value;
-        pending_.pop_back();
+    if (pending_.empty() || !join(pending_.back(), event)) {
+        pending_.push_back(std::move(event));
     }
-    pending_.push_back(std::move(event));
 }
 
 void Input::begin() {
@@ -231,6 +259,7 @@ void Input::change(Source source, bool down) {
 
 void Input::releaseAll() {
     changes_.push_back({.type = Change::Type::LOST});  // For capture()
+    events_.push_back({.type = EventType::RELEASE, .cursor = cursor_.pos});
     mods_ = {};
     wheel_ = {};
     for (const Held& held : std::exchange(held_, {})) {
@@ -431,12 +460,37 @@ void Input::runTape() {
     }
 }
 
-std::string Input::label(std::string_view action) {
+bool Input::isFor(const Event& event, std::string_view action) {
+    const auto place = as<usize>(&event - events_.data());
+    MLE_ASSERT(place < events_.size(), "Only for one of events()");
+    return std::ranges::any_of(changes_, [&](const Change& change) {
+        return change.type == Change::Type::DOWN && change.event == place && actions_.isFor(change.source, event.mods, action);
+    });
+}
+
+input::Binding Input::bindingInUse(std::string_view action) {
     const auto bindings = actions_.bindings(action);
     const auto is_usable = [this](const input::Binding& b) { return !b.empty() && input::isPad(b.sources[0]) == uses_gamepad_; };
     auto it = std::ranges::find_if(bindings, is_usable);
     it = it == bindings.end() ? std::ranges::find_if_not(bindings, &input::Binding::empty) : it;
-    return it == bindings.end() ? std::string{} : input::label(*it, pad_type_);
+    return it == bindings.end() ? input::Binding{} : *it;
+}
+
+std::string Input::label(std::string_view action) {
+    return input::label(bindingInUse(action), pad_type_);
+}
+
+Source Input::source(std::string_view action) {
+    return bindingInUse(action).sources[0];
+}
+
+Result Input::rebind(std::string_view action, std::string_view binding) {
+    const auto bindings = actions_.bindings(action);
+    const auto is_pad = binding.contains("pad:");
+    const auto is_of_device = [&](const input::Binding& b) { return !b.empty() && input::isPad(b.sources[0]) == is_pad; };
+    auto it = std::ranges::find_if(bindings, is_of_device);
+    it = it == bindings.end() ? std::ranges::find_if(bindings, &input::Binding::empty) : it;
+    return actions_.rebind(action, as<usize>(it - bindings.begin()), binding);
 }
 
 std::vector<std::string> Input::bindings(std::string_view action) {

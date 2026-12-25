@@ -3,6 +3,7 @@
 #include <spdlog/fmt/fmt.h>
 
 #include <algorithm>
+#include <expected>
 #include <initializer_list>
 #include <span>
 #include <tuple>
@@ -74,6 +75,7 @@ LuaCore::LuaCore(CI ci) :
                                                                         {"apply", &LuaCore::apply},
                                                                         {"order", &LuaCore::order},
                                                                         {"remove", &LuaCore::remove},
+                                                                        {"raise", &LuaCore::raise},
                                                                         {"report", &LuaCore::report},
                                                                         {"loading", &LuaCore::loading},
                                                                         {"require", &LuaCore::require},
@@ -179,6 +181,11 @@ int LuaCore::order(lua_State* L) {
 
 int LuaCore::remove(lua_State* L) {
     of(L).tree_->remove(as<u32>(lua_tointeger(L, 1)));
+    return 0;
+}
+
+int LuaCore::raise(lua_State* L) {
+    of(L).tree_->raise(as<u32>(lua_tointeger(L, 1)));
     return 0;
 }
 

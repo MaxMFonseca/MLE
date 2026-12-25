@@ -291,6 +291,13 @@ function C.input.label(action) end
 ---@param action string
 ---@return string[]
 function C.input.labels(action) end
+---The first key or button of it as `rebind` takes it, "space" or "pad:a", for a picture. "none" when there is no binding.
+---@param action string
+---@return string
+function C.input.source(action) end
+---Whose symbols are on the gamepad.
+---@return "xbox"|"playstation"|"nintendo"
+function C.input.pad_kind() end
 ---Another number whenever a label can be another one.
 ---@return integer
 function C.input.labels_version() end
@@ -306,7 +313,7 @@ function C.input.actions(context) end
 ---@param action string
 ---@return string[]
 function C.input.bindings(action) end
----Other actions of the same context with the same binding.
+---Other actions of the same context with the same binding, and those of the engine, which takes its keys from everybody.
 ---@param action string
 ---@return string[]
 function C.input.conflicts(action) end
@@ -314,16 +321,28 @@ function C.input.conflicts(action) end
 ---A screen that closes calls this without a function, then nobody waits any more.
 ---@param callback? fun(binding?: string)
 function C.input.capture(callback) end
----An action has 8 slots. False when the binding is wrong. Then nothing changes, and the log says why.
+---Replaces the binding of the same device: the gamepad, or keyboard and mouse. False when the binding is wrong. Then nothing changes, and the
+---log says why. With a slot from 1 to 8 between the two it replaces what is in there. "none" without a slot is for keyboard and mouse.
 ---@param action string
----@param slot integer
----@param binding string Like "ctrl+s", or "none" for an empty slot.
+---@param binding string Like "ctrl+s" or "pad:a", or "none" for an empty slot.
 ---@return boolean
-function C.input.rebind(action, slot, binding) end
+---@overload fun(action: string, slot: integer, binding: string): boolean
+function C.input.rebind(action, binding) end
 ---Back to what the file says.
 ---@param action string
 ---@return boolean
 function C.input.reset(action) end
+
+---The window of the game. Its settings are the CVars window.*
+C.window = {}
+---Changes a CVar like "window.size" at once, but only for 15 seconds. Then everything is as before, unless keep_size() was called.
+---As long as that can happen, live.window_trial is { seconds = 12 }, otherwise false. The settings page asks the player.
+---@param name string
+---@param value boolean|number|string
+---@return boolean ok when not, there is no such setting, or the value is of the wrong kind. Whether the system can do it, only the value of the CVar says afterwards
+function C.window.try(name, value) end
+function C.window.keep_size() end
+function C.window.undo_size() end
 
 ---Sounds and music. The files audio/events.lua, audio/music.lua and audio/buses.lua say what they are.
 C.audio = {}
@@ -591,7 +610,7 @@ function tr(name, values) end
 ---@type table<string, boolean|number|string>
 cvars = {}
 ---@param name string
----@return { type: "bool"|"number"|"enum"|"text"|"binding", min: number?, max: number?, step: number?, choices: string[]? }
+---@return { type: "bool"|"number"|"enum"|"text"|"binding", min: number?, max: number?, step: number?, choices: (string|number)[]? }
 function cvars.info(name) end
 ---Back to their defaults. What is no text in here is left out.
 ---@param ... string|table

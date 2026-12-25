@@ -6,20 +6,26 @@
 #include <cmath>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "World.h"
+#include "mle/core/CVar.h"
+#include "mle/input/Input.h"
 #include "mle/lua/Lua.h"
 #include "mle/lua/ToString.h"
 #include "mle/math/Types.h"
 #include "mle/ui/Box.h"
+#include "mle/ui/Stage.h"
 #include "mle/ui/TestUI.h"
 #include "mle/ui/Tree.h"
 #include "mle/ui/UI.h"
 #include "mle/utils/String.h"
 #include "mle/utils/Types.h"
+#include "mle/window/Window.h"
 
 /// So much of a picture that everybody can see how large it is
 inline std::string png(u32 width, u32 height) {
@@ -71,6 +77,11 @@ class UITest : public ::testing::Test {
         return ran;
     }
 
+    /// Calls a handler of an element.
+    static bool send(u32 node, std::string_view key, auto&&... args) {
+        return UI::i().core_->send(UI::i().tree_.idOf(node), key, std::forward<decltype(args)>(args)...);
+    }
+
     /// Opens a new screen with this code: test/page.lua. The one from the last time is closed.
     void screen(std::string_view code) {
         write("test/page.lua", code);
@@ -82,6 +93,26 @@ class UITest : public ::testing::Test {
         }
         test_->open("test/page");
     }
+
+    /// An element as it is painted right now
+    static ui::Stage::Item item(std::string_view name) {
+        const u32 n = TestUI::find(name);
+        for (const auto* const part : UI::i().stage_.parts()) {
+            if (const auto* const found = part->find(n); found != nullptr) {
+                return *found;
+            }
+        }
+        ADD_FAILURE() << name << " is not on the screen";
+        return {};
+    }
+    static ui::Look look(std::string_view name) { return item(name).look; }
+    static bool has(std::string_view name) { return TestUI::find(name) != ui::NONE; }
+
+    /// One turn of the main loop
+    static void turn(f32 dt = TestUI::STEP) { TestUI::update(dt); }
+    static void push(const input::Event& event) { Input::i().push(event); }
+    static void press(std::string_view key) { push({.type = input::EventType::PRESS, .source = input::sourceFrom(key).value_or(input::Source::NONE)}); }
+    static void release(std::string_view key) { push({.type = input::EventType::RELEASE, .source = input::sourceFrom(key).value_or(input::Source::NONE)}); }
 
     /// The value of some Lua code as a text
     std::string eval(const std::string& code) {
@@ -125,9 +156,24 @@ class UITest : public ::testing::Test {
     }
 };
 
+/// The CVars that a settings page shows and that belong to other parts of the engine
+struct WindowCVars {
+    CVar<std::string> size{"window.size", "1920 x 1080", "", {.choices = {"1280 x 720", "1920 x 1080"}}};
+    CVar<WindowMode> mode{"window.mode", WindowMode::BORDERLESS, ""};
+};
+struct OtherCVars {
+    CVar<bool> flashes{"game.flashes", true, ""};
+    CVar<f32> master{"audio.volume.master", 0.8F, "", {.min = 0.0F, .max = 1.0F, .step = 0.05F}};
+    CVar<f32> music{"audio.volume.music", 0.5F, "", {.min = 0.0F, .max = 1.0F, .step = 0.05F}};
+    CVar<f32> sfx{"audio.volume.sfx", 1.0F, "", {.min = 0.0F, .max = 1.0F, .step = 0.05F}};
+};
+
 /// The same with the screens of a whole game, those in tests/Unit/res/game, and their pictures.
 class GameUITest : public UITest {
   protected:
+    std::optional<WindowCVars> window_cvars_;
+    std::optional<OtherCVars> cvars_;
+
     void SetUp() override {
         std::filesystem::copy(MLE_TEST_RES "/game", world_.dir / "game", std::filesystem::copy_options::recursive);
         write("camp/1.png", png(5120, 2880));
@@ -158,8 +204,12 @@ class GameUITest : public UITest {
     /// Runs a file of the folder data. They set what the game sets in every update.
     void data(const std::string& name) { name.empty() ? "" : eval(World::text("data/" + name + ".lua")); }
     void startGame(const std::vector<std::string>& args = {}) {
+        stop();
+        window_cvars_.reset();
+        window_cvars_.emplace();
+        cvars_.reset();
+        cvars_.emplace();
         start(args);
-        UI::i().keys_->marks_.key = [](std::string_view) { return std::string{"E"}; };
         data("engine");
     }
 };

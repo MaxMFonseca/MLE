@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 #include <spdlog/fmt/fmt.h>
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <random>
@@ -82,7 +83,7 @@ class RandomData : public GameUITest {
             }
         }
         if (!buttons.empty()) {
-            TestUI::send(buttons[random_() % buttons.size()], "on_click");
+            send(buttons[random_() % buttons.size()], "on_click");
         }
     }
 
@@ -98,7 +99,7 @@ class RandomData : public GameUITest {
                 break;
             }
             for (const u32 node : clicks) {
-                TestUI::send(node, "on_click");
+                send(node, "on_click");
             }
             test_->wait(0.01F);
         }

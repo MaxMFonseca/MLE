@@ -103,7 +103,7 @@ TEST_F(LimitsTest, Nonsense) {
         if (const auto& tree = UI::i().tree_; tree.count() > 0) {
             for (const auto* key : {"on_click", "on_hover", "on_back", "on_change", "accepts", "tooltip"}) {
                 if (const u32 node = random() % tree.size(); tree[node].birth != 0) {
-                    TestUI::send(node, key, "a", true);
+                    send(node, key, "a", true);
                 }
             }
             test_->wait(0.01F);

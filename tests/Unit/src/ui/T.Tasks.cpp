@@ -3,9 +3,11 @@
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "UITest.h"
@@ -25,12 +27,17 @@ class TasksTest : public GameUITest {
         return all;
     }
 
-    /// Everything that is known of the elements, also which ones they are
+    /// Everything that is known of the elements, also which ones they are. Without the tooltip of what is chosen
     static std::vector<std::pair<u32, ui::Spec>> elements() {
+        const auto& tree = UI::i().tree_;
+        const u32 tooltip = UI::i().tooltip_->element().node;
         std::vector<std::pair<u32, ui::Spec>> all;
-        for (u32 n = 1; n < UI::i().tree_.size(); ++n) {
-            all.emplace_back(UI::i().tree_[n].birth, UI::i().tree_[n].spec);
+        for (u32 n = 1; n < tree.size(); ++n) {
+            if (tree[n].birth != 0 && !tree.isInside(n, tooltip)) {
+                all.emplace_back(tree[n].birth, tree[n].spec);
+            }
         }
+        std::ranges::sort(all, {}, &std::pair<u32, ui::Spec>::first);
         return all;
     }
 
@@ -73,7 +80,7 @@ constexpr auto SCREENS = std::to_array<Screen>({
     {.module = "ui/main_menu", .data = "", .elements = 12},
     {.module = "ui/game/hud", .data = "hud", .elements = 58},
     {.module = "ui/game/skill_choice", .data = "choice", .elements = 13},
-    {.module = "test/dialogue", .data = "", .elements = 3},
+    {.module = "test/dialogue", .data = "", .elements = 4},
     {.module = "test/character", .data = "character", .elements = 3},
     {.module = "test/relics", .data = "relics", .elements = 81},
     {.module = "test/tree", .data = "tree", .elements = 983},
@@ -125,16 +132,52 @@ TEST_F(TasksTest, EveryScreenWithItsData) {
         data(data_name);
         test_->open(module);
         EXPECT_EQ(messages(), "");
-        EXPECT_EQ(UI::i().tree_.count(), count);
-        for (const vec2i window : {vec2i{1280, 720}, vec2i{1920, 1080}, vec2i{2560, 1080}, vec2i{3840, 2160}}) {
-            for (const f32 scale : {0.7F, 1.0F, 1.5F}) {
-                SCOPED_TRACE(fmt::format("{} x {}, scale {}", window.x, window.y, scale));
-                std::ignore = UI::i().scale_.set(scale);
-                test_->resize(window);
-                EXPECT_EQ(test_->misfits(), std::vector<std::string>{});
-            }
-        }
+        EXPECT_EQ(elements().size(), count);
+        EXPECT_EQ(test_->misfits(), std::vector<std::string>{});
+        EXPECT_EQ(test_->misfitsEverywhere(), std::vector<std::string>{});
+        EXPECT_EQ(messages(), "");
     }
+}
+
+TEST_F(TasksTest, EveryPageOfTheSettingsAndEveryQuestion) {
+    installMod("bob_arena");
+    write("test/question.lua",
+          "return ui.component(function() return require(\"mle/ui/question\"){ text = tr(\"settings.keep_size\", { seconds = 12 }), on_yes = ui.close, on_no = "
+          "ui.close } end)");
+    startGame();
+    data("hud");
+    test_->open("ui/main_menu");
+    EXPECT_EQ(test_->misfitsEverywhere(), std::vector<std::string>{});
+    test_->click("settings");
+    for (const auto* page : {"video", "audio", "controls"}) {
+        SCOPED_TRACE(page);
+        test_->click(page);
+        EXPECT_EQ(test_->misfitsEverywhere(), std::vector<std::string>{});
+    }
+    test_->click("video");
+    test_->click("window.size");
+    EXPECT_TRUE(test_->has("choices"));
+    EXPECT_EQ(test_->misfitsEverywhere(), std::vector<std::string>{});
+    test_->open("test/question");
+    EXPECT_TRUE(test_->has("question"));
+    EXPECT_EQ(test_->misfitsEverywhere(), std::vector<std::string>{});
+    EXPECT_EQ(messages(), "");
+}
+
+TEST_F(TasksTest, TheTestForEveryLanguageFindsWhatIsTooSmall) {
+    write("languages/de.lua", "Data.de[\"menu.play\"] = \"Weiterspielen\"");
+    write("test/page.lua",
+          "return ui.component(function() return { modal = true, name = \"x\", width = 90, height = 40, font_size = 30, max_lines = 1, text = "
+          "tr(\"menu.play\") } end)");
+    startGame();
+    test_->open("test/page");
+    EXPECT_EQ(test_->misfits(), std::vector<std::string>{});
+    const auto all = test_->misfitsEverywhere();
+    ASSERT_FALSE(all.empty());
+    EXPECT_EQ(all.front(), "1280 x 720, scale 0.7, de: test/page > x \"Weiterspielen\" is cut");
+    EXPECT_TRUE(all.back().contains("long: test/page > x")) << all.back();
+    EXPECT_EQ(test_->text("x"), "Play") << "everything is as before";
+    EXPECT_EQ(UI::i().screen(), (vec2f{1920, 1080}));
 }
 
 TEST_F(TasksTest, NothingIsDifferentAfterAReload) {
@@ -146,7 +189,7 @@ TEST_F(TasksTest, NothingIsDifferentAfterAReload) {
         const auto before = elements();
         write("mle/ui/theme.patch.lua", "-- changed");
         EXPECT_TRUE(std::ranges::contains(reload(), "mle/ui/theme.lua"));
-        EXPECT_EQ(elements(), before);
+        EXPECT_TRUE(elements() == before);
         EXPECT_EQ(messages(), "");
         std::filesystem::remove(world_.dir / "game/mle/ui/theme.patch.lua");
     }

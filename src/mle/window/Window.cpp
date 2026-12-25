@@ -4,16 +4,20 @@
 
 #include <algorithm>
 #include <cmath>
+#include <expected>
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <set>
 #include <string_view>
 #include <tuple>
 
+#include "mle/core/Console.h"
 #include "mle/core/Logger.h"
 #include "mle/core/Threads.h"
 #include "mle/input/Input.h"
 #include "mle/utils/Stopwatch.h"
+#include "mle/utils/String.h"
 
 namespace mle {
 using input::EventType;
@@ -79,6 +83,21 @@ void show(CVar<T>& var, const T& value) {
     if (var.get() != value) {
         std::ignore = var.set(value);
     }
+}
+
+/// "1920 x 1080", or nothing for the size that is up to the game
+std::string toText(vec2i size) {
+    return size == vec2i{} ? std::string{} : fmt::format("{} x {}", size.x, size.y);
+}
+/// The other way round. Nothing when it is no size.
+std::optional<vec2i> toSize(std::string_view text) {
+    if (trim(text).empty()) {
+        return vec2i{};
+    }
+    const auto sides = split(text, 'x');
+    const auto width = strTo<i32>(trim(sides.front())).value_or(0);
+    const auto height = strTo<i32>(trim(sides.back())).value_or(0);
+    return sides.size() == 2 && width > 0 && height > 0 ? std::optional{vec2i{width, height}} : std::nullopt;
 }
 }  // namespace
 
@@ -148,13 +167,17 @@ Result Window::init(const CI& ci) {
 
     MLE_I("Window: {}x{} pixels, {} with {}", state_.size.x, state_.size.y, now.mode, SDL_GetCurrentVideoDriver());
 
-    for (CVarBase* var : std::initializer_list<CVarBase*>{&mode_, &width_, &height_, &refresh_rate_, &display_}) {
+    for (CVarBase* var : std::initializer_list<CVarBase*>{&mode_, &size_, &refresh_rate_, &display_}) {
         var->onChange([this] { applyCVars(); });
     }
     return Result::OK;
 }
 
 void Window::shutdown() {
+    if (trial_) {  // Nobody has said that he wants to keep it, so the next start is not with it.
+        showCVars(trial_->before);
+        trial_.reset();
+    }
     gamepads_.close();
     SDL_DestroyWindow(window_);
     SDL_Quit();
@@ -367,9 +390,8 @@ Result Window::apply(const Settings& settings) {
         std::ignore = request(before);
     }
     if (isError(res) || settings.mode == WindowMode::EXCLUSIVE) {
-        const Settings& wish = isError(res) ? shown_ : settings;  // Not the mode that came closest: who changes only the height next wants another one.
-        show(width_, wish.size.x);
-        show(height_, wish.size.y);
+        const Settings& wish = isError(res) ? shown_ : settings;  // Not the mode that came closest, because another display may have the right one.
+        show(size_, toText(wish.size));
         show(refresh_rate_, wish.refresh_rate);
     }
     updateCVars();
@@ -466,10 +488,21 @@ void Window::place(const Display& display, vec2i size) {
 }
 
 Window::Settings Window::fromCVars() const {
-    return {.mode = mode_.get(), .size = {width_.get(), height_.get()}, .refresh_rate = refresh_rate_.get(), .display = display_.get()};
+    return {.mode = mode_.get(), .size = toSize(size_.get()).value_or(vec2i{}), .refresh_rate = refresh_rate_.get(), .display = display_.get()};
+}
+
+void Window::showCVars(const Settings& settings) {
+    show(mode_, settings.mode);
+    show(size_, toText(settings.size));
+    show(refresh_rate_, settings.refresh_rate);
+    show(display_, settings.display);
 }
 
 void Window::applyCVars() {
+    if (!toSize(size_.get())) {
+        MLE_W("window.size is something like 1920 x 1080, not \"{}\"", size_.get());
+        show(size_, toText(shown_.size));
+    }
     Settings wanted = fromCVars();
     if (wanted == shown_) {
         return;
@@ -490,11 +523,87 @@ void Window::updateCVars() {
         show(mode_, now.mode);
         show(display_, now.display);
         if (now.mode != WindowMode::EXCLUSIVE) {
-            show(width_, windowed_size_.x);
-            show(height_, windowed_size_.y);
+            show(size_, toText(windowed_size_));
         }
     }
     shown_ = fromCVars();
+    updateChoices();
+}
+
+void Window::updateChoices() {
+    constexpr auto USUAL = std::to_array<vec2i>({{1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1080}, {2560, 1440}, {3440, 1440}, {3840, 2160}});
+    const auto all = displays();
+    if (all.empty()) {
+        return;
+    }
+    const auto here = std::ranges::find(all, SDL_GetDisplayForWindow(window_), &Display::id);
+    const Display& display = here != all.end() ? *here : all.front();
+
+    std::set<std::pair<i32, i32>> sizes{{display.desktop.size.x, display.desktop.size.y}};
+    std::set<f32> rates{0.0F, display.desktop.refresh_rate};
+    for (const auto& [size, refresh_rate] : display.modes) {
+        sizes.emplace(size.x, size.y);
+        rates.insert(refresh_rate);
+    }
+    for (const vec2i size : USUAL) {  // A window can have them on every display that is large enough.
+        if (size.x <= display.desktop.size.x && size.y <= display.desktop.size.y) {
+            sizes.emplace(size.x, size.y);
+        }
+    }
+    std::vector<std::string> texts;
+    std::ranges::transform(sizes, std::back_inserter(texts), [](const auto& size) { return toText({size.first, size.second}); });
+    size_.setChoices(std::exchange(texts, {}));
+    std::ranges::transform(rates, std::back_inserter(texts), [](f32 rate) { return fmt::format("{}", rate); });
+    refresh_rate_.setChoices(std::exchange(texts, {}));
+    texts.emplace_back();  // The primary one. updateCVars() does not write its name.
+    for (const Display& other : all) {
+        if (!other.primary) {
+            texts.push_back(other.name);
+        }
+    }
+    display_.setChoices(std::move(texts));
+}
+
+Result Window::tryOut(std::string_view name, std::string_view value) {
+    MLE_ASSERT_THREAD(MAIN);
+    constexpr f32 SECONDS = 15.0F;
+    CVarBase* const var = name.starts_with("window.") ? Console::i().find(name) : nullptr;
+    if (var == nullptr) {
+        MLE_W("\"{}\" is no setting of the window", name);
+        return Result::NOT_FOUND;
+    }
+    const Trial before = trial_.value_or(Trial{.before = fromCVars(), .windowed_size = windowed_size_});
+    const Settings seen = settings();
+    if (const Result res = var->setFromString(value); isError(res)) {
+        MLE_W("{} cannot be \"{}\": {}", name, value, res);
+        return res;
+    }
+    applyCVars();
+    if (settings() != seen) {  // Otherwise there is nothing that somebody could dislike.
+        trial_ = Trial{.before = before.before, .windowed_size = before.windowed_size, .seconds = SECONDS};
+    }
+    return Result::OK;
+}
+
+void Window::undo() {
+    if (const auto trial = std::exchange(trial_, std::nullopt)) {
+        const Settings& before = trial->before;  // As it is. applyCVars() would guess what the player wants.
+        showCVars(before);
+        windowed_size_ = trial->windowed_size;
+        std::ignore = before == shown_ ? Result::OK : apply(before);
+    }
+}
+
+std::optional<i32> Window::updateTrial(f32 dt) {
+    if (!trial_) {
+        return std::nullopt;
+    }
+    trial_->seconds -= dt;
+    if (trial_->seconds <= 0.0F) {
+        undo();
+        return std::nullopt;
+    }
+    return as<i32>(std::ceil(trial_->seconds));
 }
 
 void Window::setTitle(const std::string& title) {
@@ -518,12 +627,18 @@ Result Window::setIcon(std::span<const u8> pixels, vec2i size) {
 void Window::setCursorMode(CursorMode mode) {
     MLE_ASSERT_THREAD(MAIN);
     cursor_mode_ = mode;
-    const bool visible = mode != CursorMode::HIDDEN;  // RELATIVE hides it itself, but only while the window has the focus.
+    const bool visible = mode != CursorMode::HIDDEN && !is_cursor_hidden_;  // RELATIVE hides it itself, but only while the window has the focus.
     const bool relative_ok = SDL_SetWindowRelativeMouseMode(window_, mode == CursorMode::RELATIVE);
     const bool grab_ok = SDL_SetWindowMouseGrab(window_, mode == CursorMode::CONFINED);
     const bool visible_ok = visible ? SDL_ShowCursor() : SDL_HideCursor();
     if (!relative_ok || !grab_ok || !visible_ok) {
         MLE_W("The system refuses {} for the cursor: {}", mode, SDL_GetError());
+    }
+}
+
+void Window::hideCursor(bool is_hidden) {
+    if (is_hidden != std::exchange(is_cursor_hidden_, is_hidden)) {
+        setCursorMode(cursor_mode_);
     }
 }
 

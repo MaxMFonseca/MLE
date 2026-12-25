@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include <spdlog/fmt/fmt.h>
 
+#include <algorithm>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -163,9 +164,9 @@ local fixed = function() end)",
 TEST_F(DataTest, State) {
     page("", R"(local self = ui.state{ count = 0, list = {} }
 return { name = "x", text = self.count,
-	{ name = "twice", on_click = function() self.count = self.count + 1 self.count = self.count + 1 end },
-	{ name = "same", on_click = function() self.count = self.count end },
-	{ name = "table", on_click = function() self.list = self.list end },
+	{ name = "twice", width = 20, height = 20, on_click = function() self.count = self.count + 1 self.count = self.count + 1 end },
+	{ name = "same", width = 20, height = 20, on_click = function() self.count = self.count end },
+	{ name = "table", width = 20, height = 20, on_click = function() self.list = self.list end },
 })");
     EXPECT_EQ(runs(), "page 1");
     test_->click("twice");
@@ -181,7 +182,7 @@ TEST_F(DataTest, TheStateOfAnotherComponent) {
         R"(local inner = ui.component({ of = ui.needed }, function(o) runs.add("inner") return { name = "inner", text = o.of.open and "open" or "closed" } end))",
         R"(local self = ui.state{ open = false, other = false }
 return {
-	{ name = "open", on_click = function() self.open = true end }, { name = "other", on_click = function() self.other = true end },
+	{ name = "open", width = 20, height = 20, on_click = function() self.open = true end }, { name = "other", width = 20, height = 20, on_click = function() self.other = true end },
 	inner{ of = self },
 })");
     EXPECT_EQ(runs(), "inner 1, page 1");
@@ -260,7 +261,7 @@ TEST_F(DataTest, ASettingIsAnotherOneForEverybody) {
 TEST_F(DataTest, AHandlerSeesWhatIsTrueNow) {
     start();
     UI::i().set("gold", 5);
-    page("", "local gold = live.gold return { name = \"x\", on_click = function() live.seen = gold end }");
+    page("", "local gold = live.gold return { name = \"x\", width = 20, height = 20, on_click = function() live.seen = gold end }");
     UI::i().set("gold", 6);
     test_->click("x");
     EXPECT_EQ(eval("live.seen"), "6");
@@ -272,7 +273,7 @@ TEST_F(DataTest, AnswersOfTheGameAreAskedAgainAfterAHandler) {
     test_->function("gold", [&] { return gold; });
     test_->function("buy", [&] { --gold; });
     page("local shop = ui.component(function() runs.add(\"shop\") return { name = \"gold\", text = G.gold() } end)",
-         "return { { name = \"buy\", on_click = G.buy }, shop{} }");
+         "return { { name = \"buy\", width = 20, height = 20, on_click = G.buy }, shop{} }");
     EXPECT_EQ(runs(), "page 1, shop 1");
     test_->click("buy");
     EXPECT_EQ(runs(), "shop 1");
@@ -389,4 +390,31 @@ TEST_F(DataTest, AnswersOfTheEngineAreAskedAgainAfterASettingHasChanged) {
     ASSERT_EQ(UI::i().scale_.set(1.5F), Result::OK);  // Not by a handler, like a key that the player has pressed for an action
     EXPECT_EQ(runs(), "a 1, b 1");
     EXPECT_EQ(test_->text("b"), "1");
+}
+
+TEST_F(DataTest, NothingIsAllocatedWhileAPageIsOpenAndSomethingMoves) {
+    screen(R"(return ui.component(function()
+	return {
+		modal = "black/50", width = 500, height = 300, gap = 10, on_back = function() end,
+		{ name = "one", first = true, text = "one", tooltip = "a text that is too long for the short ones", hover = { color = "red500" }, on_click = function() end },
+		{ width = 100, height = 20, background = "slate500", loop = { opacity = 0 } },
+		{ width = "rest", height = "rest", scroll = "y", ui.each({ 1, 2, 3, 4, 5, 6, 7, 8 }, function(i) return { text = "row " .. i, width = "rest", height = 60, on_click = function() end } end) },
+	}
+end))");
+    std::ignore = UI::i().check_.set(false);  // It runs everything again.
+    test_->point("one");
+    test_->wait(1.0F);
+    EXPECT_TRUE(UI::i().moving());
+    EXPECT_NE(UI::i().tooltip_->element().birth, 0U);
+    for (int i = 0; i < 300; ++i) {
+        turn();
+    }
+    const u32 before = threadAllocations();
+    const usize heap = test_->lua().heapSize();
+    for (int i = 0; i < 300; ++i) {
+        turn();
+    }
+    EXPECT_EQ(threadAllocations(), before);
+    EXPECT_EQ(test_->lua().heapSize(), heap);
+    EXPECT_EQ(messages(), "");
 }

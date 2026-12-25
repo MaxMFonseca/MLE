@@ -1,4 +1,5 @@
 #include <string>
+#include <utility>
 
 #include "ActionsTest.h"
 #include "mle/input/LuaInput.h"
@@ -87,6 +88,27 @@ TEST_F(LuaInputTest, AScreenForTheKeys) {
     tap("space");
     update();
     EXPECT_EQ(of("game.dash"), "+-");
+}
+
+TEST_F(LuaInputTest, APictureForAnAction) {
+    EXPECT_EQ(text("C.input.source('game.dash')"), R"("space")");
+    EXPECT_EQ(text("C.input.source('game.move')"), R"("w")");
+    tap("pad:a");
+    update();
+    EXPECT_EQ(text("C.input.source('game.dash')"), R"("pad:a")");
+    EXPECT_EQ(text("C.input.source('game.open')"), R"("e")") << "it has none for the gamepad";
+    eval("C.input.rebind('game.open', 'none')");
+    EXPECT_EQ(text("C.input.source('game.open')"), R"("none")");
+    EXPECT_EQ(text("C.input.rebind('game.dash', 'pad:b')"), "true");
+    EXPECT_EQ(text("C.input.bindings('game.dash')"), R"({ "space", "pad:b" })");
+
+    for (const auto& [pad, kind] : {std::pair{SDL_GAMEPAD_TYPE_UNKNOWN, "xbox"},
+                                    {SDL_GAMEPAD_TYPE_XBOXONE, "xbox"},
+                                    {SDL_GAMEPAD_TYPE_PS5, "playstation"},
+                                    {SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO, "nintendo"}}) {
+        Input::i().changeLabels(pad);
+        EXPECT_EQ(text("C.input.pad_kind()"), fmt::format("\"{}\"", kind));
+    }
 }
 
 TEST_F(LuaInputTest, AScreenWithAColumnForKeysAndOneForTheGamepad) {

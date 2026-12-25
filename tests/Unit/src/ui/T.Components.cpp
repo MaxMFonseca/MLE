@@ -130,7 +130,7 @@ TEST_F(ComponentsTest, RowsKeepWhatTheyKnow) {
     eval("live.items = { { id = \"a\" }, { id = \"b\" }, { id = \"c\" } }");
     screen(R"(local row = ui.component({ item = ui.needed }, function(o)
 	local self = ui.state{ count = 0 }
-	return { height = 20, scroll = "y", { name = "count", height = 100, text = self.count, on_click = function() self.count = self.count + 1 end } }
+	return { height = 20, scroll = "y", { name = "count", width = 100, height = 100, text = self.count, on_click = function() self.count = self.count + 1 end } }
 end)
 return ui.component(function() return { name = "page", ui.each(live.items, row) } end)
 )");

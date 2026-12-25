@@ -475,6 +475,7 @@ src/mle/
   lua/        LuaJIT state, reading of tables, and C++/Lua bindings
   math/       GLM-backed math and shapes
   render/     Render thread and the packets it gets
+  ui/         Screens in Lua: elements, layout, data, and what mouse, keys and pad do with them
   utils/      Shared containers and utilities
   window/     SDL3 window, displays, and gamepads
 
@@ -489,7 +490,7 @@ tests/Game/   A small game and its release
 tests/Listen/ A program that plays your music in both sound formats
 cmake/        Build functions: shaders, cooked files, layers, releases, LuaJIT, games
 scripts/      Short commands around the CMake presets
-docs/         Code style, and settings for Doxygen
+docs/         How to write screens (ui.md), code style, and settings for Doxygen
 ~~~
 
 <hr>

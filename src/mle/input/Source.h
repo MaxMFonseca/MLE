@@ -97,6 +97,8 @@ enum class Source : u32 {
 
 /// What is written on it for this player: on a key what the current layout has there, on a gamepad the words and symbols of its type.
 [[nodiscard]] std::string label(Source source, SDL_GamepadType pad);
+/// Whose symbols are on it: "xbox", "playstation" or "nintendo".
+[[nodiscard]] std::string_view padKind(SDL_GamepadType pad);
 }  // namespace mle::input
 
 namespace fmt {

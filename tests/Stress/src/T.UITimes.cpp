@@ -144,6 +144,46 @@ TEST_F(UITimes, TheHud) {
         update);
 }
 
+// A whole turn: what the player does is looked at, handlers run, and what is different is described, laid out and put in the order of painting.
+TEST_F(UITimes, WhatThePlayerDoes) {
+    data("collection");
+    data("tree");
+    data("relics");
+    const auto key = [](std::string_view name) {
+        press(name);
+        release(name);
+        turn();
+    };
+    const auto move_to = [](vec2f place) {
+        push({.type = input::EventType::CURSOR, .source = input::Source::MOUSE, .cursor = place * UI::i().pixels(), .value = {1.0F, 0.0F}});
+        turn();
+    };
+    for (const auto* page : {"test/collection", "test/tree", "test/relics"}) {
+        test_->screens_.clear();
+        test_->open(page);
+        fmt::print("{}, {} elements\n", page, UI::i().tree_.count());
+        measure("nothing", 300, [] { turn(); });
+        measure("the mouse moves", 300, [&] { move_to({500.0F + as<f32>(++round_ % 400), 400.0F + as<f32>(round_ % 200)}); });
+        measure(
+            "the wheel turns, and everything glides", 300, [&] { test_->mouse_ = {600.0F, 500.0F}; },
+            [&] {
+                push({.type = input::EventType::AXIS, .source = input::Source::WHEEL, .value = {++round_ % 20 < 10 ? 1.0F : -1.0F, 0.0F}});
+                turn();
+            });
+        measure("a direction key", 300, [&] { key(++round_ % 40 < 20 ? "down" : "up"); });
+        test_->wait(1.0F);
+        EXPECT_EQ(messages(), "");
+    }
+    const vec2f from = ui::boxOf(UI::i().tree_, TestUI::find("list/tier 1/2/1"), UI::i().screen()).middle();
+    move_to(from);
+    press("mouse_left");
+    turn();
+    measure("a relic is carried over the box", 300, [&] { move_to({500.0F + as<f32>(++round_ * 23 % 400), 300.0F + as<f32>(round_ * 17 % 300)}); });
+    EXPECT_TRUE(lua::toString(*test_->lua().run("return live.drag")) != "false") << "it is not carried";
+    release("mouse_left");
+    turn();
+}
+
 TEST_F(UITimes, ALargePage) {
     for (const auto* page : {"bench/rows", "bench/page"}) {
         fmt::print("{}\n", page);

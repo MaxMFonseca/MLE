@@ -8,7 +8,13 @@ return ui.component({ text = false, value = ui.needed, on_change = ui.needed, mi
 
 	if o.list then
 		accept = function() self.open = true end
-		step = function(by) o.on_change(o.list[math.clamp((table.find(o.list, value) or 1) + by, 1, #o.list)], true) end
+		step = function(by)
+			local place = table.find(o.list, value)
+			if not place then -- nobody knows what is beside it
+				return accept()
+			end
+			o.on_change(o.list[math.clamp(place + by, 1, #o.list)], true)
+		end
 	elseif type(value) == "boolean" then
 		accept = function() o.on_change(not value, true) end
 		step = accept
@@ -17,7 +23,7 @@ return ui.component({ text = false, value = ui.needed, on_change = ui.needed, mi
 		accept = function() end -- so that it can be chosen
 		step = function(by) set(value + by * o.step, true) end
 		slide = function(share, done) set(o.min + (o.max - o.min) * share, done) end
-		part = (value - o.min) / (o.max - o.min)
+		part = o.max > o.min and (value - o.min) / (o.max - o.min) or 0
 	end
 
 	return {

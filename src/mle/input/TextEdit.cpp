@@ -159,10 +159,6 @@ usize next(std::string_view text, usize position) {
     return boundaryFrom(text, position + 1);
 }
 
-usize previous(std::string_view text, usize position) {
-    return position == 0 ? 0 : boundaryUpTo(text, position - 1);
-}
-
 /// A double click between two kinds means the last one of them.
 enum class CharKind : u8 { SPACE, SIGN, WORD };
 
@@ -213,15 +209,18 @@ bool isForTyping(Source source) {
     return (code <= SDL_SCANCODE_CAPSLOCK && code != SDL_SCANCODE_TAB) || code == SDL_SCANCODE_NUMLOCKCLEAR || code == SDL_SCANCODE_NONUSBACKSLASH ||
            (code >= SDL_SCANCODE_INTERNATIONAL1 && code <= SDL_SCANCODE_LANG9);
 }
+}  // namespace
 
-/// Without Num Lock the keypad has arrows and more.
 Source withoutNumLock(const Event& event) {
     constexpr std::array KEYS = {Source::END,  Source::DOWN, Source::NONE, Source::LEFT, Source::NONE, Source::RIGHT,
                                  Source::HOME, Source::UP,   Source::NONE, Source::NONE, Source::DEL};
     const u32 i = std::to_underlying(event.source) - std::to_underlying(Source::KP_1);
     return event.letter == 0 && i < KEYS.size() && KEYS.at(i) != Source::NONE ? KEYS.at(i) : event.source;
 }
-}  // namespace
+
+usize previous(std::string_view text, usize position) {
+    return position == 0 ? 0 : boundaryUpTo(text, position - 1);
+}
 
 Reaction TextEdit::handle(const Event& event) {
     switch (event.type) {

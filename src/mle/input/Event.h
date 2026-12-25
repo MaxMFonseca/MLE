@@ -17,7 +17,7 @@ MLE_FLAGS_END(KeyMod);
 enum class EventType : u8 {
     PRESS,        ///< A key or button went down.
     REPEAT,       ///< The system repeats a key that is held, for text fields.
-    RELEASE,      ///< Without a source: everything is released, for example because another window has the focus.
+    RELEASE,      ///< Without a source: everything is released, for example because another window has the focus. Those of what was held come next.
     AXIS,         ///< A stick or trigger has another value, or the wheel was turned.
     CURSOR,       ///< The mouse was moved.
     TEXT,         ///< Text was typed. Its keys come as events of their own.

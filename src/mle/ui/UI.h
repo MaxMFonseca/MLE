@@ -3,20 +3,28 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include "Field.h"
 #include "Fonts.h"
 #include "Images.h"
 #include "Keys.h"
 #include "Layout.h"
 #include "LuaCore.h"
+#include "Pointing.h"
+#include "Scrolling.h"
+#include "Stage.h"
+#include "Tooltip.h"
 #include "Tree.h"
+#include "View.h"
 #include "mle/core/CVar.h"
 #include "mle/core/ConCmd.h"
 #include "mle/core/Consts.h"
 #include "mle/core/Service.h"
+#include "mle/input/Event.h"
 #include "mle/lua/TableWriter.h"
 #include "mle/math/Types.h"
 #include "mle/utils/Types.h"
@@ -61,7 +69,7 @@ class ScreenHnd final {
 };
 }  // namespace ui
 
-/// The screens of a game. A screen is a Lua function that returns a table. Belongs to the main thread.
+/// The screens of a game. A screen is a Lua function that returns a table, see docs/ui.md. Belongs to the main thread.
 ///
 /// main_menu_ = UI::i().open("ui/main_menu");
 /// UI::i().set("gold", gold);  // Lua reads it as live.gold
@@ -92,11 +100,19 @@ class UI final {
         }
     }
 
-    // For the main loop
+    /// An element with `view = name` for something that C++ draws, and what the player does with it. Changes in every turn. nullptr when it cannot
+    /// be seen, then nobody has to draw it.
+    [[nodiscard]] const ui::View* view(std::string_view name) { return views_.find(name, *core_); }
+
+    // For the main loop, in this order
     /// The size of the window in pixels, and how much larger than usual the system wants text to be.
     void resize(vec2u window, f32 desktop_scale);
-    /// After the game has set its data. dt: seconds
+    /// Between Input::begin() and update(), and after the terminal. What the player does with the UI is consumed, so the game does not get it.
+    void handle(std::span<input::Event> events);
+    /// After the game has set its data, and after Input::end(). dt: seconds
     void update(f32 dt);
+    /// Something moves, so there should be an update for every picture of the screen.
+    [[nodiscard]] bool moving() const;
     /// Everything is described and read again, because files have changed. State and places in scroll areas stay.
     void runAll();
 
@@ -107,9 +123,17 @@ class UI final {
     void close(const std::string& module, u32 opened);
     lua::Record& recordOf(std::string_view name);
 
-    /// How many units the screen has. One is a pixel when it has 1920 x 1080.
-    [[nodiscard]] vec2f screen() const;
+    /// How many pixels a unit has. One when the window has 1920 x 1080
+    [[nodiscard]] f32 pixels() const;
+    [[nodiscard]] vec2f screen() const { return vec2f{window_} / pixels(); }  ///< In units
     void layOut();
+    /// Returns whether something looks different.
+    bool paint(f32 dt);
+    /// A press has to find what is there now, and not what was there when the last picture was painted.
+    void refresh();
+    void updateTrial(f32 dt);
+    /// Nothing moves except a `loop`, and everything can be pressed.
+    [[nodiscard]] bool isAtRest() const;
     void readTheme();
     void readLanguages();
     void printLive();
@@ -135,8 +159,15 @@ class UI final {
     ui::Images images_;
     ui::Tree tree_;
     ui::Layout layout_{tree_, fonts_, images_};
+    ui::Stage stage_{tree_};
+    ui::Scrolling scrolling_{tree_};
+    ui::Views views_{tree_};
     std::unique_ptr<ui::Keys> keys_;
     std::unique_ptr<ui::LuaCore> core_;
+    std::unique_ptr<ui::Field> field_;
+    std::unique_ptr<ui::Pointing> pointing_;
+    std::unique_ptr<ui::Tooltip> tooltip_;
+    u32 labels_version_ = 0;                                   // Of Input
     std::map<std::string, lua::Record, std::less<>> records_;  // For set()
 };
 }  // namespace mle

@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "Tree.h"
 #include "mle/core/Result.h"
 #include "mle/lua/Fn.h"
 #include "mle/lua/Lua.h"
@@ -18,7 +19,6 @@
 
 namespace mle::ui {
 class Keys;
-class Tree;
 
 /// The half of the UI that is written in Lua: Core.lua. It runs the components of the game, and calls the functions below for every element
 /// that is new, different or gone.
@@ -44,6 +44,14 @@ class LuaCore final {
         return lua::Fn{core_.raw_get<sol::object>(function.text)}.call<R>(std::forward<Args>(args)...);
     }
 
+    /// Calls a handler of an element. Everything can be another one after that. Returns false when the element is gone or has no such handler.
+    template <typename... Args>
+    bool send(Id id, std::string_view key, Args&&... args) {
+        return call<bool>("send", id.node, id.birth, key, std::forward<Args>(args)...).value_or(false);
+    }
+    /// The same for an entry of on_action
+    bool action(Id id, std::string_view name) { return call<bool>("action", id.node, id.birth, name).value_or(false); }
+
     /// Scripts can read this value as live.<name>.
     void set(std::string_view name, lua::Record& record);
 
@@ -60,6 +68,7 @@ class LuaCore final {
     static int apply(lua_State* L);
     static int order(lua_State* L);
     static int remove(lua_State* L);
+    static int raise(lua_State* L);
     static int report(lua_State* L);
     static int loading(lua_State* L);
     static int require(lua_State* L);

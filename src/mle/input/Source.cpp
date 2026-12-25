@@ -230,4 +230,12 @@ std::string label(Source source, SDL_GamepadType pad) {
     const std::string text = name(source);
     return isPad(source) ? padLabel(std::string_view{text}.substr(PAD_PREFIX.size()), pad) : title(text);
 }
+
+std::string_view padKind(SDL_GamepadType pad) {
+    const auto column = padColumn(pad);
+    if (column == &PadLabel::ps3 || column == &PadLabel::ps4 || column == &PadLabel::ps5) {
+        return "playstation";
+    }
+    return column == &PadLabel::nintendo_switch || column == &PadLabel::gamecube ? "nintendo" : "xbox";
+}
 }  // namespace mle::input

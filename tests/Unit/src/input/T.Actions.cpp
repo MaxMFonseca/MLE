@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <string>
 #include <vector>
@@ -297,6 +298,40 @@ TEST_F(ActionRulesTest, TheEngineComesFirstEverywhere) {
 }
 
 // Rule 4
+
+TEST_F(ActionRulesTest, AnEventIsForAnActionAlsoWhenItsContextIsCovered) {
+    const ContextHnd menu = Input::i().pushContext("menu", Context::EXCLUSIVE);
+    const auto is_for = [](std::string_view action) {
+        Input::i().begin();
+        const auto ret = std::ranges::any_of(Input::i().events(), [&](const Event& event) { return Input::i().isFor(event, action); });
+        Input::i().update(DT);
+        return ret;
+    };
+    press("space");
+    EXPECT_TRUE(is_for("game.dash"));
+    EXPECT_FALSE(is_for("game.dash")) << "it is only held now";
+    release("space");
+    EXPECT_FALSE(is_for("game.dash"));
+    tap("space");
+    EXPECT_FALSE(is_for("game.fire"));
+    tap("s", CTRL);
+    EXPECT_TRUE(is_for("game.save"));
+    tap("s", CTRL | SHIFT);
+    EXPECT_FALSE(is_for("game.save")) << "that is save_all";
+    tap("s");
+    EXPECT_FALSE(is_for("game.move")) << "no button";
+
+    // The wheel, sticks and triggers are buttons too.
+    axis("pad:rt", {1.0F, 0.0F});
+    EXPECT_TRUE(is_for("game.fire"));
+    axis("pad:rt", {0.9F, 0.0F});
+    EXPECT_FALSE(is_for("game.fire"));
+    axis("wheel", {1.0F, 0.0F});
+    EXPECT_TRUE(is_for("game.jump"));
+    tap("space");
+    EXPECT_FALSE(is_for("game.jmup"));
+    EXPECT_EQ(takeError(), "there is no action \"game.jmup\", did you mean \"game.jump\"?");
+}
 
 TEST_F(ActionRulesTest, WhatHasLostItsContextHasToBePressedAgain) {
     press("space");

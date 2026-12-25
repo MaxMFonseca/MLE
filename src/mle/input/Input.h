@@ -90,7 +90,13 @@ class Input final {
         MLE_ASSERT_THREAD(MAIN);
         return actions_.get(name);
     }
-    /// The actions of a context work as long as somebody has its handle. The new one is above all others. Only "engine" is always there.
+    /// Empty when there is this action, otherwise a message that says which name could be meant.
+    [[nodiscard]] std::string whyMissing(std::string_view action) const { return actions_.whyMissing(action); }
+    /// Whether this one of events() presses a button of this action, also when no context has it at the moment. For a page that is closed with the
+    /// key that has opened it.
+    [[nodiscard]] bool isFor(const input::Event& event, std::string_view action);
+    /// The actions of a context work as long as somebody has its handle. The new one is above all others, but "ui" stays
+    /// above those of the game while a page is open. Only "engine" is always there.
     [[nodiscard]] input::ContextHnd pushContext(std::string_view name, input::Context kind = input::Context::SHARED);
 
     // For a screen where the player can change keys. Each action is also a CVar: input.game.dash
@@ -102,6 +108,8 @@ class Input final {
     void capture(CaptureFn callback);
     /// An action has up to 8 bindings, and the first slot is 0. The binding "none" empties a slot.
     Result rebind(std::string_view action, usize slot, std::string_view binding) { return actions_.rebind(action, slot, binding); }
+    /// The same for the first slot of its device: the gamepad, or keyboard and mouse.
+    Result rebind(std::string_view action, std::string_view binding);
     /// Back to what the file says.
     Result reset(std::string_view action) { return actions_.reset(action); }
     /// Other actions of the same context with the same binding.
@@ -111,6 +119,8 @@ class Input final {
     [[nodiscard]] std::string label(input::Source source) const { return input::label(source, pad_type_); }
     /// The first binding for the device that was used last: "Space" or "A"
     [[nodiscard]] std::string label(std::string_view action);
+    /// The first key or button of the same binding, for a picture of it. NONE when it has no binding.
+    [[nodiscard]] input::Source source(std::string_view action);
     /// Of every slot.
     [[nodiscard]] std::vector<std::string> labels(std::string_view action);
     /// What is in every slot, as rebind() takes it: "w a s d", "pad:a" or "none"
@@ -122,6 +132,8 @@ class Input final {
     /// For the window: the keyboard has another layout, or the gamepad in use is another one.
     void changeLabels(SDL_GamepadType pad_type);
     [[nodiscard]] SDL_GamepadType padType() const { return pad_type_; }
+    /// Whose pictures fit to the gamepad: "xbox", "playstation" or "nintendo".
+    [[nodiscard]] std::string_view padKind() const { return input::padKind(pad_type_); }
 
     // Recordings are in the folder `recordings` of the user.
 
@@ -160,6 +172,8 @@ class Input final {
     void releaseAll();
     void endEvents();
     void useGamepad(bool gamepad);
+    /// The first one for the device that was used last, or the first one at all.
+    [[nodiscard]] input::Binding bindingInUse(std::string_view action);
 
     [[nodiscard]] const Held* find(input::Source source, bool is_position) const;
     [[nodiscard]] bool consumed(const Held& held) const { return held.event == EARLIER ? held.consumed : events_[held.event].consumed; }

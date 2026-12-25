@@ -2,7 +2,7 @@
 local button = require("mle/ui/button")
 
 return ui.component({ list = ui.needed, value = ui.needed, text_of = tostring, on_change = ui.needed }, function(o)
-	local function turn(step) o.on_change(o.list[(table.find(o.list, o.value) - 1 + step) % #o.list + 1]) end
+	local function turn(step) o.on_change(o.list[((table.find(o.list, o.value) or 1) - 1 + step) % #o.list + 1]) end
 	return {
 		dir = "row", gap = 8,
 		on_action = { ["ui.previous_tab"] = function() turn(-1) end, ["ui.next_tab"] = function() turn(1) end },

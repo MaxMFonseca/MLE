@@ -19,6 +19,7 @@ namespace mle::input {
 namespace {
 /// Always active, and above all others, so that the terminal opens everywhere.
 constexpr std::string_view ENGINE = "engine";
+constexpr std::string_view UI = "ui";
 constexpr usize MAX_SLOTS = 8;
 
 std::string_view contextOf(std::string_view action) {
@@ -201,14 +202,7 @@ Actions::Entry& Actions::find(std::string_view name) {
     }
     Entry& entry = *it->second;
     if (!entry.var && !std::exchange(entry.reported, true)) {
-        std::vector<std::string> names;
-        for (const auto& [other, known] : entries_) {
-            if (known->var) {
-                names.push_back(other);
-            }
-        }
-        const auto match = closestMatch(name, names);
-        const auto text = fmt::format("there is no action \"{}\"{}", name, match.empty() ? "" : fmt::format(", did you mean \"{}\"?", match));
+        const auto text = whyMissing(name);
         if (lua_ != nullptr) {
             lua_->reportError(lua_->currentPlace().prefix() + text);
         } else {
@@ -216,6 +210,20 @@ Actions::Entry& Actions::find(std::string_view name) {
         }
     }
     return entry;
+}
+
+std::string Actions::whyMissing(std::string_view name) const {
+    std::vector<std::string> names;
+    for (const auto& [other, known] : entries_) {
+        if (known->var) {
+            names.push_back(other);
+        }
+    }
+    if (std::ranges::contains(names, name)) {
+        return "";
+    }
+    const auto match = closestMatch(name, names);
+    return fmt::format("there is no action \"{}\"{}", name, match.empty() ? "" : fmt::format(", did you mean \"{}\"?", match));
 }
 
 const Action& Actions::get(std::string_view name) {
@@ -270,11 +278,27 @@ std::vector<std::string> Actions::conflicts(std::string_view name) {
     std::vector<std::string> ret;
     for (const auto& [other, entry] : entries_) {
         const auto collides = [&](const Way& way) { return std::ranges::any_of(mine, [&](const Binding& b) { return is_same(b, way.binding); }); };
-        if (other != name && contextOf(other) == contextOf(name) && std::ranges::any_of(entry->ways, collides)) {
+        const bool is_near = contextOf(other) == contextOf(name) || contextOf(other) == ENGINE;  // Which takes its keys from everybody.
+        if (other != name && is_near && std::ranges::any_of(entry->ways, collides)) {
             ret.push_back(other);
         }
     }
     return ret;
+}
+
+bool Actions::isFor(Source source, KeyModFlags held, std::string_view name) {
+    const auto most_mods = [&](const Entry& entry) {
+        i32 most = -1;
+        for (const Way& way : entry.ways) {
+            most = way.bitOf(source) != 0 && held.all(way.binding.mods) ? std::max(most, count(way.binding.mods)) : most;
+        }
+        return most;
+    };
+    const Entry& entry = find(name);
+    const i32 mine = entry.isButton() ? most_mods(entry) : -1;
+    return mine >= 0 && std::ranges::all_of(entries_, [&](const auto& item) {
+               return contextOf(item.first) != contextOf(name) || most_mods(*item.second) <= mine;  // Ctrl+S is no S for the others.
+           });
 }
 
 void Actions::bind(Entry& entry, const std::vector<Binding>& bindings) {
@@ -291,7 +315,11 @@ u32 Actions::push(std::string_view context, Context kind) {
     if (std::ranges::none_of(entries_, [context](const auto& item) { return item.second->var && contextOf(item.first) == context; })) {
         MLE_E("There are no actions for the context \"{}\"", context);
     }
-    pushed_.push_back({.id = ++last_id, .context = std::string{context}, .kind = kind});
+    auto place = pushed_.end();
+    while (context != UI && place != pushed_.begin() && std::prev(place)->context == UI) {
+        --place;  // A page is open, and the game starts something behind it.
+    }
+    pushed_.insert(place, {.id = ++last_id, .context = std::string{context}, .kind = kind});
     arrange();
     return last_id;
 }

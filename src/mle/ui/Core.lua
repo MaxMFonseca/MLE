@@ -7,6 +7,7 @@
 --                                             { level, key, text, level, key, text, ... }
 --   order(parent, nodes, count)               the children of an element
 --   remove(node)
+--   raise(node)                               the screen of this element was opened again
 --   report(path, text, functions, table, key, birth)
 --                                             a mistake. It is in the line that runs right now, or where one of these functions has written the
 --                                             key into the table. birth: of its element, which tells the same mistake only once
@@ -41,6 +42,7 @@ local checking = false -- in core.check()
 local marked = {} -- spots whose component has to run again
 local spot_of = {} -- by the number of the element
 local births = 0
+local runs = 0 -- of all components
 
 local describe, report, path
 
@@ -561,6 +563,7 @@ local function clear(spot)
 end
 
 local nodes = {} -- used again and again
+local tip -- the spot of the tooltip, see core.tooltip()
 
 local function order(spot) -- tells C++ which children there are now
 	local count, seen = 0, {}
@@ -575,6 +578,11 @@ local function order(spot) -- tells C++ which children there are now
 			count = count + 1
 			nodes[count] = node
 		end
+	end
+	local tooltip = spot == tip.parent and node_of(tip)
+	if tooltip then
+		count = count + 1
+		nodes[count] = tooltip
 	end
 	cpp.order(spot.node, nodes, count)
 	spot.reorder = false
@@ -801,6 +809,7 @@ end
 local function run(spot)
 	local kind, before = spot.kind, current
 	spot.dirty, spot.runs = false, (spot.runs or 0) + 1
+	runs = runs + 1
 	current = spot
 	local ok, count, result = results(xpcall(kind.fn, cpp.add_traceback, spot.options))
 	if ok and count == 0 then
@@ -863,10 +872,10 @@ local function refresh(spot)
 	end
 end
 
--- Calls fn(spot). When a script breaks something in here, like with __eq, everything else goes on.
-local function protected(fn, spot)
+-- Calls fn(spot), or fn(value) for what is at this spot. When a script breaks something in here, like with __eq, everything else goes on.
+local function protected(fn, spot, value)
 	local before = current
-	local ok, problem = xpcall(fn, cpp.add_traceback, spot)
+	local ok, problem = xpcall(fn, cpp.add_traceback, value == nil and spot or value)
 	if not ok then
 		current = before
 		cpp.report(path(spot), problem)
@@ -877,10 +886,10 @@ local function by_depth(a, b)
 	return a.depth < b.depth or a.depth == b.depth and a.birth < b.birth
 end
 
--- After the game has set its data, and before every handler
+-- After the game has set its data, and before every handler. Returns another number whenever a component has run since the last time.
 function core.update()
 	if not marked[1] then
-		return
+		return runs
 	end
 	local list = marked
 	marked = {}
@@ -891,6 +900,7 @@ function core.update()
 			protected(refresh, spot)
 		end
 	end
+	return runs
 end
 
 -- Data of the game -------------------------------------------------------------------------------------------------------------------------
@@ -1108,6 +1118,12 @@ end
 local root = new_spot(nil, "screen")
 root.node, root.element = 0, {}
 spot_of[0] = root
+tip = new_spot(root, "tooltip", "tooltip")
+
+local function describe_tip(value)
+	too_deep = false
+	describe(tip, value)
+end
 
 local function show(spot)
 	local screen = cpp.require(spot.key)
@@ -1141,7 +1157,8 @@ end
 function core.open(name, options)
 	not_while_describing("ui.open is called")
 	local spot, place = find_screen(name)
-	if spot then
+	local is_open = spot ~= nil
+	if is_open then
 		remove(root, place)
 	else
 		spot = new_spot(root, name, name)
@@ -1150,6 +1167,9 @@ function core.open(name, options)
 	spot.given, spot.opened = options, births
 	root[#root + 1], root.reorder = spot, true
 	protected(show, spot)
+	if is_open and node_of(spot) then
+		cpp.raise(node_of(spot))
+	end
 	return spot.opened
 end
 
@@ -1211,11 +1231,19 @@ function core.run_all()
 	for _, spot in ipairs({ unpack(root) }) do -- the others get their component from the one around them, which can be a new one now
 		protected(show, spot)
 	end
+	if checking and tip.kind then
+		protected(describe_tip, tip, tip.options)
+	else
+		clear(tip) -- C++ asks for it again, and then it is a new one with everything that is new.
+	end
 	everything = false
 end
 
 -- In development builds once per second: does the screen show what the components say now?
 function core.check()
+	for name in next, cvar_readers do -- C++ tells about them only once in each turn. One can be gone together with its part of the engine.
+		pcall(core.cvar_changed, name)
+	end
 	core.update()
 	checking = true
 	core.run_all()
@@ -1237,26 +1265,196 @@ local function value_of(spot, key)
 	return value
 end
 
+-- Runs fn as the handler of a spot. Everything can be gone after that, the spot too.
+local function handle(spot, key, fn, ...)
+	local before, way = handling, path(spot)
+	handling = spot
+	local ok, result = xpcall(fn, cpp.add_traceback, ...)
+	handling = before
+	if not ok then
+		cpp.report(way, result, { fn }, nil, key)
+	end
+	mark_readers(asked)
+	return ok and result
+end
+
+local function spot_at(node, birth) -- nil when it is gone
+	local spot = spot_of[node]
+	return spot and spot.birth == birth and spot or nil
+end
+
 -- Calls a handler of an element that was born then. Returns whether it is still there and has one.
 function core.send(node, birth, key, ...)
 	core.update()
-	local spot = spot_of[node]
-	local fn = spot and spot.birth == birth and value_of(spot, key)
+	local spot = spot_at(node, birth)
+	local fn = spot and value_of(spot, key)
 	if type(fn) ~= "function" then
 		return false
 	end
-	local before, way = handling, path(spot) -- the handler may take the element away
-	handling = spot
-	local ok, problem = xpcall(fn, cpp.add_traceback, ...)
-	handling = before
-	if not ok then
-		cpp.report(way, problem, { fn }, nil, key)
-	end
-	mark_readers(asked)
+	handle(spot, key, fn, ...)
 	return true
 end
 
--- The number of an element, or -1. "option 2/name" is the name inside of option 2.
+local hovered = false -- { spot =, birth =, fn = }: who has got on_hover(true)
+
+function core.hover(node, birth)
+	core.update()
+	local spot = spot_at(node, birth)
+	local fn = spot and value_of(spot, "on_hover")
+	if type(fn) == "function" then
+		hovered = { spot = spot, birth = birth, fn = fn }
+		handle(spot, "on_hover", fn, true)
+	end
+end
+
+-- False always follows, also when the element is gone or has no on_hover any more.
+function core.unhover()
+	core.update()
+	local spot, birth, fn = hovered and hovered.spot, hovered and hovered.birth, hovered and hovered.fn
+	hovered = false
+	if spot then
+		local newest = spot.birth == birth and spot.element and value_of(spot, "on_hover")
+		handle(spot, "on_hover", type(newest) == "function" and newest or fn, false)
+	end
+end
+
+-- Actions ----------------------------------------------------------------------------------------------------------------------------------
+
+-- Calls fn(on_action) for an element and for every component around it that was given one, from the inside to the outside.
+local function each_on_action(spot, fn)
+	local own, up = spot.element.on_action, spot.parent
+	if type(own) == "table" then
+		fn(own)
+	end
+	while up and up.kind do
+		local given = up.kind.declared.on_action == nil and rawget(up.options, "on_action")
+		if type(given) == "table" then
+			fn(given)
+		end
+		up = up.parent
+	end
+end
+
+-- on_action is asked entry by entry, the outermost one counts. Returns whether somebody wants this action.
+function core.action(node, birth, name)
+	core.update()
+	local spot, found = spot_at(node, birth), nil
+	if spot then
+		each_on_action(spot, function(on_action)
+			found = on_action[name] or found
+		end)
+	end
+	if type(found) ~= "function" then
+		return false
+	end
+	handle(spot, name, found)
+	return true
+end
+
+-- The names of the actions that an element wants and that do not belong to the UI
+function core.actions_of_game(node, birth)
+	local spot, names, seen = spot_at(node, birth), {}, {}
+	if spot then
+		each_on_action(spot, function(on_action)
+			for name, fn in next, on_action do
+				if fn and type(name) == "string" and not seen[name] and name:sub(1, 3) ~= "ui." then
+					seen[name] = true
+					names[#names + 1] = name
+				end
+			end
+		end)
+	end
+	sort(names)
+	return names
+end
+
+-- Tooltips ---------------------------------------------------------------------------------------------------------------------------------
+
+local tip_owner, tip_birth = nil, nil -- whose function describes the tooltip
+
+-- Shows the tooltip of an element, or its own text when that was cut. Without an element it goes away. Returns its number, or -1.
+function core.tooltip(node, birth, is_cut)
+	local spot = node and spot_at(node, birth)
+	local value = spot and value_of(spot, is_cut and "text" or "tooltip")
+	if type(value) ~= "function" then
+		tip_owner = nil
+		local box = value and cpp.require("mle/ui/tooltip")
+		protected(describe_tip, tip, kind_of(box) and box({ text = value }) or false)
+	elseif tip.kind and tip_owner == spot and tip_birth == birth then -- its component has made it anew, but it is the same tooltip
+		if tip.kind.fn ~= value then
+			tip.kind.fn = value
+			protected(run, tip)
+		end
+	else
+		tip_owner, tip_birth = spot, birth
+		protected(describe_tip, tip, new_component("tooltip", {}, value)({}))
+	end
+	if root.reorder then
+		order(root)
+	end
+	return node_of(tip) or -1
+end
+
+function core.tooltip_node()
+	return node_of(tip) or -1
+end
+
+-- Drag and drop ----------------------------------------------------------------------------------------------------------------------------
+
+local last_drop = nil
+local over_spot, over_birth = nil, nil -- the place in live.drag
+change("drag", false, "C++")
+
+-- live.drag: what hangs at the cursor, over which place, and whether it can lie there. Without an element it is false.
+function core.drag(node, birth, place, place_birth, ok)
+	local spot, over = node and spot_at(node, birth), place and spot_at(place, place_birth)
+	local item, drop, old = spot and value_of(spot, "drag"), over and value_of(over, "drop") or false, values.drag
+	local is_there = over_spot == over and over_birth == place_birth
+	over_spot, over_birth = over, place_birth
+	if spot and old and is_there and old.ok == ok and same(old.item, item, 0) and same(old.over, drop, 0) then
+		return -- it comes often, and an element that makes its `drag` anew in every run would run for ever
+	end
+	change("drag", spot and { item = item, over = drop, ok = ok } or false, "C++")
+end
+
+-- holder: the element whose `accepts` is asked
+function core.accepts(node, birth, place, place_birth, holder, holder_birth)
+	local spot, over, asks = spot_at(node, birth), spot_at(place, place_birth), spot_at(holder, holder_birth)
+	local fn = asks and value_of(asks, "accepts")
+	if not spot or not over or type(fn) ~= "function" then
+		return false
+	end
+	local ok, result = xpcall(fn, cpp.add_traceback, value_of(spot, "drag"), value_of(over, "drop"))
+	if not ok then
+		cpp.report(path(asks), result, { fn }, nil, "accepts")
+	end
+	return ok and result and true or false
+end
+
+-- holder: the element whose `on_drop` is called
+function core.drop(node, birth, place, place_birth, holder, holder_birth)
+	local spot, over = spot_at(node, birth), spot_at(place, place_birth)
+	if spot and over then
+		last_drop = value_of(spot, "drag")
+		core.send(holder, holder_birth, "on_drop", last_drop, value_of(over, "drop"))
+	end
+end
+
+-- Whether this element is what was put down last. It can be a new one, then its item has the same id.
+function core.dropped(node, birth)
+	local spot = spot_at(node, birth)
+	local item = spot and value_of(spot, "drag")
+	return item ~= nil and item ~= false and (item == last_drop or id_of(item) ~= nil and id_of(item) == id_of(last_drop))
+end
+
+-- For C++ ----------------------------------------------------------------------------------------------------------------------------------
+
+function core.view_data(node, birth)
+	local spot = spot_at(node, birth)
+	return spot and value_of(spot, "view_data") or nil
+end
+
+-- The number of an element, or -1. "option 2/name" is the name inside of option 2, and "options/2" the second child when it has no name.
 function core.find(name)
 	local function search_in(spot, wanted)
 		if tostring(name_of(spot)) == wanted then
@@ -1270,10 +1468,11 @@ function core.find(name)
 	end
 	local found = root
 	for wanted in name:gmatch("[^/]+") do
-		local inside = nil
+		local inside = found == root and tip.kind and search_in(tip, wanted) or nil
 		for i = 1, #found do
 			inside = inside or search_in(found[i], wanted)
 		end
+		inside = inside or found ~= root and found[tonumber(wanted)]
 		while inside and inside.inner do
 			inside = inside.inner
 		end
@@ -1283,6 +1482,22 @@ function core.find(name)
 		found = inside
 	end
 	return found.node
+end
+
+-- What somebody has called an element: when a component has made it, that is the name that the component was given. Without one its number
+function core.name(node)
+	local spot = spot_of[node]
+	local found = spot and name_of(spot)
+	while spot and spot.parent and spot.parent.kind do
+		spot = spot.parent
+		if spot.parent ~= root or not found then -- a screen only has the name of its file
+			found = name_of(spot) or found
+		end
+	end
+	for i = 1, not found and spot and spot.parent and #spot.parent or 0 do
+		found = spot.parent[i] == spot and i or found
+	end
+	return tostring(found or "")
 end
 
 function core.path(node)

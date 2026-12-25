@@ -165,7 +165,7 @@ TEST_F(MessagesTest, WhatAComponentCanReturn) {
 
 TEST_F(MessagesTest, State) {
     const std::string set = "local self = ui.state{ open = false } ";
-    EXPECT_EQ(messagesOf(set + "return { name = \"x\", on_click = function() self.open = nil end }"), "");
+    EXPECT_EQ(messagesOf(set + "return { name = \"x\", width = 20, height = 20, on_click = function() self.open = nil end }"), "");
     test_->click("x");
     EXPECT_EQ(takeMessages(), "test/page1.lua:2: test/page1 > x: on_click: \"open\" cannot become nil, use false\n");
     EXPECT_EQ(messagesOf(set + "self.open = true return {}"), "page.lua:2: page: \"open\" is changed while the screen is described. Do that in a handler\n");
@@ -211,6 +211,12 @@ TEST_F(MessagesTest, ComponentsAndScreens) {
     EXPECT_EQ(takeMessages(), "console:1: there is no ui.opne, only: close, component, each, needed, open, patch, plain, state\n");
     eval("ui.open(5) return 0");
     EXPECT_EQ(takeMessages(), "console:1: ui.open needs the name of a file, like ui.open(\"ui/pause\"), and behind it maybe options in braces\n");
+}
+
+TEST_F(MessagesTest, NamesOfActions) {
+    EXPECT_EQ(messagesOf("return { width = 9, on_action = { [\"ui.nxt_tab\"] = print } }"),
+              "page.lua:2: page: there is no action \"ui.nxt_tab\", did you mean \"ui.next_tab\"?\n");
+    EXPECT_EQ(messagesOf("return { text = \"<key:ui.acept>\" }"), "page.lua:2: page: there is no action \"ui.acept\", did you mean \"ui.accept\"?\n");
 }
 
 TEST_F(MessagesTest, Texts) {
@@ -268,7 +274,7 @@ TEST_F(MessagesTest, OneBrokenScreenLeavesTheOthers) {
 TEST_F(MessagesTest, WhatACoroutineAndAComponentCannotDo) {
     write("test/other.lua", "return ui.component(function() return { name = \"other\" } end)");
     screen(
-        "return ui.component(function() return { name = \"x\", on_click = function()\n"
+        "return ui.component(function() return { name = \"x\", width = 20, height = 20, on_click = function()\n"
         "coroutine.wrap(function()\nui.open(\"test/other\") end)() end } end)");
     test_->click("x");
     EXPECT_EQ(takeMessages(),

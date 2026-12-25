@@ -165,7 +165,7 @@ TEST_F(LayoutTest, WhatIsModalStaysOnTheScreen) {
         {"on the other side when there is no room",
          R"({ { at = { 965, 10 }, width = 50, height = 20, { modal = true, at = "right_of", width = 100, height = 10 } } })", "a 940 0 50 20, b 840 0 100 10"},
         {"below too", R"({ { at = { 25, 580 }, width = 50, height = 20, { modal = true, at = "below", y = 4, width = "100%", height = 100 } } })",
-         "a 0 570 50 20, b 0 470 50 100"},
+         "a 0 570 50 20, b 0 466 50 100"},
         {"or pushed back", R"({ { at = { 1005, 20 }, width = 50, height = 20, { modal = true, at = "above", width = "100%", height = 50 } } })",
          "a 980 10 50 20, b 950 0 50 50"},
         {"everything else sticks out", R"({ { at = { 965, 10 }, width = 50, height = 20, { at = "right_of", width = 100, height = 10 } } })",

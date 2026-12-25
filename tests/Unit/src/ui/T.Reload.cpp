@@ -245,3 +245,88 @@ TEST_F(UIReloadTest, APatchNeverAddsUp) {
     }
     EXPECT_EQ(messages(), "");
 }
+
+// Files are loaded again while a player is in the middle of something.
+
+TEST_F(UIReloadTest, WhileAListIsScrolledAndSomethingIsChosen) {
+    startGame();
+    data("collection");
+    test_->open("test/collection");
+    for (int i = 0; i < 30; ++i) {
+        test_->press("ui.down");
+    }
+    const auto chosen = test_->pointed();
+    const auto list = UI::i().tree_[TestUI::find("list")].scrolled;
+    EXPECT_GT(list.y, 100.0F);
+    addTo("game/ui/lobby/collection.lua", "\n-- changed\n");
+    test_->wait(0.5F);
+    EXPECT_EQ(test_->pointed(), chosen);
+    EXPECT_EQ(UI::i().tree_[TestUI::find("list")].scrolled, list);
+    replace("game/ui/lobby/collection.lua", "local function row(entry)", "local function row(entry");
+    test_->press("ui.down");
+    EXPECT_NE(test_->pointed(), chosen) << "the last good version still works";
+    EXPECT_FALSE(messages().empty());
+}
+
+TEST_F(UIReloadTest, WhileASliderIsHeld) {
+    installMod("ana_gold");
+    openMenu();
+    test_->click("settings");
+    test_->click("audio");
+    test_->point("audio.volume.music/2");
+    press("mouse_left");
+    turn();
+    const auto value = eval("cvars['audio.volume.music']");
+    for (const auto* file : {"game/ui/settings_pages.lua", "user/mods/ana_gold/mle/ui/theme.patch.lua", "game/languages/en.lua"}) {
+        addTo(file, "\n-- changed\n");
+        EXPECT_EQ(eval("cvars['audio.volume.music']"), value) << file;
+    }
+    const vec2f place = test_->rect("audio.volume.music/2").pos() * UI::i().pixels();
+    push({.type = input::EventType::CURSOR, .source = input::Source::MOUSE, .cursor = place, .value = {-100, 0}});
+    turn();
+    EXPECT_EQ(eval("cvars['audio.volume.music']"), "0") << "the mouse still holds it";
+    release("mouse_left");
+    turn();
+    EXPECT_EQ(messages(), "");
+}
+
+TEST_F(UIReloadTest, WhileSomebodyWritesAndWhileSomethingIsCarried) {
+    startGame();
+    data("collection");
+    test_->open("test/collection");
+    test_->click("filter");
+    test_->type("gol");
+    addTo("game/ui/lobby/collection.lua", "\n-- changed\n");
+    test_->type("den");
+    EXPECT_EQ(test_->text("filter"), "golden");
+    test_->screens_.clear();
+
+    data("relics");
+    test_->open("test/relics");
+    test_->point("a");
+    press("mouse_left");
+    turn();
+    push({.type = input::EventType::CURSOR, .source = input::Source::MOUSE, .cursor = Input::i().cursor().pos + vec2f{64, 0}, .value = {64, 0}});
+    turn();
+    EXPECT_NE(eval("live.drag"), "false");
+    addTo("game/ui/lobby/relics.lua", "\n-- changed\n");
+    EXPECT_NE(eval("live.drag"), "false") << "it is still carried";
+    release("mouse_left");
+    turn();
+    EXPECT_EQ(eval("live.drag"), "false");
+    EXPECT_EQ(messages(), "");
+}
+
+TEST_F(UIReloadTest, NothingThatMovesBeginsAnew) {
+    startGame();
+    data("choice");
+    const auto choice = UI::i().open("ui/game/skill_choice");
+    turn(0.1F);
+    const f32 opacity = look("option 1").opacity;
+    EXPECT_LT(opacity, 1.0F);
+    addTo("game/ui/game/skill_choice.lua", "\n-- changed\n");
+    EXPECT_GT(look("option 1").opacity, opacity);
+    test_->wait(0.5F);
+    addTo("game/ui/game/skill_choice.lua", "\n-- changed\n");
+    EXPECT_EQ(look("option 1").opacity, 1.0F);
+}

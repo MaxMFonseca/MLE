@@ -233,6 +233,7 @@ void Layout::prepare(u32 n, f32 outside, bool is_first) {
             areas_.push_back(n);
         } else if (!node.is_at_beginning) {  // It was an area before.
             node.is_at_beginning = true;
+            node.zoom = 1.0F;
             node.content_begin = node.content_end = node.scrolled = vec2f{0.0F};
         }
     }
@@ -713,14 +714,15 @@ void Layout::measureArea(Node& area) const {
         area.content_end.y = std::max(area.content_end.y, place.padding.start.y + area.text.height() * area.font_size + place.padding.end.y);
     }
 
-    const vec2f half = is_free ? area.size * 0.5F : vec2f{0.0F};
-    if (std::exchange(area.is_at_beginning, false)) {
-        area.scrolled = is_free ? middle.value_or((area.content_begin + area.content_end) * 0.5F) - half : vec2f{0.0F};
+    const bool begins = std::exchange(area.is_at_beginning, false);
+    area.zoom = std::clamp(begins ? 1.0F : area.zoom, area.spec.zoom.x, area.spec.zoom.y);
+    if (begins) {
+        area.scrolled = is_free ? middle.value_or((area.content_begin + area.content_end) * 0.5F) - area.size * 0.5F / area.zoom : vec2f{0.0F};
     }
+    const vec2f begin = area.scrollBegin();
+    const vec2f end = area.scrollEnd();
     for (const int axis : {X, Y}) {
-        const f32 least = area.content_begin[axis] - half[axis];
-        const f32 most = std::max(least, area.content_end[axis] - area.size[axis] + half[axis]);
-        area.scrolled[axis] = area.scrolls(axis) ? std::clamp(area.scrolled[axis], least, most) : 0.0F;
+        area.scrolled[axis] = area.scrolls(axis) ? std::clamp(area.scrolled[axis], begin[axis], end[axis]) : 0.0F;
     }
 }
 }  // namespace mle::ui

@@ -10,6 +10,7 @@
 #include "EngineTest.h"
 #include "mle/client/Client.h"
 #include "mle/core/Allocations.h"
+#include "mle/core/Console.h"
 #include "mle/core/Profiler.h"
 #include "mle/input/Input.h"
 #include "mle/render/PacketQueue.h"
@@ -320,6 +321,7 @@ TEST_F(MainLoop, NeedsNoMemoryForAFrame) {
     }
     open({.draw = [numbers = std::vector<int>(1'000)](FramePacket& packet) { packet.reuse<std::vector<int>>() = numbers; }});
     Files::i().watch_->next = std::chrono::steady_clock::time_point::max();  // It starts a job now and then.
+    EXPECT_EQ(Console::i().run("ui.check false"), Result::OK);               // Only for whoever makes the game, once per second.
     frames(200);
     u32 allocations = 0;
     for (int i = 0; i < 100; ++i) {
@@ -329,4 +331,5 @@ TEST_F(MainLoop, NeedsNoMemoryForAFrame) {
         draw();
     }
     EXPECT_EQ(allocations, 0U);
+    EXPECT_EQ(Console::i().run("ui.check true"), Result::OK);
 }

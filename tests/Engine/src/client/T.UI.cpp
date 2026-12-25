@@ -1,11 +1,13 @@
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "../WindowTest.h"
 #include "mle/client/Client.h"
+#include "mle/input/Input.h"
 #include "mle/ui/Box.h"
 #include "mle/ui/TestUI.h"
 #include "mle/ui/UI.h"
@@ -75,8 +77,50 @@ class ScreenLayer final : public Layer {
     bool is_changed_ = false;
 };
 
+/// Somebody presses enter until a page notices.
+class PlayedLayer final : public Layer {
+  public:
+    explicit PlayedLayer(int& clicks) :
+        clicks_(clicks) {}
+
+    Result start() override {
+        std::filesystem::create_directories(file_.parent_path());
+        EXPECT_EQ(writeFileAtomic(file_, "return ui.component(function() return { modal = true, { text = \"Play\", on_click = G.play } } end)"), Result::OK);
+        Client::i().getGameLayerTable().set_function("play", [this] { ++clicks_; });
+        return Result::OK;
+    }
+
+    void stop() override { std::filesystem::remove_all(file_.parent_path()); }
+
+    void update(const FrameTime& /*time*/) override {
+        if (!screen_ && Files::i().has("test/play.lua")) {
+            screen_ = UI::i().open("test/play");
+        }
+        const bool down = ++updates_ % 2 == 0;
+        Input::i().push({.type = down ? input::EventType::PRESS : input::EventType::RELEASE, .source = input::Source::ENTER});
+        if (clicks_ > 0 || watch_.elapsedSec() > 20.0F) {
+            Client::i().requestStop();
+        }
+    }
+
+  private:
+    int& clicks_;
+    Path file_ = testDir() / "game/test/play.lua";
+    std::optional<ui::ScreenHnd> screen_;
+    Stopwatch watch_;
+    int updates_ = 0;
+};
+
 class RunningUI : public WindowTest {};
 }  // namespace
+
+TEST_F(RunningUI, APressReachesTheScreen) {
+    int clicks = 0;
+    Client::i().open(std::make_unique<PlayedLayer>(clicks));
+    Client::i().run();
+    EXPECT_EQ(clicks, 1);
+    closeLayers();
+}
 
 TEST_F(RunningUI, ShowsWhatTheGameSetsAndWhatItsFilesSay) {
     std::vector<std::string> seen;

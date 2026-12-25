@@ -107,7 +107,7 @@ TEST_F(InputTest, LosingTheFocusReleasesEverythingOnce) {
 
     Input::i().push({.type = EventType::RELEASE});
     release(W);  // SDL can still report it.
-    EXPECT_EQ(update(), "-w -mouse_left =pad:lstick");
+    EXPECT_EQ(update(), "-none -w -mouse_left =pad:lstick") << "the first one says that the player has not let go";
     EXPECT_FALSE(Input::i().held(Source::MOUSE_LEFT));
     EXPECT_EQ(Input::i().value(Source::PAD_LSTICK), vec2f{});
 
@@ -140,7 +140,7 @@ TEST_F(InputTest, OnlyWhatWasPressedIsRepeatedAndReleased) {
     press(Source::MOUSE_LEFT);
     Input::i().push({.type = EventType::RELEASE});
     Input::i().push({.type = EventType::RELEASE});
-    EXPECT_EQ(update(), "+mouse_left -mouse_left");
+    EXPECT_EQ(update(), "+mouse_left -none -mouse_left -none");
 }
 
 TEST_F(InputTest, SticksStayWhereTheyAre) {
@@ -173,16 +173,49 @@ TEST_F(InputTest, AConsumedStickCountsAgainWhenItMoves) {
 }
 
 TEST_F(InputTest, TheWheelCountsForOneUpdate) {
-    axis(Source::WHEEL, {1.0F, 0.0F});
-    axis(Source::WHEEL, {2.0F, 0.0F});
+    axis(Source::WHEEL, {3.0F, 0.0F});
     axis(Source::WHEEL_X, {-1.0F, 0.0F});
-    EXPECT_EQ(update(), "=wheel =wheel =wheel_x");
-    EXPECT_EQ(Input::i().value(Source::WHEEL).x, 3.0F);
+    axis(Source::WHEEL, {-1.0F, 0.0F});
+    EXPECT_EQ(update(), "=wheel =wheel_x =wheel");
+    EXPECT_EQ(Input::i().value(Source::WHEEL).x, 2.0F);
     EXPECT_EQ(Input::i().value(Source::WHEEL_X).x, -1.0F);
     Input::i().events()[0].consumed = true;
-    EXPECT_EQ(Input::i().value(Source::WHEEL).x, 2.0F);
+    EXPECT_EQ(Input::i().value(Source::WHEEL).x, -1.0F);
     update();
     EXPECT_EQ(Input::i().value(Source::WHEEL).x, 0.0F);
+}
+
+TEST_F(InputTest, NeighboursOfTheSameKindAreOneEvent) {
+    axis(Source::WHEEL, {1.0F, 0.0F});
+    axis(Source::WHEEL, {2.0F, 0.0F});
+    axis(Source::PAD_LSTICK, {0.6F, 0.0F});
+    axis(Source::PAD_LSTICK, {1.0F, 0.0F});
+    axis(Source::PAD_RT, {0.1F, 0.0F});
+    axis(Source::PAD_RT, {0.2F, 0.0F});
+    EXPECT_EQ(update(), "=wheel =pad:lstick =pad:rt");
+    EXPECT_EQ(Input::i().value(Source::WHEEL).x, 3.0F) << "the wheel has moved so much";
+    EXPECT_EQ(Input::i().value(Source::PAD_LSTICK).x, 1.0F) << "the stick is there now";
+    EXPECT_EQ(Input::i().value(Source::PAD_RT).x, 0.2F);
+}
+
+TEST_F(InputTest, JoiningEventsLosesNoPress) {
+    axis(Source::PAD_RT, {1.0F, 0.0F});
+    axis(Source::PAD_RT, {0.0F, 0.0F});
+    axis(Source::PAD_LSTICK, {0.0F, 1.0F});
+    axis(Source::PAD_LSTICK, {0.0F, -1.0F});
+    axis(Source::WHEEL, {1.0F, 0.0F});
+    axis(Source::WHEEL, {-1.0F, 0.0F});
+    EXPECT_EQ(update(), "=pad:rt =pad:rt =pad:lstick =pad:lstick =wheel =wheel");
+}
+
+TEST_F(InputTest, JoiningEventsLosesNoRelease) {
+    axis(Source::PAD_RT, {1.0F, 0.0F});
+    update();
+    for (const f32 value : {0.35F, 0.45F}) {  // It is up below 0.4, and stays up until 0.5.
+        axis(Source::PAD_RT, {value, 0.0F});
+    }
+    update();
+    EXPECT_FALSE(Input::i().held(Source::PAD_RT));
 }
 
 TEST_F(InputTest, TheCursorKnowsWhereItIsAndHowFarItMoved) {
@@ -279,6 +312,9 @@ TEST_F(InputTest, RandomEventsNeverLeaveAnythingHeld) {
         Input::i().begin();
         for (Event& event : Input::i().events()) {
             event.consumed = random(4) == 0;
+            if (event.source == Source::NONE) {
+                continue;  // The focus is lost.
+            }
             if (event.type == EventType::PRESS) {
                 ASSERT_TRUE(down.emplace(event.source, !event.consumed).second) << "a second press without a release";
             } else if (event.type == EventType::RELEASE) {

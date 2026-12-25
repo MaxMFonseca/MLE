@@ -1,9 +1,11 @@
 #include <gtest/gtest.h>
 #include <spdlog/fmt/fmt.h>
 
+#include <memory>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "UITest.h"
@@ -17,13 +19,14 @@ namespace {
 class ScreensTest : public UITest {
   protected:
     void SetUp() override {
-        for (const auto* name : {"a", "b", "c"}) {
-            write(fmt::format("ui/{}.lua", name),
-                  fmt::format("return ui.component({{ text = \"{}\" }}, function(o)\n"
-                              "\tlocal self = ui.state{{ count = 0 }}\n"
-                              "\treturn {{ name = \"in {}\", text = o.text .. self.count, on_click = function() self.count = self.count + 1 end }}\n"
-                              "end)\n",
-                              name, name));
+        for (const auto& [name, align] : {std::pair{"a", "left"}, {"b", "center"}, {"c", "right"}}) {
+            write(
+                fmt::format("ui/{}.lua", name),
+                fmt::format("return ui.component({{ text = \"{}\" }}, function(o)\n"
+                            "\tlocal self = ui.state{{ count = 0 }}\n"
+                            "\treturn {{ name = \"in {}\", at = \"{}\", text = o.text .. self.count, on_click = function() self.count = self.count + 1 end }}\n"
+                            "end)\n",
+                            name, name, align));
         }
         start();
     }
@@ -101,7 +104,7 @@ TEST_F(ScreensTest, ScriptsOpenAndCloseThemToo) {
 }
 
 TEST_F(ScreensTest, AHandlerClosesItsOwnScreen) {
-    screen("return ui.component(function() return { { { name = \"x\", on_click = function() ui.close() end } } } end)");
+    screen("return ui.component(function() return { { { name = \"x\", width = 20, height = 20, on_click = function() ui.close() end } } } end)");
     const auto a = UI::i().open("ui/a");
     test_->click("x");
     EXPECT_EQ(shown(), "a0");
@@ -112,7 +115,7 @@ TEST_F(ScreensTest, AHandlerMayTakeAwayWhatItStandsOn) {
     eval("live.items = { { id = 1 }, { id = 2 } }");
     screen(R"(local row = ui.component({ item = ui.needed }, function(o)
 	local self = ui.state{ count = 0 }
-	return { name = "row" .. o.item.id, on_click = function()
+	return { name = "row" .. o.item.id, width = 20, height = 20, on_click = function()
 		live.items = {}
 		self.count = self.count + 1
 		ui.close("test/page")
@@ -197,6 +200,17 @@ TEST_F(ScreensTest, TheScaleBeginsWithWhatTheDesktopSuggests) {
     EXPECT_EQ(scale.get(), 0.8F);
 }
 
+TEST_F(ScreensTest, ACVarThatWasChangedRightNowIsNoMistake) {
+    std::ignore = UI::i().check_.set(true);
+    write("test/scale.lua", "return ui.component(function() return { name = \"scale\", text = cvars[\"ui.scale\"] } end)");
+    reload();
+    test_->open("test/scale");
+    std::ignore = UI::i().scale_.set(1.2F);
+    UI::i().update(1.1F);  // The console has not told anybody yet.
+    EXPECT_EQ(takeMessages(), "");
+    EXPECT_EQ(test_->text("scale"), "1.2");
+}
+
 TEST_F(ScreensTest, TheEngineTellsWhenAScreenIsNotRightAnyMore) {
     std::ignore = UI::i().check_.set(true);
     write("test/stale.lua", R"(local other = require("test/other")
@@ -231,7 +245,7 @@ return ui.component(function() return { name = "page", { name = "gold", text = o
 TEST_F(ScreensTest, TheSameTableWithOtherValuesIsToldToo) {
     std::ignore = UI::i().check_.set(true);
     screen(R"(local element = { name = "x", text = "a" }
-return ui.component(function() return { name = "page", element, { name = "change", on_click = function() element.text = "b" end } } end)
+return ui.component(function() return { name = "page", element, { name = "change", width = 20, height = 20, on_click = function() element.text = "b" end } } end)
 )");
     test_->click("change");
     test_->wait(1.1F);

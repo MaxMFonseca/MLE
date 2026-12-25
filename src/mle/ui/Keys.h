@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <expected>
 #include <functional>
 #include <optional>
 #include <span>
@@ -27,7 +28,8 @@ class Keys final {
         lua_State* L = nullptr;
         Fonts* fonts = nullptr;
         Images* images = nullptr;
-        std::function<std::string(std::string_view action)> key_name{};  ///< What the player has to press for an action
+        /// What the player has to press for an action, or what is wrong with its name
+        std::function<std::expected<std::string, std::string>(std::string_view action)> key_name{};
     };
     using CI = CreateInfo;
 

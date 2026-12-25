@@ -13,6 +13,7 @@
 #include "Fonts.h"
 #include "Images.h"
 #include "mle/core/Files.h"
+#include "mle/lua/Convert.h"
 #include "mle/lua/Errors.h"
 #include "mle/lua/Lua.h"
 #include "mle/lua/ToString.h"
@@ -848,9 +849,12 @@ bool Keys::actions(Spec& spec) {
         return wrong(R"({ ["ui.next_tab"] = function })");
     }
     for (lua_pushnil(L_); lua_next(L_, -2) != 0; lua_pop(L_, 1)) {
-        if (!lua_isfunction(L_, -1) && !isFalse()) {
-            const auto name = lua::describe(sol::object{L_, -2});
-            add(fmt::format("{} in \"on_action\" expects a function, not {}", name, lua::describe(sol::object{L_, -1})));
+        const sol::object name{L_, -2};
+        const auto action = lua::to<std::string>(name).value_or(lua::toString(name));
+        if (const auto key_r = marks_.key(action); !key_r) {
+            add(key_r.error());
+        } else if (!lua_isfunction(L_, -1) && !isFalse()) {
+            add(fmt::format("{} in \"on_action\" expects a function, not {}", lua::describe(name), lua::describe(sol::object{L_, -1})));
         }
     }
     spec.handlers.set(HandlerFlagBits::ON_ACTION);

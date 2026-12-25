@@ -25,6 +25,7 @@
 #include "mle/ui/UI.h"
 #include "mle/utils/String.h"
 #include "mle/window/Delay.h"
+#include "mle/window/LuaWindow.h"
 #include "mle/window/Window.h"
 
 namespace mle {
@@ -45,6 +46,7 @@ void Client::init() {
     Input::i().setLua(&lua_);
     std::ignore = Input::i().load("mle/input");
     input::addToLua(lua_, client_table_);
+    window::addToLua(lua_, client_table_);
 
     Audio::i().setLua(&lua_);
     audio::addToLua(lua_, client_table_);
@@ -158,7 +160,7 @@ void Client::turn(Clock::time_point now) {
     lua_.collectGarbage(std::chrono::microseconds{gc_budget_us_.get()});
 }
 
-/// The terminal and the UI take their events after this. What they leave becomes actions in simulate().
+/// What the terminal and the UI leave becomes actions in simulate().
 void Client::handleEvents() {
     if (Window::running()) {
         SDL_PumpEvents();
@@ -173,6 +175,7 @@ void Client::handleEvents() {
         Audio::i().setInBackground(!Window::i().state().focused);
     }
     Input::i().begin();
+    UI::i().handle(Input::i().events());
 }
 
 void Client::simulate(f32 dt) {
@@ -218,7 +221,8 @@ Client::NextTurn Client::nextTurn(Clock::time_point start, bool moving, f32 refr
 }
 
 void Client::wait(Clock::time_point start) {
-    const auto [earliest, latest] = nextTurn(start, layers_.moving(), Window::running() ? Window::i().state().refresh_rate : 0.0F, clock_.nextStep());
+    const auto [earliest, latest] =
+        nextTurn(start, layers_.moving() || UI::i().moving(), Window::running() ? Window::i().state().refresh_rate : 0.0F, clock_.nextStep());
     delayUntil(earliest);
     // This one only knows milliseconds, and it can be late by one.
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(latest - Clock::now()).count() - 1;
