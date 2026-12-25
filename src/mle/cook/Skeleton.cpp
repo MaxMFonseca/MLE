@@ -75,6 +75,9 @@ std::expected<Skeleton, std::string> Skeleton::make(const cgltf_skin& skin) {
     ret.info.joints_hash = hash64(tree.bytes());
 
     ret.pose(&Gltf::transformOf, ret.rest);
+    for (usize i = 0; i < ret.rest.size(); ++i) {
+        ret.info.joints[i].rest = ret.rest[i];
+    }
     constexpr Matrix NOTHING{vec4f{1.0F, 0.0F, 0.0F, 0.0F}, vec4f{0.0F, 1.0F, 0.0F, 0.0F}, vec4f{0.0F, 0.0F, 1.0F, 0.0F}};
     ret.inverse_bind.resize(ret.info.joints.size(), NOTHING);
     const auto matrices = Gltf::values<mat4f>(skin.inverse_bind_matrices);
@@ -138,7 +141,6 @@ f32 Skeleton::size() const {
 
 Bytes Skeleton::data() const {
     Bytes ret;
-    append(ret, rest);
     append(ret, inverse_bind);
     return ret;
 }

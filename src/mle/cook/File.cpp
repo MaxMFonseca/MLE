@@ -49,10 +49,7 @@ MeshInfo::Data cut(const MeshInfo& info, Arrays& arrays) {
     };
 }
 SkeletonInfo::Data cut(const SkeletonInfo& info, Arrays& arrays) {
-    return {
-        .rest = arrays.next<Transform>(info.joints.size()),
-        .inverse_bind = arrays.next<std::array<vec4f, 3>>(info.joints.size()),
-    };
+    return {.inverse_bind = arrays.next<std::array<vec4f, 3>>(info.joints.size())};
 }
 ClipInfo::Data cut(const ClipInfo& info, Arrays& arrays) {
     return {
@@ -158,6 +155,14 @@ MeshInfo::Data MeshInfo::data(std::span<const u8> bytes) const {
     return cut(*this, arrays);
 }
 
+MeshInfo::Offsets MeshInfo::offsets() const {
+    Offsets ret;
+    ret.attributes = aligned(u64{vertices} * sizeof(vec3f));
+    ret.skin = aligned(ret.attributes + (u64{vertices} * sizeof(Attributes)));
+    ret.indices = aligned(ret.skin + (skeleton == NONE ? 0 : u64{vertices} * sizeof(Skin)));
+    return ret;
+}
+
 SkeletonInfo::Data SkeletonInfo::data(std::span<const u8> bytes) const {
     Arrays arrays{bytes};
     return cut(*this, arrays);
@@ -180,7 +185,7 @@ void ClipInfo::sample(const Data& data, f32 time, std::span<Transform> out) cons
         const auto in = [&](usize frame) { return vec4f{data.samples[(frame * columns) + track.column]}; };
         return track.offset + (track.scale * glm::mix(in(first), in(second), blend) / 65535.0F);
     };
-    for (usize i = 0; i < joints; ++i) {
+    for (usize i = 0; i < std::min<usize>(joints, out.size()); ++i) {
         const auto rotation = value(data.tracks[(i * 3) + 1]);
         out[i] = {
             .position = vec3f{value(data.tracks[i * 3])},
@@ -257,7 +262,7 @@ std::expected<File, std::string> File::open(std::span<const u8> bytes) {
     }
     reader(ret.sources_, ret.parts_);
     if (!reader.done() || ret.sources_.empty()) {
-        return std::unexpected(DAMAGED);
+        return std::unexpected(versions == KIND_VERSIONS ? DAMAGED : OTHER_VERSION);  // There, the facts may have had another form.
     }
     u64 end = header.front_size;
     for (const auto& part : ret.parts_) {

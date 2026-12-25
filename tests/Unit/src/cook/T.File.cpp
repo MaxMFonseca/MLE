@@ -42,7 +42,7 @@ struct Parts {
         // The arrays are as long as the facts say, so that only the wrong number itself is wrong.
         const auto some = [](usize count) { return std::min(count, usize{1000}); };
         add("Orc", mesh, std::vector<vec3f>(some(mesh.vertices)), std::vector<MeshInfo::Attributes>(some(mesh.vertices)), skin, indices);
-        add("Skeleton", skeleton, std::vector<cook::Transform>(skeleton.joints.size()), std::vector<std::array<vec4f, 3>>(skeleton.joints.size()));
+        add("Skeleton", skeleton, std::vector<std::array<vec4f, 3>>(skeleton.joints.size()));
         std::vector<ClipInfo::Track> tracks(usize{clip.joints} * 3, {.column = 0});
         tracks.back().column = last_column;
         add("Walk", clip, tracks, std::vector<vec4<u16>>(usize{clip.frames} * clip.columns));
@@ -127,8 +127,19 @@ TEST(CookedFile, SaysWhatIsWrong) {
     EXPECT_EQ(errorOf({}), "this is no cooked file, or only a part of one");
     EXPECT_EQ(errorOf(Bytes(100)), "this is no cooked file, or only a part of one");
     EXPECT_EQ(errorOf(std::span{bytes}.first(100)), "this is no cooked file, or only a part of one");
+    const auto* const other_version = "another version of MLE has made this file, so it has to be cooked again";
     bytes[4] = 9;
-    EXPECT_EQ(errorOf(bytes), "another version of MLE has made this file, so it has to be cooked again");
+    EXPECT_EQ(errorOf(bytes), other_version);
+
+    // Its facts have another form, so nobody can read them.
+    bytes = Parts{}.bytes();
+    bytes[sizeof(cook::Header)] ^= 4U;                                // The version of meshes
+    bytes[sizeof(cook::Header) + sizeof(cook::KIND_VERSIONS)] = 200;  // The number of sources
+    cook::Header header;
+    std::memcpy(&header, bytes.data(), sizeof(header));
+    header.content_hash = cook::hashOf(header, std::span{bytes}.subspan(sizeof(header), header.front_size - sizeof(header)));
+    std::memcpy(bytes.data(), &header, sizeof(header));
+    EXPECT_EQ(errorOf(bytes), other_version);
 }
 
 /// Somebody may write a file by hand, with the right hashes. No number in it may lead out of its data.
@@ -234,7 +245,7 @@ TEST(CookedFile, CanBeDescribed) {
               "  mesh      Orc: 150 B, 1 triangles, 3 vertices, size [0, 0, 0], skeleton Skeleton, materials Skin\n"
               "            socket sword at Hand\n"
               "            socket tip at [0, 0, 0]\n"
-              "  skeleton  Skeleton: 176 B, 1 joints: Hand\n"
+              "  skeleton  Skeleton: 96 B, 1 joints: Hand\n"
               "  clip      Walk: 240 B, 1.000 s, 2 frames, loops, skeleton Skeleton\n"
               "            event hit at 0.500 s\n"
               "  texture   baseColor: 52 B, 4 x 2, RGBA8, 3 mips\n"

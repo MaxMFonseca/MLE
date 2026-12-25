@@ -44,9 +44,7 @@ QueueId Uploader::queueForNew(const Image& image) {
 }
 
 void Uploader::addNew(Buffer& to, Bytes data) {
-    const Region region{.bytes = data.size()};
-    Request request{.data = std::move(data), .regions = {region}, .buffer = to.vk(), .queue = Gpu::i().uploadQueue(), .is_new = true};
-    to.first_upload_ = push(std::move(request), to.last_upload_);
+    to.first_upload_ = addUnused(to, 0, std::move(data));
 }
 
 void Uploader::addNew(Image& to, Bytes data) {
@@ -65,6 +63,12 @@ void Uploader::addNew(Image& to, Bytes data) {
     };
     to.filled_ = true;
     to.first_upload_ = push(std::move(request), to.last_upload_);
+}
+
+UploadId Uploader::addUnused(Buffer& to, u64 offset, Bytes data) {
+    const Region region{.bytes = data.size()};
+    return push({.data = std::move(data), .regions = {region}, .buffer = to.vk(), .offset = offset, .queue = Gpu::i().uploadQueue(), .is_new = true},
+                to.last_upload_);
 }
 
 UploadId Uploader::add(Buffer& to, u64 offset, Bytes data) {

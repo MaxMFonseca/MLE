@@ -312,12 +312,14 @@ TEST(CookAnimation, TheSkinIsWhereItIsInTheFile) {
         const auto box = info.box.transformed(TO_FILE);
         const f32 size = glm::length(box.size());
         ASSERT_EQ(info.vertices, skin->positions.size());
+        std::vector<Transform> rest;
+        std::ranges::transform(cooked.info<SkeletonInfo>(name).joints, std::back_inserter(rest), &SkeletonInfo::Joint::rest);
         EXPECT_TRUE(
             std::ranges::all_of(cooked.data<MeshInfo>(name).skin, [](const auto& s) { return s.weights.x + s.weights.y + s.weights.z + s.weights.w == 255; }));
         for (int i = 0; i < 200; ++i) {
             const bool is_rest = i == 0;
             const f32 time = random(0.0F, cooked.info<ClipInfo>(clip).duration);
-            const auto pose = is_rest ? poseOf(cooked, name, cooked.data<SkeletonInfo>(name).rest.data()) : poseOf(cooked, name, clip, time);
+            const auto pose = is_rest ? poseOf(cooked, name, rest.data()) : poseOf(cooked, name, clip, time);
             const auto actual = placesOf(cooked, name, skin->positions, pose);
             const auto expected = skin->places(is_rest ? both.pose() : both.pose(time));
             for (usize point = 0; point < expected.size(); ++point) {

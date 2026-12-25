@@ -31,6 +31,14 @@ std::string namesOfAll(VmaAllocator allocator) {
     vmaFreeStatsString(allocator, json);
     return ret;
 }
+
+bool hasPart(const Buffer& buffer, u64 offset, u64 size) {
+    const bool ret = size > 0 && size <= buffer.size() && offset <= buffer.size() - size;
+    if (!ret) {
+        MLE_E("Buffer '{}' with {} bytes has no {} bytes at {}.", buffer.name(), buffer.size(), size, offset);
+    }
+    return ret;
+}
 }  // namespace
 
 Result Gpu::init(const CI& ci) {
@@ -208,11 +216,17 @@ Expected<ImageHnd> Gpu::upload(const ImageCI& ci, Bytes data) {
 }
 
 Expected<UploadId> Gpu::upload(Buffer& to, u64 offset, Bytes data) {
-    if (data.empty() || data.size() > to.size() || offset > to.size() - data.size()) {
-        MLE_E("Buffer '{}' with {} bytes has no {} bytes at {}.", to.name(), to.size(), data.size(), offset);
+    if (!hasPart(to, offset, data.size())) {
         return std::unexpected(Result::INVALID_ARGUMENT);
     }
     return uploader_->add(to, offset, std::move(data));
+}
+
+Expected<UploadId> Gpu::uploadUnused(Buffer& to, u64 offset, Bytes data) {
+    if (!hasPart(to, offset, data.size())) {
+        return std::unexpected(Result::INVALID_ARGUMENT);
+    }
+    return uploader_->addUnused(to, offset, std::move(data));
 }
 
 Expected<UploadId> Gpu::upload(Image& to, const ImagePart& part, Bytes data) {
@@ -313,6 +327,8 @@ Gpu::Memory Gpu::memory() const {
         ret.used += heaps.at(i).statistics.allocationBytes;
         if (card_.memory.memoryHeaps[i].flags & vk::MemoryHeapFlagBits::eDeviceLocal) {
             ret.on_card += heaps.at(i).usage;
+            const auto& [blocks, allocations, block_bytes, allocation_bytes] = heaps.at(i).statistics;
+            ret.reserve += block_bytes - std::min(allocation_bytes, block_bytes);  // Other threads may change them in between.
             ret.available += heaps.at(i).budget;
         }
     }

@@ -75,7 +75,7 @@ class Usage final {
             }
         }
     }
-    void use(const SkeletonInfo& info, std::span<const u8> data) { sum_ += info.data(data).rest.back().position.x + info.data(data).inverse_bind.back()[2].w; }
+    void use(const SkeletonInfo& info, std::span<const u8> data) { sum_ += info.joints.back().rest.position.x + info.data(data).inverse_bind.back()[2].w; }
     void use(const ClipInfo& info, std::span<const u8> data) {
         std::vector<cook::Transform> pose(info.joints);
         for (const f32 time : {-1.0F, 0.0F, 0.5F, 1e30F}) {

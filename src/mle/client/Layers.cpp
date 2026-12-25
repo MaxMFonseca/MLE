@@ -112,7 +112,7 @@ void Layers::change(u64 packet) {
     startPushed();
     if (next_) {
         beginLoading();
-    } else if (loading_ && loading_->job.done()) {
+    } else if (loading_ && loading_->job.done() && (loading_->result != Result::OK || loading_->loading.hasAssets())) {
         finishLoading();
     }
 }

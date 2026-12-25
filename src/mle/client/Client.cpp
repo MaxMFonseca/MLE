@@ -7,6 +7,7 @@
 #include <chrono>
 #include <iterator>
 
+#include "mle/assets/Assets.h"
 #include "mle/audio/Audio.h"
 #include "mle/audio/LuaAudio.h"
 #include "mle/core/Console.h"
@@ -131,6 +132,7 @@ void Client::turn(Clock::time_point now) {
         requestStop();  // Nothing can be drawn any more. mle::run() tells the player.
     }
     handleEvents();
+    Assets::i().beginFrame();
     Jobs::i().runLane(JobLane::MAIN);
     Console::i().dispatchChanges();
     Console::i().runCommandLine();
@@ -241,6 +243,7 @@ void Client::reloadFiles() {
     }
     Mods::i().check(files);
     Pipelines::i().reload(files);
+    Assets::i().reload(files);
     // Whoever has read data.lua wants to know that it has run again, although only weapons/bow.lua is new.
     std::ranges::copy(lua_.reload(files), std::back_inserter(files));
     Input::i().reload(files);

@@ -21,7 +21,7 @@ enum class Quality : u8 { FAST, BEST };
 enum class Kind : u8 { MESH, SKELETON, CLIP, TEXTURE, MATERIAL };
 /// Grows when cook() makes something else from the same source, or when the bytes of a kind have another meaning. Then every file with such a
 /// part has to be cooked again.
-constexpr std::array<u16, 5> KIND_VERSIONS{1, 1, 1, 1, 1};
+constexpr std::array<u16, 5> KIND_VERSIONS{1, 2, 1, 1, 1};
 
 /// First the scale, then the rotation, then the position.
 struct Transform {
@@ -81,6 +81,12 @@ struct MeshInfo {
         std::span<const Skin> skin;  ///< Empty without a skeleton
         std::span<const u16> indices;
     };
+    /// Where these arrays begin in the data. The positions come first.
+    struct Offsets {
+        u64 attributes = 0;
+        u64 skin = 0;
+        u64 indices = 0;
+    };
 
     /// With a skeleton: everywhere it gets, at rest and at the frames of the clips in the same file. Between two frames, and when somebody mixes
     /// clips, it may get a little further.
@@ -97,6 +103,7 @@ struct MeshInfo {
 
     [[nodiscard]] u32 triangles(usize lod = 0) const;
     [[nodiscard]] Data data(std::span<const u8> bytes) const;
+    [[nodiscard]] Offsets offsets() const;
 
     void fields(this auto& self, auto& archive) {
         archive(self.box, self.sphere, self.skeleton, self.vertices, self.indices, self.errors, self.submeshes, self.sockets);
@@ -109,11 +116,11 @@ struct SkeletonInfo {
     struct Joint {
         std::string name{};
         u32 parent = NONE;
+        Transform rest{};  ///< Relative to its parent, as the file shows the model without a clip
 
-        void fields(this auto& self, auto& archive) { archive(self.name, self.parent); }
+        void fields(this auto& self, auto& archive) { archive(self.name, self.parent, self.rest); }
     };
     struct Data {
-        std::span<const Transform> rest;  ///< Each joint relative to its parent, as the file shows the model without a clip
         /// Three rows of a matrix for each joint. It turns the place of a vertex in the mesh into the one relative to the joint.
         std::span<const std::array<vec4f, 3>> inverse_bind;
     };
@@ -157,7 +164,7 @@ struct ClipInfo {
     std::vector<Event> events{};  ///< Sorted by time
 
     [[nodiscard]] Data data(std::span<const u8> bytes) const;
-    /// Each joint relative to its parent at a time from 0 to duration. `out` has a place for each joint.
+    /// Each joint relative to its parent at a time from 0 to duration. `out` has a place for each joint, or for the first ones.
     void sample(const Data& data, f32 time, std::span<Transform> out) const;
 
     void fields(this auto& self, auto& archive) { archive(self.skeleton, self.joints, self.duration, self.frames, self.columns, self.loop, self.events); }

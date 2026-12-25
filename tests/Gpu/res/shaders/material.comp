@@ -1,0 +1,26 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/heap.glsl"
+#include "shaders/models.h"
+
+MLE_PUSH(MaterialPC, pc)
+layout(local_size_x = 1) in;
+
+vec4 look(TexId tex) { return tex != NO_PICTURE ? mleTex2D(tex, NEAREST_CLAMP, vec2(0.45)) : vec4(1); }
+
+void main() {
+    const MaterialData m = pc.materials.data[pc.index];
+    SeenMaterial seen;
+    seen.color = m.base_color * look(m.base_color_tex);
+    seen.emission = m.emission;
+    seen.metallic = m.metallic;
+    seen.roughness = m.roughness;
+    seen.normal_strength = m.normal_strength;
+    seen.occlusion_strength = m.occlusion_strength;
+    seen.cutoff = m.cutoff;
+    seen.picture = look(m.surface[0]);
+    seen.values = uintBitsToFloat(uvec4(m.surface[1], m.surface[2], m.surface[3], m.surface[4]));
+    seen.flags = m.flags;
+    seen.pad = u32[3](0, 0, 0);
+    pc.seen.data[0] = seen;
+}

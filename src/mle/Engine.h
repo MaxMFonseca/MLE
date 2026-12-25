@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 
+#include "mle/assets/Assets.h"
 #include "mle/audio/Audio.h"
 #include "mle/client/Client.h"
 #include "mle/core/Core.h"
@@ -38,6 +39,7 @@ class Engine final {
         explicit Rest(EngineMode mode);
 
         ServiceScope<Pipelines> pipelines;
+        ServiceScope<Assets> assets;
         ServiceScope<Input> input;
         ServiceScope<Audio> audio;
         ServiceScope<Renderer> renderer;

@@ -1,0 +1,64 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/shaders/heap.glsl"
+#include "shaders/models.h"
+
+MLE_PUSH(ModelPC, pc)
+layout(local_size_x = 64) in;
+
+const uint NONE = 0xFFFFFFFFu;
+
+vec4 valueOf(uint track) {
+    ClipTrack t = pc.tracks.data[track];
+    if (t.column == NONE) {
+        return t.offset;
+    }
+    ClipSample s = pc.samples.data[pc.frame * pc.columns + t.column];
+    return t.offset + t.scale * vec4(unpackUnorm2x16(s.xy), unpackUnorm2x16(s.zw));
+}
+
+mat4 matrixOf(vec3 position, vec4 q, vec3 scale) {
+    vec3 x = vec3(1 - 2 * (q.y * q.y + q.z * q.z), 2 * (q.x * q.y + q.w * q.z), 2 * (q.x * q.z - q.w * q.y));
+    vec3 y = vec3(2 * (q.x * q.y - q.w * q.z), 1 - 2 * (q.x * q.x + q.z * q.z), 2 * (q.y * q.z + q.w * q.x));
+    vec3 z = vec3(2 * (q.x * q.z + q.w * q.y), 2 * (q.y * q.z - q.w * q.x), 1 - 2 * (q.x * q.x + q.y * q.y));
+    return mat4(vec4(x * scale.x, 0), vec4(y * scale.y, 0), vec4(z * scale.z, 0), vec4(position, 1));
+}
+
+mat4 localOf(uint joint) {
+    if (pc.has_clip == 0) {
+        SkeletonJoint j = pc.joints.data[joint];
+        return matrixOf(j.rest_position, j.rest_rotation, j.rest_scale);
+    }
+    return matrixOf(valueOf(joint * 3).xyz, normalize(valueOf(joint * 3 + 1)), valueOf(joint * 3 + 2).xyz);
+}
+
+vec3 directionOf(uint packed) {
+    vec2 p = unpackSnorm2x16(packed);
+    vec3 v = vec3(p, 1.0 - abs(p.x) - abs(p.y));
+    v.xy += vec2(v.x < 0.0 ? 1.0 : -1.0, v.y < 0.0 ? 1.0 : -1.0) * max(-v.z, 0.0);
+    return normalize(v);
+}
+
+void main() {
+    const uint i = gl_GlobalInvocationID.x;
+    if (i >= pc.vertices) {
+        return;
+    }
+    const vec4 in_file = vec4(pc.positions.data[i], 1);
+    const MeshSkin skin = pc.skin.data[i];
+    const vec4 weights = unpackUnorm4x8(skin.weights);
+    vec3 place = vec3(0);
+    for (uint k = 0; k < 4; ++k) {
+        const uint joint = (skin.joints >> (k * 8)) & 0xFFu;
+        const SkeletonJoint j = pc.joints.data[joint];
+        vec4 at = vec4(dot(j.inverse_bind_x, in_file), dot(j.inverse_bind_y, in_file), dot(j.inverse_bind_z, in_file), 1);
+        for (uint up = joint; up != NONE; up = pc.joints.data[up].parent) {
+            at = localOf(up) * at;
+        }
+        place += at.xyz * weights[k];
+    }
+    const MeshAttributes look = pc.attributes.data[i];
+    pc.results.data[i * 3] = vec4(place, look.uv.x);
+    pc.results.data[i * 3 + 1] = vec4(directionOf(look.normal), unpackUnorm4x8(look.color).r);
+    pc.results.data[i * 3 + 2] = vec4(directionOf(look.tangent), (look.tangent & 0x10000u) != 0 ? -1.0 : 1.0);
+}

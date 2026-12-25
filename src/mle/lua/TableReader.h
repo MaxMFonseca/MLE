@@ -108,8 +108,13 @@ class TableReader final {
     /// Reads all of the table. Without a value, something that has to be there is not, and everything is logged.
     template <typename T>
     std::optional<T> read() {
+        return read([] { return T{}; });
+    }
+    /// The same, but keys that are not there keep the values of what make() returns.
+    template <typename F>
+    auto read(const F& make) -> std::optional<decltype(make())> {
         while (true) {  // Each time without the files that had a mistake the time before
-            T ret{};
+            auto ret = make();
             const bool ok = readValue(place_, value_, ret, {});
             if (!finish()) {
                 return ok ? std::optional{std::move(ret)} : std::nullopt;

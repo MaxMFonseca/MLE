@@ -14,6 +14,7 @@
 
 #include "../WindowTest.h"
 #include "../gpu/Driver.h"
+#include "mle/assets/Assets.h"
 #include "mle/core/Allocations.h"
 #include "mle/core/Console.h"
 #include "mle/core/Jobs.h"
@@ -33,6 +34,7 @@ class RendererTest : public ::testing::Test {
   protected:
     Core core_{coreCI()};
     std::optional<ServiceScope<Gpu>> gpu_;
+    std::optional<ServiceScope<Assets>> assets_;
     std::optional<ServiceScope<Renderer>> renderer_;
 
     void TearDown() override {
@@ -40,6 +42,7 @@ class RendererTest : public ::testing::Test {
             set(line);  // Before they are saved for the next program
         }
         renderer_.reset();
+        assets_.reset();
         gpu_.reset();
         failForMessages();
     }
@@ -48,6 +51,7 @@ class RendererTest : public ::testing::Test {
     void start(bool thread, Validation validation = Validation::AUTO) {
         gpu_.emplace(Gpu::CI{.headless = true, .validation = validation});
         ASSERT_TRUE(Gpu::running()) << Gpu::error();
+        assets_.emplace();
         renderer_.emplace(Renderer::CI{.thread = thread});
     }
     static void set(std::string_view line) { std::ignore = Console::i().run(line); }

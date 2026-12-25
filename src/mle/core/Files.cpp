@@ -142,7 +142,11 @@ Expected<OpenFile> Files::open(std::string_view name) const {
         MLE_E("{}", whyMissing(name));
         return std::unexpected(Result::NOT_FOUND);
     }
-    return openPackedFile(layers_[files.front().layer].path, files.front().packed);
+    return open(files.front());
+}
+
+Expected<OpenFile> Files::open(const File& file) const {
+    return openPackedFile(layers_[file.layer].path, file.packed);
 }
 
 std::vector<std::string> Files::list(std::string_view folder, std::string_view ending, usize below) const {

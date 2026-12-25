@@ -69,6 +69,9 @@ class Gpu final {
     /// The image has to be in the layout Image::UPLOADED. One from create() is not: upload an empty one whole first.
     Expected<UploadId> upload(Buffer& to, u64 offset, Bytes data);
     Expected<UploadId> upload(Image& to, const ImagePart& part, Bytes data);
+    /// Into a part of a buffer that nothing on the card uses: it is new, or what was there is gone since a function given to retire(). So it can go
+    /// over the queue for uploads, and no frame waits for it. Until it is ready(), nobody may upload() into the same place.
+    Expected<UploadId> uploadUnused(Buffer& to, u64 offset, Bytes data);
     /// It has arrived. Changes only in beginFrame(), so one frame sees one state.
     [[nodiscard]] bool ready(UploadId id) const { return uploader_->ready(id); }
     /// Some uploads are not ready(), so frames have to go on.
@@ -116,6 +119,7 @@ class Gpu final {
     struct Memory {
         u64 used = 0;       ///< By our buffers and images
         u64 on_card = 0;    ///< By the whole program, in the memory of the card
+        u64 reserve = 0;    ///< The part of on_card that is free for new buffers and images. Memory comes in large blocks.
         u64 available = 0;  ///< What the system gives the program of that memory. Using more is slow.
     };
     [[nodiscard]] Memory memory() const;

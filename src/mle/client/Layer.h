@@ -1,11 +1,13 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "mle/assets/AssetGroup.h"
 #include "mle/core/Result.h"
 #include "mle/utils/Utils.h"
 
@@ -37,6 +39,12 @@ class Loading final {
         text_ = std::move(text);
         progress_ = progress;
     }
+    /// The layer only starts when all of these are there, or have failed. That is after load(), because nothing arrives without frames, and load()
+    /// may keep the only thread that could bring them. For a layer that open() does not load on a worker, nobody waits. Call it after the last step().
+    void wait(AssetGroup assets) {
+        std::scoped_lock lock(mutex_);
+        assets_.push_back(std::move(assets));
+    }
     /// Nobody wants the layer any more, or the player closes the game. Look at it often: the game cannot end before load() has returned.
     [[nodiscard]] bool cancelled() const { return cancelled_.load(std::memory_order_relaxed); }
 
@@ -44,18 +52,31 @@ class Loading final {
         std::scoped_lock lock(mutex_);
         return text_;
     }
+    /// What wait() is for is the rest after the last step().
     [[nodiscard]] f32 progress() const {
         std::scoped_lock lock(mutex_);
-        return progress_;
+        return progress_ + ((1.0F - progress_) * ofAssets());
     }
 
   private:
     friend class Layers;
 
+    /// Without any there is no rest.
+    [[nodiscard]] f32 ofAssets() const {
+        f32 sum = 0.0F;
+        std::ranges::for_each(assets_, [&](const AssetGroup& group) { sum += group.progress(); });
+        return sum / std::max(as<f32>(assets_.size()), 1.0F);
+    }
+    [[nodiscard]] bool hasAssets() const {
+        std::scoped_lock lock(mutex_);
+        return std::ranges::all_of(assets_, [](const AssetGroup& group) { return group.progress() == 1.0F; });
+    }
+
     std::atomic<bool> cancelled_ = false;
     mutable std::mutex mutex_;
     std::string text_;
     f32 progress_ = 0.0F;
+    std::vector<AssetGroup> assets_;
 };
 
 /// One screen of a game: the menu, the world. Client::open() shows one, and Client::push() lays another one on top.
@@ -69,7 +90,8 @@ class Layer {
     virtual ~Layer() = default;
 
     /// The slow part, on a worker: files, maps. The screen before this one stays until it is done. Lua, the input and all else that belongs to the
-    /// main thread is for start(), or for a job in the lane MAIN. Returns when all jobs that it has started are done.
+    /// main thread is for start(), or for a job in the lane MAIN. Returns when all jobs that it has started are done. For models and pictures there is
+    /// Loading::wait().
     virtual Result load([[maybe_unused]] Loading& loading) { return Result::OK; }
     /// It is shown from now on, and what belongs on top of it, like a HUD, comes from here with Client::push(). When it cannot start, that is gone too. The
     /// layer before it has already heard stop() then, and starts once more.

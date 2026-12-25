@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "../WindowTest.h"
+#include "mle/assets/Assets.h"
 #include "mle/client/Client.h"
 #include "mle/core/Console.h"
 #include "mle/core/Mods.h"
@@ -244,6 +245,27 @@ TEST(EngineEnd, ClosingTheWindowEndsWhatLoads) {
         Client::i().run();
     }
     EXPECT_TRUE(has_ended);
+}
+
+/// The player closes the game during a loading screen.
+TEST(EngineEnd, ALayerMayHaveAssetsThatStillLoad) {
+    class ZoneLayer final : public Layer {
+      public:
+        Result load(Loading& loading) override {
+            const std::vector<std::string> names(50, "mle/materials/standard");
+            zone_ = Assets::i().group(names);
+            loading.wait(zone_);
+            closeWindow();
+            return Result::OK;
+        }
+
+      private:
+        AssetGroup zone_;
+    };
+    const Engine engine{coreCI()};
+    ASSERT_TRUE(engine.running()) << engine.error();
+    Client::i().open(std::make_unique<ZoneLayer>());
+    Client::i().run();
 }
 
 TEST(EngineEnd, WaitsForJobsThatUseEverything) {

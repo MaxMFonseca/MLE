@@ -69,6 +69,7 @@ class Files final {
     /// Every file with this name, the highest first, and in a layer the one that a tool has made. The others only take the first one.
     [[nodiscard]] std::vector<File> find(std::string_view name) const;
     [[nodiscard]] Expected<Bytes> read(const File& file) const;
+    [[nodiscard]] Expected<OpenFile> open(const File& file) const;
 
     /// Looks for files that are new, gone or have changed, and returns their names. From then on, all functions see them like this. Client
     /// calls it once per update on the main thread, and tells everybody.

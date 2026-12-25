@@ -14,6 +14,7 @@
 
 #include "GpuTest.h"
 #include "World.h"
+#include "mle/assets/Assets.h"
 #include "mle/core/Core.h"
 #include "mle/core/Paths.h"
 #include "mle/utils/File.h"
@@ -357,7 +358,11 @@ void ModFiles::write(const std::string& name, std::string_view content) {
 }
 void ModFiles::tell() const {
     threads::setCurrent(ThreadRole::MAIN, "main");  // Only this one may ask for changed files.
-    Pipelines::i().reload(World::takeChanged());
+    const auto files = World::takeChanged();
+    Pipelines::i().reload(files);
+    if (Assets::running()) {
+        Assets::i().reload(files);
+    }
     threads::setCurrent(ThreadRole::RENDER, "main");
 }
 

@@ -24,8 +24,9 @@ struct ImagePart {
 
 /// The part of Gpu behind Gpu::upload().
 ///
-/// A thread writes the data into a ring of memory that the card can read, and the card copies it from there. New buffers and images go over
-/// the queue for uploads: no frame uses them yet, so nothing has to wait. Parts of older ones go over the graphics queue, between two frames.
+/// A thread writes the data into a ring of memory that the card can read, and the card copies it from there. New buffers and images, and unused
+/// parts of buffers, go over the queue for uploads: no frame uses them yet, so nothing has to wait. Other parts of older ones go over the
+/// graphics queue, between two frames.
 class Uploader final {
   public:
     MLE_NO_COPY_MOVE(Uploader)
@@ -37,6 +38,7 @@ class Uploader final {
     // Any thread. The caller has checked that the data fits.
     void addNew(Buffer& to, Bytes data);
     void addNew(Image& to, Bytes data);
+    UploadId addUnused(Buffer& to, u64 offset, Bytes data);
     UploadId add(Buffer& to, u64 offset, Bytes data);
     UploadId add(Image& to, const ImagePart& part, Bytes data);
 

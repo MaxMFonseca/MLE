@@ -111,6 +111,25 @@ TEST(Upload, PartsOnlyChangeTheirPlace) {
     expectPixels(*image, blocks);
 }
 
+// So they need no barrier, and a frame that runs meanwhile does not have to wait for them.
+TEST(Upload, UnusedPartsGoOverTheQueueForUploads) {
+    auto& gpu = Gpu::i();
+    auto bytes = toBytes(testBytes(1, 1000));
+    const auto buffer = unwrap(gpu.upload(BufferCI{.name = "Whole"}, bytes));
+    ASSERT_TRUE(gpu.waitUploads(FOREVER).has_value());
+    const auto submitted = [&](QueueId id) { return gpu.uploader_->submitted_points_.at(std::to_underlying(id)).value; };
+    const u64 before = submitted(gpu.uploadQueue());
+    const auto more = toBytes(testBytes(2, 300));
+    const auto id = unwrap(gpu.uploadUnused(*buffer, 100, more));
+    ASSERT_TRUE(gpu.waitUploads(FOREVER).has_value());
+    EXPECT_GT(submitted(gpu.uploadQueue()), before);
+    EXPECT_FALSE(gpu.ready(id));
+    runFrame([&](GpuFrame&) { EXPECT_TRUE(gpu.ready(id)); });
+    std::ranges::copy(more, bytes.begin() + 100);
+    expectBytes(*buffer, bytes);
+    EXPECT_EQ(gpu.uploadUnused(*buffer, 900, Bytes(101)).error(), Result::INVALID_ARGUMENT);
+}
+
 // The card copies new things and parts of old ones in different queues, if it has them.
 TEST(Upload, LastOneIntoTheSamePlaceWins) {
     auto& gpu = Gpu::i();

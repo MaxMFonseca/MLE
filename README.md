@@ -58,6 +58,17 @@ Linux is the main development platform. Windows is supported through Clang and t
 - Every build cooks what has changed. A game with thousands of files where nothing has changed takes a few hundredths of a second.
 - <code>MLECook check</code> finds names of files, clips and models in Lua files that do not exist.
 
+### Assets
+
+- Models, clips and pictures by the names of their files, from any thread. Jobs load them, and until one is ready a stand-in is shown, so no code has to wait or to ask.
+- The size of a model, its sockets and joints, and the length and events of a clip are known at once, because the rules of a game need them.
+- The same content is only once on the card, whatever file it is in. What nobody uses any more stays until something else needs its memory.
+- Groups for loading screens, with their progress and the names that lead to nothing. A layer starts when everything that it waits for is there.
+- Materials from models, or from Lua files that change one of these: <code>return { from = "goblins/Pack1.glb#Body", tint = "red300" }</code>. A shader of the game adds parameters of its own.
+- A changed material or shader parameter is in the running game after half a second, and a changed model or picture as soon as it is cooked. With a mistake in it, the old one stays.
+- Mods bring plain glTF and PNG files. They are cooked once, in the background, and kept in the folder of the player.
+- When the memory of the graphics card is full, the pictures that nobody has seen for the longest time get smaller. <code>assets.list</code> says what is loaded, how large it is, and who has asked for it.
+
 ### Graphics
 
 - Vulkan 1.3 with one queue for graphics and compute, and a second one for uploads on cards that have it.
@@ -452,6 +463,7 @@ The zip file can take the place of a folder in <code>layers.txt</code>, and has 
 
 ~~~text
 src/mle/
+  assets/     Models, clips, pictures and materials by name: loading, groups, memory of the card, live reload
   audio/      Events, music, buses, mixer, streams, sound files, and sound cards
   client/     Main loop, clock of the game, and layers
   cook/       Turns glTF, PNG and JPEG files into what the graphics card reads: textures, meshes, skeletons, clips

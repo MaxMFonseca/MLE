@@ -9,6 +9,7 @@
 #include <tuple>
 #include <utility>
 
+#include "mle/assets/Assets.h"
 #include "mle/core/Jobs.h"
 #include "mle/core/Logger.h"
 #include "mle/core/Profiler.h"
@@ -138,7 +139,9 @@ Renderer::NextPicture Renderer::draw(std::optional<Clock::time_point> test_time)
         std::ignore = Gpu::i().wait(last_frame_);
     }
     const bool has_frame = !lost_ && !isError(swapchain_->beginFrame(window().visibleSize()));
-    if (!has_frame) {
+    if (has_frame) {
+        Assets::i().beginDrawing();
+    } else {
         Jobs::i().runLane(JobLane::RENDER);  // Somebody may wait for them, and there is no frame that does it.
         if (Gpu::i().lost() && !std::exchange(lost_, true)) {
             MLE_E("{}", cache_->lastWork());

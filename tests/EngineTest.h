@@ -9,6 +9,7 @@
 #include "Picture.h"
 #include "TestUtils.h"
 #include "mle/Engine.h"
+#include "mle/assets/Assets.h"
 #include "mle/core/Threads.h"
 #include "mle/gpu/VulkanInstance.h"
 
@@ -79,6 +80,7 @@ class EngineTest : public ::testing::Test {
             std::this_thread::yield();
             Jobs::i().runLane(JobLane::MAIN);
             draw();  // It may wait for an upload or for a job of the render thread.
+            Assets::i().beginFrame();
             layers.change(Renderer::i().current());
         }
     }
