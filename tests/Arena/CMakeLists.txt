@@ -1,0 +1,15 @@
+file(GLOB sources CONFIGURE_DEPENDS "src/*.cpp")
+set(arena "${MLE_ROOT}/samples/Arena")
+
+add_executable(ArenaTest ${sources} "${arena}/src/Arena.cpp" "${arena}/src/Fight.cpp" "${arena}/src/Room.cpp")
+target_link_libraries(ArenaTest PRIVATE MLE GTest::gtest)
+mle_compile_options(ArenaTest)
+mle_windows_manifest(ArenaTest)
+mle_precompile(ArenaTest Pch.h)
+target_compile_options(ArenaTest PRIVATE -fno-access-control)
+target_include_directories(ArenaTest PRIVATE .. "${arena}/src")
+target_compile_definitions(ArenaTest PRIVATE MLE_PICTURES="${MLE_ROOT}/tests/pictures")
+mle_add_resources(ArenaTest RES "${arena}/res")
+
+add_test(NAME ArenaTest COMMAND ArenaTest --gpu.software --gpu.validation)
+mle_test_properties(ArenaTest LABELS engine TIMEOUT 300)

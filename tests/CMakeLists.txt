@@ -26,5 +26,6 @@ add_subdirectory(Gpu)        # The graphics card without a window. Every message
 add_subdirectory(Stress)     # Damaged files, many threads, and times to look at. Needs seconds.
 add_subdirectory(Engine)     # Starts the whole engine.
 add_subdirectory(Game)       # A small game, as others make them. Also what players get.
+add_subdirectory(Arena)      # Plays the sample game without a window.
 add_subdirectory(Listen)     # No test: a program that plays your music in both formats.
 add_subdirectory(Cascades)   # No test: a program that measures indirect light and draws pictures of it.

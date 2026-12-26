@@ -10,7 +10,7 @@
 
 > MLE is under active development. It is not a finished engine, a stable SDK, or a drop-in framework yet.
 
-The whole engine is being reworked for top-down 3D games with many enemies on ordinary desktop hardware: a renderer built around Radiance Cascades for its global light, a new UI, and tools that prepare the assets of a game. The old renderer, UI and model code are gone already. Until the new ones are here, a game shows a window with one color.
+The whole engine is being reworked for top-down 3D games with many enemies on ordinary desktop hardware: a renderer built around Radiance Cascades for its global light, a new UI, and tools that prepare the assets of a game. The old renderer, UI and model code are gone, and the first small game runs on the new ones: <code>samples/Arena</code>.
 
 Nothing stays compatible with older versions, and a game should pin the commit it builds against.
 
@@ -148,6 +148,14 @@ The script fetches the submodules, builds and runs the tests.
 | <code>tsan</code> | Data races, for the tests that need no window |
 
 ## Running
+
+A room full of skeletons, lit by its fires. W A S D to walk, the mouse to aim and strike, Space to dash:
+
+~~~bash
+mle_run -n Arena
+~~~
+
+The player, the enemies and the waves are in <code>samples/Arena/res/rules.lua</code>, and everything in the room is in <code>room.lua</code>. Change them while it runs.
 
 <code>mle_run</code> starts a program. Arguments after <code>--</code> go to it:
 

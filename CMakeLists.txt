@@ -17,6 +17,7 @@ endif()
 project(MLE VERSION 0.1.0 LANGUAGES C CXX)
 
 option(MLE_BUILD_TESTS "Build the MLE tests" ${PROJECT_IS_TOP_LEVEL})
+option(MLE_BUILD_SAMPLES "Build the games in samples" ${PROJECT_IS_TOP_LEVEL})
 option(MLE_WERROR "Treat warnings in MLE itself as errors" ${PROJECT_IS_TOP_LEVEL})
 option(MLE_PCH "Precompile the slow third-party headers" ON)
 set(MLE_SANITIZE "" CACHE STRING "Sanitizers for MLE and its tests, e.g. address,undefined or thread")
@@ -78,6 +79,9 @@ set_source_files_properties(src/mle/audio/Dsp.cpp PROPERTIES COMPILE_OPTIONS "-O
 
 add_subdirectory(tools/MLECook EXCLUDE_FROM_ALL)  # Every game needs it for its build.
 
+if(MLE_BUILD_SAMPLES)
+  add_subdirectory(samples/Arena)
+endif()
 if(MLE_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
