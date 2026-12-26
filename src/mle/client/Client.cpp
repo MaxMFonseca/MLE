@@ -206,6 +206,7 @@ void Client::draw() {
     packet.time = clock_.time();
     packet.window = Renderer::i().window();
     layers_.draw(packet);
+    UI::i().draw(packet);
     Renderer::i().publish();
 }
 

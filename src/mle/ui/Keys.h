@@ -55,6 +55,9 @@ class Keys final {
     /// Colors are read anew. After files were loaded again.
     void forgetColors();
 
+    /// A color as a table names it, nothing when there is none like that
+    [[nodiscard]] std::optional<u32> parseColor(std::string_view text) const;
+
   private:
     struct Key;
     struct List;
@@ -104,7 +107,6 @@ class Keys final {
     [[nodiscard]] std::optional<f32> numberAt(int index) const;
     [[nodiscard]] std::optional<Size> sizeAt(int index) const;
     [[nodiscard]] std::optional<u32> colorAt(int index);
-    [[nodiscard]] std::optional<u32> parseColor(std::string_view text) const;
     [[nodiscard]] bool isFalse() const;
     [[nodiscard]] bool isText() const;  ///< Or a number, which is written as Lua writes it
     /// Another number for another value. Tables count by what is in them.

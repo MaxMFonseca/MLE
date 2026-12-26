@@ -1,11 +1,13 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "mle/math/Types.h"
 #include "mle/utils/Types.h"
 #include "mle/utils/Utils.h"
 
@@ -43,6 +45,17 @@ class Fonts final {
     [[nodiscard]] f32 lineHeight(u16 font) const;
     /// From the upper edge of a line to the foot of the letters
     [[nodiscard]] f32 ascent(u16 font) const;
+
+    /// How a letter looks at every size: for each pixel of a small picture how far it is from the edge of the letter.
+    struct Field {
+        vec2i corner{0};  ///< Its upper left one, from the foot of the letter at its left edge
+        vec2u size{0};    ///< 0 when nothing is seen of the letter
+        /// Any thread, and slow. One byte for a pixel: 128 is the edge, and each pixel farther inside is UI_FIELD_STEPS more. Empty when there is no memory.
+        std::function<Bytes()> make{};
+    };
+    static constexpr f32 FIELD_SIZE = 48.0F;  ///< The font size of these pictures, in pixels
+    static constexpr i32 FIELD_ROOM = 9;      ///< So many pixels are around the letter, for outlines.
+    [[nodiscard]] Field field(u16 face, u32 glyph) const;
 
     /// Reads all files again that have changed. Returns whether there were any.
     bool reload();

@@ -13,6 +13,7 @@
 #include "Kerning.h"
 #include "mle/core/Files.h"
 #include "mle/core/Logger.h"
+#include "mle/shaders/ui.h"
 
 namespace mle::ui {
 namespace {
@@ -110,13 +111,52 @@ u32 glyphIn(std::span<const u8> file, usize table, u32 code) {
     }
     return 0;
 }
+
+constexpr u32 MOST_POINTS = 10'000;                 // Of one letter
+constexpr usize POINT_BYTES = 6;                    // At most
+constexpr u32 LARGEST_FIELD = 512;                  // About ten letters side by side
+constexpr usize AFTER = MOST_POINTS * POINT_BYTES;  // Zeros behind a file, so that its last letters pass the check too
+
+/// Whether somebody who trusts the numbers in an outline stays in the file, and comes to an end. A letter can be made of others, which are up to
+/// `depth` levels deep. points: of all of them so far. https://learn.microsoft.com/en-us/typography/opentype/spec/glyf
+bool isOutlineUsable(std::span<const u8> file, const stbtt_fontinfo& info, u32 glyph, u32& points, u32 depth = 6) {
+    const usize size = info.indexToLocFormat == 0 ? 2 : 4;
+    const usize place = as<usize>(info.loca) + usize{glyph} * size;
+    if (glyph >= as<u32>(info.numGlyphs)) {
+        return true;  // Nothing is read.
+    }
+    const usize begin = as<usize>(info.glyf) + usize{numberAt(file, place, size)} * (size == 2 ? 2 : 1);
+    if (depth == 0 || place + size * 2 > file.size() || begin + 12 > file.size()) {
+        return false;
+    }
+    const auto contours = as<i16>(as<u16>(numberAt(file, begin, 2)));
+    usize at = begin + 10;
+    if (contours >= 0) {
+        at += as<usize>(contours) * 2;
+        const u32 own = contours > 0 ? numberAt(file, at - 2, 2) + 1 : 0;
+        points += own;
+        return points <= MOST_POINTS && at + 2 + numberAt(file, at, 2) + own * POINT_BYTES <= file.size();
+    }
+    u32 flags = 0x20;  // Another part comes.
+    while ((flags & 0x20U) != 0) {
+        flags = numberAt(file, at, 2);
+        const bool has_offset = (flags & 0x2U) != 0;  // stb_truetype does not know the other way to place it.
+        ++points;
+        if (!has_offset || points > MOST_POINTS || at + 16 > file.size() || !isOutlineUsable(file, info, numberAt(file, at + 2, 2), points, depth - 1)) {
+            return false;
+        }
+        at += (flags & 0x1U) != 0 ? 8 : 6;
+        at += (flags & 0x8U) != 0 ? 2 : (flags & 0x40U) != 0 ? 4 : (flags & 0x80U) != 0 ? 8 : 0;
+    }
+    return true;
+}
 }  // namespace
 
 /// One file. Without one it has the letters for tests.
 struct Fonts::Face {
     std::string name{};
     std::optional<Files::File> file{};
-    Bytes data{};
+    std::shared_ptr<const Bytes> data = std::make_shared<const Bytes>();  // Jobs that make letters have it too.
     stbtt_fontinfo info{};
     Kerning kerning{};
     f32 em = 0.0F;  // One unit of the font
@@ -134,7 +174,6 @@ struct Fonts::Face {
 void Fonts::Face::load() {
     const auto found = Files::i().find(name);
     file.reset();
-    data.clear();
     letters.clear();
     pairs.clear();
     em = 0.0F;
@@ -142,13 +181,17 @@ void Fonts::Face::load() {
         return;
     }
     file = found.front();
-    if (auto data_r = Files::i().read(*file)) {
-        data = std::move(*data_r);
-    }
-    const int start = data.size() < 16 ? 0 : std::max(0, stbtt_GetFontOffsetForIndex(data.data(), 0));
-    const auto tables = tablesOf(data, as<usize>(start));
-    if (!isUsable(data, tables) || stbtt_InitFont(&info, data.data(), start) == 0) {
+    auto bytes = Files::i().read(*file).value_or(Bytes{});
+    bytes.resize(bytes.size() + AFTER);
+    data = std::make_shared<const Bytes>(std::move(bytes));
+    const int start = std::max(0, stbtt_GetFontOffsetForIndex(data->data(), 0));
+    const auto tables = tablesOf(std::span{*data}.first(data->size() - AFTER), as<usize>(start));
+    if (!isUsable(*data, tables) || stbtt_InitFont(&info, data->data(), start) == 0) {
         MLE_E("{} is no font, or a part of it is missing", file->label);
+        return;
+    }
+    if (info.cff.size > 0) {
+        MLE_E("{} has curves of a kind that the UI cannot draw. Most fonts can also be had as .ttf.", file->label);
         return;
     }
     em = stbtt_ScaleForMappingEmToPixels(&info, 1.0F);
@@ -159,23 +202,23 @@ void Fonts::Face::load() {
     ascent = as<f32>(up) * em;
     line = as<f32>(up - down) * em;
     const auto gpos = std::ranges::find(tables, GPOS, &Table::name);
-    kerning = gpos != tables.end() ? Kerning{data, gpos->begin} : Kerning{};
+    kerning = gpos != tables.end() ? Kerning{*data, gpos->begin} : Kerning{};
     // Without kerning in there, stb_truetype may only look into the old table for it, when that has all of its pairs.
     info.gpos = 0;
     const auto kern = std::ranges::find(tables, KERN, &Table::name);
-    if (kern == tables.end() || kern->size < 18 || kern->size < 18 + usize{numberAt(data, kern->begin + 10, 2)} * 6) {
+    if (kern == tables.end() || kern->size < 18 || kern->size < 18 + usize{numberAt(*data, kern->begin + 10, 2)} * 6) {
         info.kern = 0;
     }
 }
 
 u32 Fonts::Face::glyph(char32 code) const {
-    const u32 glyph = glyphIn(data, as<usize>(info.index_map), as<u32>(code));
+    const u32 glyph = glyphIn(*data, as<usize>(info.index_map), as<u32>(code));
     return glyph < as<u32>(info.numGlyphs) ? glyph : 0;
 }
 
 f32 Fonts::Face::width(u32 glyph) const {  // All behind the last one have its width.
-    const u32 count = numberAt(data, as<usize>(info.hhea) + 34, 2);
-    return as<f32>(numberAt(data, as<usize>(info.hmtx) + usize{std::min(glyph, count - 1)} * 4, 2)) * em;
+    const u32 count = numberAt(*data, as<usize>(info.hhea) + 34, 2);
+    return as<f32>(numberAt(*data, as<usize>(info.hmtx) + usize{std::min(glyph, count - 1)} * 4, 2)) * em;
 }
 
 Fonts::Fonts() {
@@ -286,6 +329,51 @@ f32 Fonts::kerning(const Letter& left, const Letter& right) {
                                                                 : stbtt_GetGlyphKernAdvance(&face.info, as<int>(left.glyph), as<int>(right.glyph)));
     }
     return entry->second;
+}
+
+Fonts::Field Fonts::field(u16 face, u32 glyph) const {
+    constexpr i32 EDGE = 128;
+    const Face& from = *faces_[face];
+    vec2i begin{0};
+    vec2i end{0};
+    if (u32 points = 0; !from.isTest() && isOutlineUsable(*from.data, from.info, glyph, points)) {
+        const f32 scale = from.em * FIELD_SIZE;
+        stbtt_GetGlyphBitmapBox(&from.info, as<int>(glyph), scale, scale, &begin.x, &begin.y, &end.x, &end.y);
+    } else if (from.isTest() && glyph != ' ' && glyph != 0) {
+        begin = {as<i32>(FIELD_SIZE) / 16, -as<i32>(FIELD_SIZE) * 3 / 4};
+        end = {as<i32>(FIELD_SIZE) * 7 / 16, 0};
+    }
+    const vec2u size{end - begin + FIELD_ROOM * 2};
+    if (begin.x >= end.x || begin.y >= end.y || std::max(size.x, size.y) > LARGEST_FIELD) {
+        return {};
+    }
+    Field ret{.corner = begin - FIELD_ROOM, .size = size};
+    if (from.isTest()) {
+        ret.make = [size] {
+            Bytes pixels;
+            for (u32 i = 0; i < size.x * size.y; ++i) {
+                const vec2f half = vec2f{size} * 0.5F;
+                const vec2f out = glm::abs(vec2f(i % size.x, i / size.x) + 0.5F - half) - half + as<f32>(FIELD_ROOM);
+                const f32 inside = -glm::length(glm::max(out, vec2f{0.0F})) - std::min(std::max(out.x, out.y), 0.0F);
+                pixels.push_back(as<u8>(std::clamp(EDGE + (inside * UI_FIELD_STEPS), 0.0F, 255.0F)));
+            }
+            return pixels;
+        };
+    } else {
+        ret.make = [size, glyph, info = from.info, em = from.em, data = from.data] {
+            vec2i made{0};
+            vec2i corner{0};
+            u8* const field =
+                stbtt_GetGlyphSDF(&info, em * FIELD_SIZE, as<int>(glyph), FIELD_ROOM, EDGE, UI_FIELD_STEPS, &made.x, &made.y, &corner.x, &corner.y);
+            Bytes pixels;
+            if (field != nullptr && vec2u{made} == size) {
+                pixels.assign(field, field + (usize{size.x} * size.y));
+            }
+            stbtt_FreeSDF(field, nullptr);
+            return pixels;
+        };
+    }
+    return ret;
 }
 
 bool Fonts::reload() {

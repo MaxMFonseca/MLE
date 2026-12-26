@@ -12,12 +12,14 @@
 #include <utility>
 #include <vector>
 
+#include "mle/assets/Assets.h"
 #include "mle/core/Assert.h"
 #include "mle/core/Console.h"
 #include "mle/core/Files.h"
 #include "mle/core/Logger.h"
 #include "mle/core/Profiler.h"
 #include "mle/core/Threads.h"
+#include "mle/gpu/Gpu.h"
 #include "mle/input/Input.h"
 #include "mle/lua/Convert.h"
 #include "mle/lua/Lua.h"
@@ -75,6 +77,9 @@ void UI::init(const CI& ci) {
         },
     });
     core_ = std::make_unique<ui::LuaCore>(ui::LuaCore::CI{.lua = lua_, .tree = &tree_, .keys = keys_.get()});
+    if (Gpu::running() && Assets::running()) {
+        drawing_ = std::make_unique<ui::Drawing>(ui::Painting::CI{.tree = &tree_, .fonts = &fonts_, .images = &images_});
+    }
     field_ = std::make_unique<ui::Field>(ui::Field::CI{.tree = &tree_, .fonts = &fonts_, .core = core_.get()});
     pointing_ = std::make_unique<ui::Pointing>(ui::Pointing::CI{
         .tree = &tree_,
@@ -99,6 +104,7 @@ void UI::shutdown() {
         Window::i().hideCursor(false);
     }
     records_.clear();
+    drawing_.reset();
     tooltip_.reset();
     pointing_.reset();
     field_.reset();
@@ -192,6 +198,13 @@ void UI::update(f32 dt) {
     pointing_->endTurn();
 }
 
+void UI::draw(FramePacket& packet) {
+    MLE_ASSERT_THREAD(MAIN);
+    if (drawing_) {
+        drawing_->draw(packet);
+    }
+}
+
 bool UI::moving() const {
     return stage_.isMoving() || stage_.isSwaying() || scrolling_.isMoving() || pointing_->isPulling();
 }
@@ -226,6 +239,10 @@ bool UI::paint(f32 dt) {
     if (has_painted) {
         views_.collect(stage_, pixels());
     }
+    const vec3f now{window_, pixels()};
+    if (const bool is_other = std::exchange(painted_for_, now) != now; drawing_ && (is_other || has_painted)) {
+        drawing_->paint(stage_, vec2f{window_}, pixels());
+    }
     return has_painted;
 }
 
@@ -243,6 +260,10 @@ void UI::runAll() {
     keys_->forgetColors();
     const bool other_letters = fonts_.reload();
     const bool other_sizes = images_.reload();
+    if (drawing_ && other_letters) {
+        drawing_->painting().letters().forget();
+    }
+    painted_for_ = {};
     if (other_letters || other_sizes) {
         layout_.forgetTexts();
         field_->forgetLetters();
@@ -272,6 +293,17 @@ void UI::readTheme() {
         stage_.setDisabled(std::clamp(*disabled_r, 0.0F, 1.0F));
     } else {
         say("disabled", disabled_r.error());
+    }
+    if (drawing_) {
+        const auto color = [&](const char* key) {
+            const auto name_r = lua::to<std::string>(theme.raw_get<sol::object>(key));
+            const auto color = name_r ? keys_->parseColor(*name_r) : std::nullopt;
+            if (!color) {
+                say(key, name_r ? fmt::format("\"{}\" is no color", *name_r) : name_r.error());
+            }
+            return color.value_or(ui::WHITE);
+        };
+        drawing_->painting().setColors({.ring = color("ring"), .scroll_bar = color("scroll_bar")});
     }
     const auto more_r = lua::to<std::vector<std::string>>(theme.raw_get<sol::object>("more_fonts"));
     if (!more_r) {

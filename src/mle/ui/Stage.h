@@ -35,8 +35,10 @@ class Stage final {
         };
         Kind kind = Kind::ELEMENT;
         bool has_input = true;  ///< Not when it is leaving. And not in the world, because only a camera knows where that is.
+        bool is_in_world = false;
         u32 letters = 0;        ///< So many of its letters are there.
         u32 clip = 0;           ///< Its place in Part::clips
+        u32 inner_clip = 0;     ///< The same for what is in it, like its text
         Id id{};
         Look look{};  ///< With states and movement, and with what it has from its parents: `color`, `opacity`, and the `radius` of "fill"
         Box box{};    ///< The lengths of the look belong to Box::scale.

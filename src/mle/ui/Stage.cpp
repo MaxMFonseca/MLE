@@ -264,8 +264,9 @@ void Stage::visit(u32 n, Around around) {
     look.opacity *= around.opacity;
     node.box = box;
     node.was_painted = true;
-    const Item item{
+    Item item{
         .has_input = !around.is_leaving && !around.is_in_world,
+        .is_in_world = around.is_in_world,
         .letters = node.motion ? node.motion->letters() : as<u32>(spec.letters.size()),
         .clip = around.clip,
         .id = tree_->idOf(n),
@@ -273,7 +274,6 @@ void Stage::visit(u32 n, Around around) {
         .box = box,
         .seen = box.cutTo(part_->clips[around.clip].seen),
     };
-    part_->items.push_back(item);
 
     Around inner = around;
     inner.box = box;
@@ -285,6 +285,8 @@ void Stage::visit(u32 n, Around around) {
         inner.clip = as<u32>(part_->clips.size());
         part_->clips.push_back({.box = box, .seen = item.seen, .radius = inner.radius, .outer = around.clip});
     }
+    item.inner_clip = inner.clip;
+    part_->items.push_back(item);
     visitChildren(n, inner);
 
     const auto add = [&](Item::Kind kind, const Box& place) {

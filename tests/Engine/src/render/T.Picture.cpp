@@ -1,18 +1,24 @@
 #include <gtest/gtest-spi.h>
 
 #include <array>
+#include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "EngineTest.h"
+#include "World.h"
 #include "mle/client/Client.h"
 #include "mle/gpu/Gpu.h"
 #include "mle/graph/Graph.h"
 #include "mle/render/GamePass.h"
 #include "mle/render/PacketQueue.h"
+#include "mle/ui/UI.h"
+#include "mle/utils/File.h"
 
 /// What a game draws, from the layer to the pixels.
 
@@ -125,6 +131,42 @@ TEST_F(PictureTest, PassesDrawInTheirOrder) {
     frames(1);
     EXPECT_EQ(picture().at(3, 3), BLUE_PIXEL) << "The last one lies over the first one";
     closeLayers();
+}
+
+TEST_F(PictureTest, TheUiLiesBetweenThem) {
+    const Path file = testDir() / "game/test/hud.lua";
+    std::filesystem::create_directories(file.parent_path());
+    ASSERT_EQ(writeFileAtomic(file, R"(return ui.component(function() return { at = "top_left", width = 300, height = 200, background = "#FF0000" } end))"),
+              Result::OK);
+    std::ignore = World::takeChanged();
+    PaintPass before{BLUE};
+    PaintPass after{BLUE};
+    bool is_covered = false;
+    open([&](FramePacket& packet) {
+        if (is_covered) {
+            packet.draw(after, PassPlace::AFTER_UI);
+        }
+        packet.draw(before, PassPlace::BEFORE_UI);
+    });
+    std::optional<ui::ScreenHnd> screen = UI::i().open("test/hud");
+    for (const vec2u size : {SIZE, SIZE * 3U}) {
+        resize(size);
+        frames(2);
+        const vec2u end{glm::round(vec2f{300, 200} * UI::i().pixels())};
+        EXPECT_EQ(picture().at(end.x - 1, end.y - 1), RED_PIXEL);
+        EXPECT_EQ(picture().at(end.x, end.y - 1), BLUE_PIXEL);
+        EXPECT_EQ(picture().at(end.x - 1, end.y), BLUE_PIXEL);
+    }
+    is_covered = true;
+    frames(1);
+    EXPECT_EQ(picture().at(0, 0), BLUE_PIXEL);
+    is_covered = false;
+    screen.reset();
+    frames(2);
+    EXPECT_EQ(picture().at(0, 0), BLUE_PIXEL);
+    closeLayers();
+    std::filesystem::remove_all(file.parent_path());
+    std::ignore = World::takeChanged();
 }
 
 /// A packet uses the memory of an older one, and nothing else of it.

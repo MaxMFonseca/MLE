@@ -8,6 +8,7 @@
 #include <string_view>
 #include <utility>
 
+#include "Drawing.h"
 #include "Field.h"
 #include "Fonts.h"
 #include "Images.h"
@@ -33,6 +34,7 @@
 namespace mle {
 class Lua;
 class UI;
+struct FramePacket;
 
 namespace ui {
 /// A screen stays open as long as this lives.
@@ -111,6 +113,8 @@ class UI final {
     void handle(std::span<input::Event> events);
     /// After the game has set its data, and after Input::end(). dt: seconds
     void update(f32 dt);
+    /// Puts everything that can be seen into the packet, after the layers. Without a graphics card it does nothing.
+    void draw(FramePacket& packet);
     /// Something moves, so there should be an update for every picture of the screen.
     [[nodiscard]] bool moving() const;
     /// Everything is described and read again, because files have changed. State and places in scroll areas stay.
@@ -167,6 +171,8 @@ class UI final {
     std::unique_ptr<ui::Field> field_;
     std::unique_ptr<ui::Pointing> pointing_;
     std::unique_ptr<ui::Tooltip> tooltip_;
+    std::unique_ptr<ui::Drawing> drawing_;                     // Only with a graphics card
+    vec3f painted_for_{0.0F};                                  // The window, and the pixels of a unit. 0: everything has to be painted anew.
     u32 labels_version_ = 0;                                   // Of Input
     std::map<std::string, lua::Record, std::less<>> records_;  // For set()
 };

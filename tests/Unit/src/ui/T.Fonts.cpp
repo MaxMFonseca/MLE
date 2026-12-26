@@ -53,7 +53,9 @@ TEST_F(FontsTest, Inter) {
     EXPECT_EQ(kerningOf(fonts, inter, 'f', 'f'), -80);
     EXPECT_EQ(kerningOf(fonts, inter, 'n', 'n'), 0);
     for (const char32 letter : U"aZ0ßéąěőşıłжЩґїĐψΩ€…–„“") {
-        EXPECT_TRUE(letter == 0 || !fonts.letter(inter, false, letter).missing) << as<u32>(letter);
+        const auto found = fonts.letter(inter, false, letter);
+        EXPECT_TRUE(letter == 0 || !found.missing) << as<u32>(letter);
+        EXPECT_TRUE(letter == 0 || fonts.field(found.face, found.glyph).size.x > 0) << as<u32>(letter);
     }
 }
 
@@ -236,6 +238,58 @@ TEST_F(DamagedFontsTest, AnyBytes) {
     EXPECT_GT(fonts, 50);
 }
 
+// The numbers of the letters, where their outlines begin, and the outlines themselves
+TEST_F(DamagedFontsTest, OutlinesOfAnyBytes) {
+    std::mt19937 random{1};  // NOLINT(bugprone-random-generator-seed) Every run is the same.
+    int made = 0;
+    for (int i = 0; i < 150; ++i) {
+        for (int k = 0; k < 200; ++k) {
+            file_[begin("glyf") + random() % size("glyf")] = as<char>(random() & 0xFFU);
+            file_[begin("loca") + random() % size("loca")] = as<char>(random() & 0xFFU);
+        }
+        if (i % 4 == 0) {
+            const usize table = entry(i % 8 == 0 ? "glyf" : "loca");
+            put(table, good_.size() - random() % 2'000, 4);
+            put(table + 4, 0, 4);
+        }
+        if (i % 5 == 0) {
+            put(begin("head") + 18, 16, 2);  // Units in the size of the font, so that every letter is huge
+        }
+        world_.write("game/damaged.ttf", file_);
+        file_ = good_;
+        world_.takeChanged();
+        ui::Fonts fonts;
+        const u16 font = fonts.find("damaged.ttf");
+        ASSERT_NE(font, 0U);
+        const u16 face = fonts.letter(font, false, 'A').face;
+        for (int k = 0; k < 40; ++k) {
+            const auto field = fonts.field(face, random() % 3'000);
+            EXPECT_LE(std::max(field.size.x, field.size.y), 512U);
+            if (field.size.x > 0 && k < 4) {
+                const auto pixels = field.make();
+                EXPECT_TRUE(pixels.empty() || pixels.size() == usize{field.size.x} * field.size.y);
+                made += pixels.empty() ? 0 : 1;
+            }
+        }
+    }
+    EXPECT_GT(made, 150);
+}
+
+// A letter can be made of others, like é. Here it is made of itself.
+TEST_F(DamagedFontsTest, ALetterThatIsAPartOfItself) {
+    ui::Fonts fonts;
+    const u16 font = fonts.find(INTER);
+    const auto letter = fonts.letter(font, false, U'é');
+    ASSERT_GT(fonts.field(letter.face, letter.glyph).size.x, 0U);
+    const usize outline = begin("glyf") + number(begin("loca") + usize{letter.glyph} * 4);
+    ASSERT_EQ(number(outline, 2), 0xFFFFU) << "It has parts.";
+    put(outline + 10 + 2, letter.glyph, 2);
+    world_.write("game/damaged.ttf", file_);
+    world_.takeChanged();
+    const auto broken = fonts.letter(fonts.find("damaged.ttf"), false, U'é');
+    EXPECT_EQ(fonts.field(broken.face, broken.glyph).size.x, 0U);
+}
+
 TEST_F(FontsTest, KerningOfABrokenFileIsNoCrash) {
     const auto file = World::text(std::string{INTER});
     const std::vector<u8> good{file.begin(), file.end()};
@@ -275,6 +329,10 @@ TEST_F(FontsTest, Pictures) {
     EXPECT_EQ(images.size(a), vec2f(64.0F, 32.0F));
     EXPECT_EQ(images.name(a), "a.png");
     EXPECT_EQ(images.find("text.png"), 0U);
+    world_.write("game/old.png", png(8, 4));
+    world_.write("game/old.png.cooked", "of another version of the engine");
+    world_.takeChanged();
+    EXPECT_EQ(images.size(images.find("old.png")), vec2f(8.0F, 4.0F));
     EXPECT_EQ(images.find("nothing.png"), 0U);
     EXPECT_FALSE(images.reload());
 

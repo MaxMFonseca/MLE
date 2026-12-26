@@ -2,6 +2,10 @@
 
 #include <stb_image.h>
 
+#include <variant>
+
+#include "mle/assets/Front.h"
+
 namespace mle::ui {
 void Images::Image::load(const std::vector<Files::File>& found) {
     file.reset();
@@ -10,10 +14,15 @@ void Images::Image::load(const std::vector<Files::File>& found) {
         return;
     }
     file = found.front();
+    const auto front = assets::Front::read(name);
+    if (const auto* const cooked = front->find("", cook::Kind::TEXTURE)) {
+        size = vec2f{std::get<cook::TextureInfo>(cooked->info).size(0)};
+        return;
+    }
     int width = 0;
     int height = 0;
     int channels = 0;
-    const auto data_r = Files::i().read(*file);
+    const auto data_r = Files::i().read(front->source);
     if (data_r && stbi_info_from_memory(data_r->data(), as<int>(data_r->size()), &width, &height, &channels) != 0) {
         size = {width, height};
     }
