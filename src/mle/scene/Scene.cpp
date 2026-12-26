@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <tuple>
 #include <utility>
 
 #include "mle/assets/Assets.h"
 #include "mle/core/CVar.h"
+#include "mle/core/Logger.h"
 #include "mle/gpu/Gpu.h"
 #include "mle/render/FramePacket.h"
 
@@ -72,16 +74,52 @@ GiQuality Scene::wantedQuality() {
     return indirect_setting_.get();
 }
 
+void Scene::pose(const AnimPlayer& anim, const Model& model, f32 alpha, Thing& thing) {
+    const auto& joints = model.skeleton()->joints;
+    pose_.resize(joints.size());
+    anim.sample(alpha, *model.skeleton(), pose_);
+    const usize first = joints_.size();
+    for (usize i = 0; i < joints.size(); ++i) {
+        joints_.push_back((joints[i].parent == cook::NONE ? mat4f{1.0F} : joints_[first + joints[i].parent]) * pose_[i].matrix());
+    }
+    if (model.geometry().skin != 0) {
+        thing.box = AABB::empty();
+        const auto memory = Gpu::i().frame().alloc<SceneJoint>(joints.size());
+        for (usize i = 0; i < joints.size(); ++i) {
+            const auto& bind = model.inverseBind()[i];
+            const mat4f joint = joints_[first + i] * glm::transpose(mat4f{bind[0], bind[1], bind[2], vec4f{0, 0, 0, 1}});
+            thing.box.expand(model.geometry().mesh->unposed.transformed(joint));  // With several joints, a vertex is somewhere between them.
+            const mat4f rows = glm::transpose(joint);
+            memory.cpu[i] = {.x = rows[0], .y = rows[1], .z = rows[2]};
+        }
+        thing.joints = memory.gpu;
+    }
+}
+
 void Scene::collect(const SceneView& scene, f32 alpha) {
     things_.clear();
     batches_.clear();
-    for (const auto& thing : scene.models) {
-        const Model* const model = thing.model.get();
-        const mat4f to_world = thing.place.at(alpha).matrix();
-        const AABB box = model->bounds().transformed(to_world);
-        const vec3f size = box.size();
-        if (model->skeleton() == nullptr && std::isfinite(size.x + size.y + size.z)) {
-            things_.push_back({.model = model, .to_world = to_world, .box = box, .occluder = thing.occluder, .is_ground = thing.is_ground});
+    joints_.clear();
+    holders_.clear();
+    for (const auto& one : scene.models) {
+        const Model* const model = one.model.get();
+        Thing thing{.model = model, .to_world = one.place.at(alpha).matrix(), .box = model->bounds(), .occluder = one.occluder, .is_ground = one.is_ground};
+        if (one.held_by < holders_.size()) {
+            const Holder& by = holders_[one.held_by];
+            thing.to_world = by.to_world * (one.joint < by.joints ? joints_[by.first_joint + one.joint] : mat4f{1.0F}) * thing.to_world;
+        } else if (one.held_by != NO_INDEX) {
+            MLE_E_EVERY(10s, "{} is held by the model {}, which does not come before it", one.model.name(), one.held_by);
+            thing.to_world = mat4f{std::numeric_limits<f32>::quiet_NaN()};  // It is left out, and so is what it holds.
+        }
+        const usize first = joints_.size();
+        if (model->skeleton() != nullptr) {
+            pose(one.anim, *model, alpha, thing);
+        }
+        holders_.push_back({.to_world = thing.to_world, .first_joint = first, .joints = joints_.size() - first});
+        thing.box = thing.box.transformed(thing.to_world);
+        const vec3f size = thing.box.size();
+        if (std::isfinite(size.x + size.y + size.z)) {
+            things_.push_back(thing);
         }
     }
     std::ranges::sort(things_, {}, [](const Thing& thing) { return std::tuple{!thing.is_ground, thing.model}; });
@@ -105,7 +143,8 @@ Scene::Batches Scene::batches(std::span<const Thing> things, const mat4f& view_p
             ++ret.count;
         }
         const mat4f rows = glm::transpose(thing.to_world * thing.model->geometry().to_model);
-        memory.cpu[count++] = {.x = rows[0], .y = rows[1], .z = rows[2], .occluder = thing.occluder, .pad = {}};
+        memory.cpu[count++] = {
+            .x = rows[0], .y = rows[1], .z = rows[2], .occluder = thing.occluder, .has_joints = thing.joints != 0 ? 1U : 0U, .joints = thing.joints};
         ++batches_.back().count;
     }
     return ret;
@@ -121,6 +160,7 @@ void Scene::draw(Pass& p, const Batches& batches, const Pipelines4& pipelines) c
             p.bind(pipelines.at(holes ? 1 : 0).at(material.look().both_sides ? 1 : 0), {.instances = batches.instances,
                                                                                         .positions = geometry.positions,
                                                                                         .attributes = geometry.attributes,
+                                                                                        .skin = geometry.skin,
                                                                                         .materials = Assets::i().materials(),
                                                                                         .material = material.index(),
                                                                                         .pad = 0});

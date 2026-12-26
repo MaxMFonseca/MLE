@@ -413,18 +413,109 @@ TEST_F(SceneTest, WhatIsNotThereYetIsABox) {
     EXPECT_TRUE(near(vec3f{shoot({320, 180}).at("albedo", pixelOf({0, 0, 1}))}, {0, 1, 0}));
 }
 
-// Nothing moves them yet. Until then they are not there, also not as a box while they load.
-TEST_F(SceneTest, ModelsWithASkeletonAreLeftOut) {
-    writeModel("orc.glb", orc());
-    tell();
-    std::optional<NoWorkers> nobody{std::in_place};
-    scene_.models.push_back({.model = Assets::i().model("orc.glb"), .place = cook::Transform{}});
-    const auto none = [&] { return std::ranges::all_of(shoot({160, 90}).images.at("depth"), [](vec4f depth) { return depth.x == 0.0F; }); };
-    EXPECT_TRUE(none());
-    nobody.reset();
+// The same shapes, once moved by joints and once without any. Their shadows and lights too.
+TEST_F(SceneTest, CharactersHaveThePoseOfTheirClip) {
+    addLook({.albedo = {0.2F, 0.6F, 0.9F}, .roughness = 0.5F});
+    addLook({.albedo = {0.8F, 0.8F, 0.8F}});
+    box({0, 0, -1}, {100, 100, 1}, 1, glm::identity<quat>(), true);
+    const auto material = materialOf(looks_[0]);
+    const auto character = model("robot.glb", robot(material));
+    const auto play = [&](const char* clip, vec3f pos, const quat& turn, f32 size) {
+        auto& thing =
+            scene_.models.emplace_back(SceneModel{.model = character, .place = cook::Transform{.position = pos, .rotation = turn, .scale = vec3f{size}}});
+        if (clip != nullptr) {
+            thing.anim.play(Assets::i().clip(fmt::format("robot.glb#{}", clip)));
+            thing.anim.advance(0.25F);
+            thing.anim.advance(0.5F);
+        }
+    };
+    const quat turn = glm::angleAxis(0.6F, vec3f{0, 0, 1});
+    play("Walk", {-10, -4, 1}, turn, 1);
+    play("Right", {-8, 1, 1}, turn, 1);
+    play("Up", {3, 2, 1}, turn, 0.5F);
+    play(nullptr, {8, -3, 1}, turn, 1);
     settle();
-    EXPECT_TRUE(scene_.models[0].model.ready());
-    EXPECT_TRUE(none());
+    const auto is = shoot({320, 180}, 0.5F);  // Half a second of the clip: 2 of 4, and three quarters of each corner move.
+    stage_.box(vec3f{-10, -4, 1} + (turn * vec3f{2, 0, 0}), vec3f{1}, looks_[0], turn);
+    stage_.box(vec3f{-8, 1, 1} + (turn * vec3f{1.5F, 0, 0}), vec3f{1}, looks_[0], turn);
+    stage_.box({3, 2, 1.75F}, vec3f{0.5F}, looks_[0], turn);
+    stage_.box({8, -3, 1}, vec3f{1}, looks_[0], turn);
+    const auto should = expected();
+    EXPECT_LT(wrong(is, should, "depth", 1e-5F), 3.0F);
+    EXPECT_LT(wrong(is, should, "albedo", 0.01F), 3.0F);
+    EXPECT_LT(wrong(is, should, "normal", 0.01F), 3.0F);
+    EXPECT_LT(wrong(is, should, "lit", 0.02F), 10.0F);
+}
+
+// The cooker turns their triangles around, but the normals are as in the file.
+TEST_F(SceneTest, MirroredCharactersAreLitFromOutside) {
+    addLook({.albedo = {0.2F, 0.6F, 0.9F}, .roughness = 0.5F});
+    addLook({.albedo = {0.8F, 0.8F, 0.8F}});
+    box({0, 0, -1}, {100, 100, 1}, 1, glm::identity<quat>(), true);
+    Glb glb = robot(materialOf(looks_[0]));
+    auto& rig = glb.lists["nodes"].back();
+    rig.insert(rig.find(R"("translation")"), fmt::format(R"("scale":[-1,2,1],"rotation":[0,{},0,{}],)", std::sin(0.25F), std::cos(0.25F)));
+    scene_.models.push_back({.model = model("mirrored.glb", glb), .place = cook::Transform{.position = {0, 0, 1}, .scale = vec3f{2}}});
+    const auto is = shoot({320, 180});
+    stage_.box({0, 0, 3}, {2, 2, 4}, looks_[0], glm::angleAxis(0.5F, vec3f{0, 0, 1}));
+    const auto should = expected();
+    EXPECT_LT(wrong(is, should, "depth", 1e-5F), 3.0F);
+    EXPECT_LT(wrong(is, should, "normal", 0.01F), 3.0F);
+}
+
+// A clip of another file can take it out of the box that the model has in its own one. Then the camera and the sun have to know.
+TEST_F(SceneTest, TheBoxOfACharacterMovesWithIt) {
+    Glb still = robot(R"("name":"Metal")");
+    still.lists.erase("animations");
+    writeModel("clips.glb", robot(R"("name":"Metal")"));
+    const auto character = model("still.glb", still);
+    EXPECT_LT(character->bounds().max().x, 1.01F);
+    auto& thing = scene_.models.emplace_back(SceneModel{.model = character, .place = cook::Transform{.position = {5, 0, 0}, .scale = vec3f{2}}});
+    for (const auto& [clip, farthest] : {std::pair{"Right", vec3f{4, 1, 1}}, {"Up", {1, 1, 4}}, {"Walk", {5, 1, 1}}, {"Grow", {3.25F, 3.25F, 5.5F}}}) {
+        const auto loaded = Assets::i().clip(fmt::format("clips.glb#{}", clip));
+        settle();
+        thing.anim.play(loaded, {.fade = 0.0F});
+        thing.anim.advance(0.99F);
+        std::ignore = shoot({64, 64});
+        ASSERT_EQ(renderer_.things_.size(), 1U);
+        EXPECT_TRUE(renderer_.things_[0].box.contains(vec3f{5, 0, 0} + (2.0F * 0.99F * farthest))) << clip;
+        EXPECT_LT(glm::length(renderer_.things_[0].box.size()), 30.0F) << clip << ": it must not be large for no reason.";
+    }
+}
+
+// It moves with the hand, also between two steps.
+TEST_F(SceneTest, SomethingInAHandMovesWithIt) {
+    addLook({.albedo = {1, 0, 0}});
+    addLook({.albedo = {0, 0, 1}});
+    const auto character = model("robot.glb", robot(materialOf(looks_[0])));
+    scene_.models.push_back({.model = boxes_[1], .place = cook::Transform{.position = {-15, 0, 0}}});
+    scene_.models.push_back({.model = character, .place = cook::Transform{.position = {0, 0, 1}, .rotation = glm::angleAxis(1.0F, vec3f{0, 0, 1})}});
+    const u32 arm = as<u32>(character->skeleton()->joints.size() - 1);
+    // In the axes of the file, where y is up. The joints are one below the middle.
+    scene_.models.push_back({.model = boxes_[1], .place = cook::Transform{.position = {2, 2, 0}, .scale = vec3f{0.5F}}, .held_by = 1, .joint = arm});
+    auto& anim = scene_.models[1].anim;
+    anim.play(Assets::i().clip("robot.glb#Right"));
+    anim.advance(0.25F);
+    anim.advance(0.5F);
+    settle();
+    const auto is = shoot({320, 180}, 0.5F);
+    stage_.box({-15, 0, 0}, vec3f{1}, looks_[1]);
+    const quat turn = glm::angleAxis(1.0F, vec3f{0, 0, 1});
+    stage_.box(vec3f{0, 0, 1} + (turn * vec3f{1.5F, 0, 0}), vec3f{1}, looks_[0], turn);
+    stage_.box(vec3f{0, 0, 1} + (turn * vec3f{4, 0, 1}), vec3f{0.5F}, looks_[1], turn);
+    EXPECT_LT(wrong(is, expected(), "albedo", 0.01F), 3.0F);
+
+    // Without the one that holds it, nobody knows where it is.
+    scene_.models.push_back({.model = boxes_[1], .place = cook::Transform{}, .held_by = 2});
+    for (const u32 nobody : {2U, 3U, 7U}) {
+        scene_.models[2].held_by = nobody;
+        std::ignore = shoot({64, 64});
+        EXPECT_EQ(renderer_.things_.size(), 2U);
+    }
+    scene_.models[2].held_by = 1;
+    scene_.models[1].model = {};
+    std::ignore = shoot({64, 64});
+    EXPECT_EQ(renderer_.things_.size(), 4U) << "It has no hands yet, but it is there.";
 }
 
 TEST_F(SceneTest, NothingAndTinyPicturesAreFine) {
@@ -448,6 +539,10 @@ TEST_F(SceneTest, NeedsNoNewMemoryEveryTime) {
         GTEST_SKIP() << "Only debug builds count.";
     }
     addBoxes(7, 30);
+    auto& character = scene_.models.emplace_back(SceneModel{.model = model("robot.glb", robot(R"("name":"Metal")")), .place = cook::Transform{}});
+    character.anim.play(Assets::i().clip("robot.glb#Right"));
+    character.anim.play(Assets::i().clip("robot.glb#Turn"));
+    settle();
     indirect("MEDIUM");
     u32 needed = 0;
     for (u32 i = 0; i < 10; ++i) {

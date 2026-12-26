@@ -21,7 +21,7 @@ enum class Quality : u8 { FAST, BEST };
 enum class Kind : u8 { MESH, SKELETON, CLIP, TEXTURE, MATERIAL };
 /// Grows when cook() makes something else from the same source, or when the bytes of a kind have another meaning. Then every file with such a
 /// part has to be cooked again.
-constexpr std::array<u16, 5> KIND_VERSIONS{1, 2, 1, 1, 1};
+constexpr std::array<u16, 5> KIND_VERSIONS{2, 2, 1, 1, 1};
 
 /// First the scale, then the rotation, then the position.
 struct Transform {
@@ -92,6 +92,8 @@ struct MeshInfo {
     /// clips, it may get a little further.
     AABB box{};
     Sphere sphere{};      ///< The same
+    /// Around the positions in the data, so before any joint moves them. In each pose, the mesh is inside of what its joints make of this box.
+    AABB unposed{};
     u32 skeleton = NONE;  ///< The number of a part
     u32 vertices = 0;     ///< In all submeshes together
     u32 indices = 0;      ///< In all submeshes and levels of detail
@@ -106,7 +108,7 @@ struct MeshInfo {
     [[nodiscard]] Offsets offsets() const;
 
     void fields(this auto& self, auto& archive) {
-        archive(self.box, self.sphere, self.skeleton, self.vertices, self.indices, self.errors, self.submeshes, self.sockets);
+        archive(self.box, self.sphere, self.unposed, self.skeleton, self.vertices, self.indices, self.errors, self.submeshes, self.sockets);
     }
 };
 

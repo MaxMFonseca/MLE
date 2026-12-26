@@ -44,6 +44,7 @@ std::pair<cook::MeshInfo, Bytes> makeBox() {
     cook::MeshInfo info{
         .box = box,
         .sphere = {box.center(), glm::length(box.halfSize())},
+        .unposed = box,
         .vertices = vertices,
         .indices = corners,
         .errors = {0.0F},

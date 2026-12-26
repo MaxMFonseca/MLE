@@ -492,6 +492,8 @@ void addBounds(std::span<const Vertex> vertices, const Skeleton* skeleton, MeshI
     const auto center = info.box.center();
     forEachPlace(vertices, skeleton, [&](vec3f place) { radius2 = std::max(radius2, glm::distance2(place, center)); });
     info.sphere = Sphere{center, std::sqrt(radius2)};
+    info.unposed = AABB::empty();
+    std::ranges::for_each(vertices, [&](vec3f position) { info.unposed.expand(position); }, &Vertex::position);
 }
 
 /// The triangles of a mesh, sorted by material

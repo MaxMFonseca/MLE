@@ -5,6 +5,7 @@
 #include <span>
 #include <vector>
 
+#include "Anim.h"
 #include "Moving.h"
 #include "mle/assets/AssetHnd.h"
 #include "mle/finish/Finish.h"
@@ -16,8 +17,13 @@
 namespace mle {
 /// A model in the world. Its scale has to be above 0.
 struct SceneModel {
-    ModelHnd model{};  ///< While it loads it is a box. Those with a skeleton cannot be seen yet.
+    ModelHnd model{};  ///< While it loads it is a box.
     Moving<cook::Transform> place{};
+    AnimPlayer anim{};  ///< For a model with a skeleton. Without a clip it has the pose of rest.
+    /// Something in a hand: the number of the model in SceneView::models that holds it, which has to come before this one. Then `joint` and `place` are
+    /// those of a socket, see Model::socket().
+    u32 held_by = NO_INDEX;
+    u32 joint = NO_INDEX;
     /// How it is in the way of indirect light. With OCCLUDER_NORMAL, something that glows is only light, like a flame. Small things close to a flame,
     /// like its torch, should be OCCLUDER_NONE: they are smaller than what the light can see, and their shadows flicker when the camera moves.
     u32 occluder = OCCLUDER_SOLID;
@@ -84,7 +90,8 @@ class Scene final : public GamePass {
     struct Thing {
         const Model* model = nullptr;
         mat4f to_world{};
-        AABB box;  // In the world
+        AABB box;                  // In the world
+        SceneJointPtr joints = 0;  // In the memory of this frame
         u32 occluder = 0;
         bool is_ground = false;
     };
@@ -100,6 +107,8 @@ class Scene final : public GamePass {
         usize count = 0;
     };
 
+    /// Where the joints of a model are, and what the card needs for them
+    void pose(const AnimPlayer& anim, const Model& model, f32 alpha, Thing& thing);
     /// Everything that a camera or the sun sees. The ground comes first, and things with the same model are next to each other.
     void collect(const SceneView& scene, f32 alpha);
     [[nodiscard]] Batches batches(std::span<const Thing> things, const mat4f& view_proj);
@@ -129,6 +138,15 @@ class Scene final : public GamePass {
     Finish finish_;
     GroundMotion ground_;
     // Of this picture
+    /// For things in its hands
+    struct Holder {
+        mat4f to_world{};
+        usize first_joint = 0;  // In joints_
+        usize joints = 0;
+    };
+    std::vector<Holder> holders_;  // One for each model
+    std::vector<mat4f> joints_;    // From each joint of all models to its model
+    std::vector<cook::Transform> pose_;
     std::vector<Thing> things_;
     std::vector<Batch> batches_;
 };

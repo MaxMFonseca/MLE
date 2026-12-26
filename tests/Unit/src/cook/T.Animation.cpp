@@ -312,6 +312,9 @@ TEST(CookAnimation, TheSkinIsWhereItIsInTheFile) {
         const auto box = info.box.transformed(TO_FILE);
         const f32 size = glm::length(box.size());
         ASSERT_EQ(info.vertices, skin->positions.size());
+        const auto unposed = AABB::fromPoints(cooked.data<MeshInfo>(name).positions);
+        EXPECT_EQ(info.unposed.min(), unposed.min());
+        EXPECT_EQ(info.unposed.max(), unposed.max());
         std::vector<Transform> rest;
         std::ranges::transform(cooked.info<SkeletonInfo>(name).joints, std::back_inserter(rest), &SkeletonInfo::Joint::rest);
         EXPECT_TRUE(

@@ -8,6 +8,7 @@
 #include <cmath>
 #include <expected>
 #include <map>
+#include <numbers>
 #include <span>
 #include <string>
 #include <string_view>
@@ -206,6 +207,38 @@ inline Glb cube(std::string_view material) {
         sides.push_back({.middle = normal, .right = right, .down = glm::cross(right, normal)});
     }
     return squares(sides, material);
+}
+
+/// A cube on a joint "Arm" that has a joint "Body" below it. Three quarters of each corner move with the arm, and the rest with the body.
+/// Clips of one second, all with constant speed: "Right" moves the arm by 4 along x, "Up" by 4 along z, and "Turn" turns it by a quarter around z. "Walk"
+/// moves the body by 4 along x, and the arm goes with it. "Grow" makes the arm four times as large.
+inline Glb robot(std::string_view material) {
+    Glb glb = cube(material);
+    const auto corners = 24U;
+    const auto joints = glb.addValues(std::vector<vec4<u16>>(corners, {0, 1, 0, 0}));
+    const auto weights = glb.addValues(std::vector<vec4f>(corners, {0.25F, 0.75F, 0.0F, 0.0F}));
+    auto& mesh = glb.lists["meshes"].at(0);
+    mesh.insert(mesh.find(R"("POSITION")"), fmt::format(R"("JOINTS_0":{},"WEIGHTS_0":{},)", joints, weights));
+    glb.lists["nodes"].clear();
+    glb.addNode(R"("name":"Robot","mesh":0,"skin":0)");
+    glb.addNode(R"("name":"Body","children":[2])");
+    glb.addNode(R"("name":"Arm")");
+    glb.addNode(R"("name":"Rig","translation":[0,-1,0],"children":[1])");  // The joints are one below the middle of the cube.
+    const mat4f up{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 1, 0, 1}};
+    glb.add("skins", fmt::format(R"("name":"Robot","joints":[1,2],"inverseBindMatrices":{})", glb.addValues(std::vector<mat4f>(2, up))));
+    const int times = glb.addValues(std::vector<f32>{0.0F, 1.0F});
+    const auto clip = [&](std::string_view name, std::string_view path, int values, int node = 2) {
+        glb.add("animations",
+                fmt::format(R"("name":"{}","channels":[{{"sampler":0,"target":{{"node":{},"path":"{}"}}}}],"samplers":[{{"input":{},"output":{}}}])", name,
+                            node, path, times, values));
+    };
+    const f32 half = std::numbers::sqrt2_v<f32> / 2.0F;
+    clip("Right", "translation", glb.addValues(std::vector<vec3f>{{0, 0, 0}, {4, 0, 0}}));
+    clip("Walk", "translation", glb.addValues(std::vector<vec3f>{{0, 0, 0}, {4, 0, 0}}), 1);
+    clip("Grow", "scale", glb.addValues(std::vector<vec3f>{{1, 1, 1}, {4, 4, 4}}));
+    clip("Up", "translation", glb.addValues(std::vector<vec3f>{{0, 0, 0}, {0, 4, 0}}));
+    clip("Turn", "rotation", glb.addValues(std::vector<vec4f>{{0, 0, 0, 1}, {0, half, 0, half}}));
+    return glb;
 }
 
 /// Sources in memory
