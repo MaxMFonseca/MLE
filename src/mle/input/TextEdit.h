@@ -1,9 +1,6 @@
 #pragma once
 
 #include <algorithm>
-#include <functional>
-#include <limits>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -38,22 +35,20 @@ enum class Reaction : u8 {
 class TextEdit final {
   public:
     struct CreateInfo {
-        bool multi_line = false;                              ///< Enter begins a new line, and Ctrl+Enter submits.
-        usize max_chars = std::numeric_limits<usize>::max();  ///< In Unicode characters. An emoji can have several of them.
-        std::function<bool(char32)> accepts{};                ///< Leaves other characters out, for example letters in a field for a number.
+        bool multi_line = false;  ///< Enter begins a new line, and Ctrl+Enter submits. Its lines are for the one who lays them out.
     };
     using CI = CreateInfo;
 
     TextEdit() = default;
     explicit TextEdit(CI ci) :
-        ci_(std::move(ci)) {}
+        ci_(ci) {}
 
     Reaction handle(const Event& event);
 
     [[nodiscard]] const std::string& text() const { return text_; }
     /// Another text, with the caret at its end. Undo does not go back to the one before.
     void setText(std::string_view text);
-    /// Writes over the selection, as much as the limits allow. False when that is nothing.
+    /// Writes over the selection, without what no text can have. False when that is nothing.
     bool insert(std::string_view text) { return write(text, Kind::OTHER); }
 
     [[nodiscard]] usize caret() const { return caret_; }
@@ -99,11 +94,8 @@ class TextEdit final {
 
     [[nodiscard]] usize selectionStart() const { return std::min(caret_, anchor_); }
     [[nodiscard]] usize selectionEnd() const { return std::max(caret_, anchor_); }
-    [[nodiscard]] usize lineStart(usize position) const;
-    [[nodiscard]] usize lineEnd(usize position) const;
 
     Reaction move(usize to, bool select);
-    Reaction moveLine(bool down, bool select);
     /// Erases the selection, or everything up to the position when there is none.
     Reaction erase(usize to, Kind kind);
     /// What the field takes of a text, in UTF-32.
@@ -123,7 +115,6 @@ class TextEdit final {
     std::string text_;  // Always valid UTF-8.
     usize caret_ = 0;
     usize anchor_ = 0;
-    std::optional<usize> column_;  // Where up and down started, because lines on the way can be shorter.
 
     std::string composition_;
     usize composition_caret_ = 0;

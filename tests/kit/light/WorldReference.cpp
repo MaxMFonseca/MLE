@@ -6,6 +6,7 @@
 #include <glm/gtc/constants.hpp>
 #include <span>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "mle/utils/Utils.h"
@@ -18,6 +19,15 @@ struct Ray {
     vec3f dir;
     f32 solid_angle;  // That it stands for
 };
+
+/// Two axes that are at a right angle to each other and to n
+std::pair<vec3f, vec3f> axesAround(vec3f n) {
+    // Duff et al., Building an Orthonormal Basis, Revisited
+    const f32 s = std::copysign(1.0F, n.z);
+    const f32 a = -1.0F / (s + n.z);
+    const f32 b = n.x * n.y * a;
+    return {{1.0F + (s * n.x * n.x * a), s * b, -s * n.x}, {b, s + (n.y * n.y * a), -n.y}};
+}
 
 /// Directions around an axis, spread evenly like the seeds of a sunflower.
 class Cap {
@@ -114,32 +124,11 @@ vec3f radianceFrom(const Scene& scene, vec3f origin, vec3f dir, std::span<const 
 }
 }  // namespace
 
-std::pair<vec3f, vec3f> axesAround(vec3f n) {
-    // Duff et al., Building an Orthonormal Basis, Revisited
-    const f32 s = std::copysign(1.0F, n.z);
-    const f32 a = -1.0F / (s + n.z);
-    const f32 b = n.x * n.y * a;
-    return {{1.0F + (s * n.x * n.x * a), s * b, -s * n.x}, {b, s + (n.y * n.y * a), -n.y}};
-}
-
-std::array<vec3f, NORMALS> testNormals(vec3f normal) {
-    const f32 cos = std::cos(glm::radians(30.0F));
-    const f32 sin = std::sin(glm::radians(30.0F));
-    const auto [x, y] = axesAround(normal);
-    const vec3f up = normal * cos;
-    return {normal, up + (x * sin), up - (x * sin), up + (y * sin), up - (y * sin)};
-}
-
-WorldAnswer worldIrradiance(const Scene& scene, const Place& place, const WorldRays& rays) {
-    const auto normals = testNormals(place.normal);
+vec3f worldIrradiance(const Scene& scene, const Place& place, const WorldRays& rays) {
     const vec3f origin = place.pos + (place.normal * Scene::GAP);
     u32 spin = spinOf(place.pos);
-    WorldAnswer ret;
-    const auto add = [&](const Ray& ray, vec3f radiance) {
-        for (usize n = 0; n < NORMALS; ++n) {
-            ret.light[n] += radiance * (std::max(0.0F, glm::dot(normals[n], ray.dir)) * ray.solid_angle);
-        }
-    };
+    vec3f ret{0.0F};
+    const auto add = [&](const Ray& ray, vec3f radiance) { ret += radiance * (std::max(0.0F, glm::dot(place.normal, ray.dir)) * ray.solid_angle); };
 
     // Small lights with their own rays. Those that are all around this place are left for the rays over the hemisphere.
     std::vector<const Glow*> wide_glows;
@@ -152,12 +141,8 @@ WorldAnswer worldIrradiance(const Scene& scene, const Place& place, const WorldR
         const vec3f density = glow.density();
         for (u32 i = 0; i < rays.light; ++i) {
             const Ray ray = to_glow[i];
-            const f32 cos = glm::dot(place.normal, ray.dir);
-            const auto part = cos > 0.0F ? glow.intersect(origin, ray.dir) : std::nullopt;
-            if (part) {
-                const f32 seen = lengthInside(*part, scene.cast(origin, ray.dir, part->far).t);
-                add(ray, density * seen);
-                ret.kept_out += density * ((part->far - part->near - seen) * cos * ray.solid_angle);
+            if (const auto part = glow.intersect(origin, ray.dir)) {
+                add(ray, density * lengthInside(*part, scene.cast(origin, ray.dir, part->far).t));
             }
         }
     }
@@ -177,14 +162,8 @@ WorldAnswer worldIrradiance(const Scene& scene, const Place& place, const WorldR
         }
         for (u32 i = 0; i < count; ++i) {
             const Ray ray = to_object[i];
-            const f32 cos = glm::dot(place.normal, ray.dir);
-            if (cos <= 0.0F || !object.intersect(origin, ray.dir)) {
-                continue;
-            }
             if (scene.cast(origin, ray.dir).object == &object) {
                 add(ray, emission);
-            } else {
-                ret.kept_out += emission * (cos * ray.solid_angle);
             }
         }
     }

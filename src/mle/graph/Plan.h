@@ -34,7 +34,7 @@ using GraphLoad = std::variant<Discard, Keep, Clear>;
 enum class PassKind : u8 { GRAPHICS, COMPUTE, COPY };
 
 /// What a pass does with an image or a buffer. PassBuilder has a function for each of them and explains it.
-enum class GraphAccess : u8 { SAMPLE, READ, WRITE, READ_WRITE, INDIRECT, INDEX, COLOR, DEPTH, DEPTH_READ, FROM, TO };
+enum class GraphAccess : u8 { SAMPLE, READ, WRITE, READ_WRITE, COLOR, DEPTH, DEPTH_READ, FROM, TO };
 
 /// What was said about a frame. GraphPlan and GraphChecker read it, each on its own.
 struct GraphDesc {
@@ -64,7 +64,6 @@ struct GraphDesc {
         u32 number = NO_INDEX;
         PassKind kind{};
         bool keep = false;
-        u32 overlap = NO_INDEX;  // The first one of the passes in a row that may overlap with this one, or itself
         u32 first_use = 0;
         u32 use_count = 0;
 
@@ -153,7 +152,6 @@ class GraphPlan final {
         u32 change = NO_INDEX;   // The one before them
         u32 step = NO_INDEX;     // Of the last use
         bool wrote = false;      // The last use did.
-        u32 overlap = NO_INDEX;  // All uses since the change are writes of this row of passes, which may overlap.
     };
     /// A barrier for one part. Neighbours that are the same become one.
     struct Change {

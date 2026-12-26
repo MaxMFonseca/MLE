@@ -7,21 +7,6 @@
 #include "shaders/test.h"
 
 MLE_SHARED_BEGIN
-// model.comp: puts the vertices of a model where a frame of a clip wants them, or its pose of rest without tracks
-struct ModelPC {
-    PositionPtr positions;
-    AttributesPtr attributes;
-    SkinPtr skin;
-    JointPtr joints;
-    TrackPtr tracks;
-    SamplePtr samples;
-    ColorPtr results;  // For each vertex its place, its normal with the red of its color, and its tangent with 1 or -1 for the bitangent
-    u32 vertices;
-    u32 has_clip;
-    u32 frame;
-    u32 columns;
-};
-
 // model.vert, for color.frag
 struct DrawModelPC {
     mat4f to_screen;

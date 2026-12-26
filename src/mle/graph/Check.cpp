@@ -20,8 +20,6 @@ struct Pair {
 };
 // clang-format off
 constexpr std::array PAIRS = {
-    Pair{Stage::eDrawIndirect, Access::eIndirectCommandRead},
-    Pair{Stage::eIndexInput, Access::eIndexRead},
     Pair{Stage::eVertexShader, Access::eShaderSampledRead},
     Pair{Stage::eVertexShader, Access::eShaderStorageRead}, Pair{Stage::eVertexShader, Access::eShaderStorageWrite, true},
     Pair{Stage::eFragmentShader, Access::eShaderSampledRead},
@@ -76,8 +74,6 @@ Work workOf(GraphAccess access, PassKind kind) {
             case GraphAccess::READ:       return {LOAD};
             case GraphAccess::WRITE:      return {STORE, Layout::eGeneral, STORAGE};
             case GraphAccess::READ_WRITE: return {LOAD | STORE, Layout::eGeneral, STORAGE};
-            case GraphAccess::INDIRECT:   return {pairsOf(Stage::eDrawIndirect)};
-            case GraphAccess::INDEX:      return {pairsOf(Stage::eIndexInput)};
             case GraphAccess::COLOR:      return {pairsOf(Stage::eColorAttachmentOutput), Layout::eAttachmentOptimal, TARGET};
             case GraphAccess::DEPTH:      return {TESTS, Layout::eAttachmentOptimal, TARGET};
             case GraphAccess::DEPTH_READ: return {(TESTS & ALL_READS) | SAMPLE, Layout::eReadOnlyOptimal, TARGET};
@@ -223,8 +219,6 @@ void GraphChecker::use(u32 pass, const GraphDesc::Use& use, bool stored) {
     const bool writes = (pairs & ALL_WRITES) != 0;
     const bool is_target = use.access == GraphAccess::COLOR || use.access == GraphAccess::DEPTH;
     const bool keeps = is_target ? std::holds_alternative<Keep>(use.load) : use.access != GraphAccess::WRITE && use.access != GraphAccess::TO;
-    const bool can_overlap = use.access == GraphAccess::WRITE || use.access == GraphAccess::READ_WRITE;
-    const u32 row = can_overlap ? desc_->passes[pass].overlap : NO_INDEX;
 
     forParts(use.range, resource.image.layers, [&](u32 index) {
         auto& part = parts_[owner.first_part + index];
@@ -237,7 +231,6 @@ void GraphChecker::use(u32 pass, const GraphDesc::Use& use, bool stored) {
         }
         if (part.content != use.resource) {  // Another one was there.
             lose(part, index);
-            part.row = NO_INDEX;
         }
         missing = is_target && !keeps ? NO_INDEX : missing;
         if (keeps && missing != NO_INDEX) {
@@ -245,7 +238,7 @@ void GraphChecker::use(u32 pass, const GraphDesc::Use& use, bool stored) {
         } else if (keeps && part.content == NO_INDEX) {
             complain(use.resource, index, "the pass needs it, but nobody has written it");
         }
-        if (!hasWaited(part, pairs, row)) {
+        if (!hasWaited(part, pairs)) {
             complain(use.resource, index, fmt::format("the pass does not wait for {}", passName(part.pass)));
         }
         part.content = writes ? use.resource : part.content;
@@ -258,14 +251,11 @@ void GraphChecker::use(u32 pass, const GraphDesc::Use& use, bool stored) {
     });
 }
 
-bool GraphChecker::hasWaited(Part& part, Pairs pairs, u32 row) {
+bool GraphChecker::hasWaited(Part& part, Pairs pairs) {
     const bool writes = (pairs & ALL_WRITES) != 0;
-    const Pairs may_write = part.now.seen_by & part.now.after_read;
-    const bool joins = row != NO_INDEX && part.row == row && isIn(pairs, part.before_them);
-    const bool ret = joins || isIn(pairs, writes ? may_write : part.now.seen_by);
+    const bool ret = isIn(pairs, writes ? part.now.seen_by & part.now.after_read : part.now.seen_by);
     if (writes) {
-        part.wrote = (pairs & ALL_WRITES) | (joins ? part.wrote : 0);
-        part.before_them = joins ? part.before_them : may_write;
+        part.wrote = pairs & ALL_WRITES;
         part.read = 0;
         part.now = {.after_read = ~0U};
     } else {
@@ -274,7 +264,6 @@ bool GraphChecker::hasWaited(Part& part, Pairs pairs, u32 row) {
         part.now.after_read = 0;
     }
     part.next = part.now;
-    part.row = row;
     return ret;
 }
 

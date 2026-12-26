@@ -56,8 +56,6 @@ class Commands {
     void dispatch(const vec3u& groups);
     /// As many groups as it takes to run the shader once for each pixel, or a few times more at the edges.
     void dispatchPixels(const vec2u& size);
-    /// The buffer has a vk::DispatchIndirectCommand.
-    void dispatchIndirect(vk::Buffer buffer, u64 offset);
 
     void viewport(const Rectf& area);
     void scissor(const Recti& area);
@@ -65,9 +63,6 @@ class Commands {
     /// The buffer has u32 indices, or u16 with vk::IndexType::eUint16.
     void indices(vk::Buffer buffer, u64 offset = 0, vk::IndexType type = vk::IndexType::eUint32);
     void drawIndexed(u32 indices, u32 instances = 1, u32 first_index = 0, i32 vertex_offset = 0, u32 first_instance = 0);
-    /// The buffer has one vk::DrawIndirectCommand or vk::DrawIndexedIndirectCommand after the other.
-    void drawIndirect(vk::Buffer buffer, u64 offset, u32 draws);
-    void drawIndexedIndirect(vk::Buffer buffer, u64 offset, u32 draws);
 
     // Copies. The images are in the layouts eTransferSrcOptimal and eTransferDstOptimal. A part without an extent is the whole mip, and
     // between two images it is enough when one part has it. Pixels in buffers have no gaps.

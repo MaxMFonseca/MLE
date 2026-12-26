@@ -1,10 +1,8 @@
 #include "CardPart.h"
 
 #include <cstring>
-#include <span>
 #include <utility>
 #include <variant>
-#include <vector>
 
 #include "mle/gpu/Gpu.h"
 #include "mle/shaders/model.h"
@@ -13,8 +11,6 @@ namespace mle::assets {
 namespace {
 static_assert(sizeof(MeshAttributes) == sizeof(cook::MeshInfo::Attributes));
 static_assert(sizeof(MeshSkin) == sizeof(cook::MeshInfo::Skin));
-static_assert(sizeof(ClipTrack) == sizeof(cook::ClipInfo::Track));
-static_assert(sizeof(ClipSample) == sizeof(vec4<u16>));
 
 Fmt formatOf(cook::TextureFormat format) {
     switch (format) {
@@ -34,37 +30,18 @@ Fmt formatOf(cook::TextureFormat format) {
     MLE_UNREACHABLE;
 }
 
-/// Everything that a shader needs to know about a joint is in one place.
-Bytes jointsOf(const cook::SkeletonInfo& info, std::span<const u8> data) {
-    const auto inverse_bind = info.data(data).inverse_bind;
-    std::vector<SkeletonJoint> ret(info.joints.size());
-    for (usize i = 0; i < ret.size(); ++i) {
-        const auto& [name, parent, rest] = info.joints[i];
-        const auto& turn = rest.rotation;
-        ret[i] = {
-            .inverse_bind_x = inverse_bind[i][0],
-            .inverse_bind_y = inverse_bind[i][1],
-            .inverse_bind_z = inverse_bind[i][2],
-            .rest_rotation = {turn.x, turn.y, turn.z, turn.w},
-            .rest_position = rest.position,
-            .parent = parent,
-            .rest_scale = rest.scale,
-            .pad = 0,
-        };
+u64 sizeOnCard(u32 skipped, const cook::Part& part) {
+    if (const auto* const texture = std::get_if<cook::TextureInfo>(&part.info)) {
+        return part.size - texture->offset(skipped);
     }
-    return toBytes(ret);
-}
-
-u64 sizeWithout(u32 skipped, const cook::Part& part) {
-    const auto* const texture = std::get_if<cook::TextureInfo>(&part.info);
-    return texture != nullptr ? part.size - texture->offset(skipped) : part.size;
+    return part.kind() == cook::Kind::MESH ? part.size : 0;
 }
 }  // namespace
 
 CardPart::CardPart(const cook::Part& part, u32 skipped) :
     hash(part.hash),
     skipped(skipped),
-    bytes(sizeWithout(skipped, part)) {
+    bytes(sizeOnCard(skipped, part)) {
 }
 
 CardPart::~CardPart() {
@@ -81,10 +58,8 @@ void CardPart::send(const cook::Part& part, Bytes data, Pool& pool, const std::s
 
 Result CardPart::sendData(const cook::Part& part, Bytes data, Pool& pool) {
     if (part.kind() != cook::Kind::MESH) {
-        copy = std::make_shared<const Bytes>(data);
-    }
-    if (const auto* const skeleton = std::get_if<cook::SkeletonInfo>(&part.info)) {
-        data = jointsOf(*skeleton, *copy);
+        copy = std::make_shared<const Bytes>(std::move(data));
+        return Result::OK;
     }
     auto place_r = pool.take(data.size());
     if (!place_r) {

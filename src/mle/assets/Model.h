@@ -1,9 +1,7 @@
 #pragma once
 
-#include <expected>
 #include <memory>
 #include <span>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -20,7 +18,6 @@ struct Geometry {
     PositionPtr positions = 0;     ///< Of the vertices with first_vertex 0. Give first_vertex of a Submesh to the draw.
     AttributesPtr attributes = 0;  ///< The same
     SkinPtr skin = 0;              ///< The same, or 0 without a skeleton. With one, only its joints put the vertices where they belong.
-    JointPtr joints = 0;           ///< One for each joint of the skeleton, or 0
     const cook::MeshInfo* mesh{};  ///< With the submeshes and levels of detail that are in these buffers
     mat4f to_model{1.0F};          ///< Comes first. It makes the box of a stand-in as large as the model, and changes nothing for a real one.
 };
@@ -43,11 +40,8 @@ class Model final : public Asset {
     /// A place for something else, or null: weapon = model * pose of socket->joint * socket->transform
     [[nodiscard]] const cook::MeshInfo::Socket* socket(std::string_view name) const;
 
-    /// The number that MeshInfo::Submesh::material has for a material of this file, to put another one in its place. The error has the names of
-    /// all. Ask again when get() returns something else.
-    [[nodiscard]] std::expected<u32, std::string> findMaterial(std::string_view name) const;
-
-    /// To calculate the matrices of a pose on the processor, see SkeletonJoint. Empty until it is ready, and without a skeleton.
+    /// To calculate the matrices of a pose: that of a joint, times those of all its parents before it, times this one. Empty until it is ready, and without a
+    /// skeleton.
     [[nodiscard]] std::span<const std::array<vec4f, 3>> inverseBind() const { return inverse_bind_; }
 
     // For drawing, on the render thread

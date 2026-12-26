@@ -32,7 +32,6 @@ class Latest final {
     }
 
     /// Which of its three buffers write() returns, for data that is stored somewhere else but handed over together with it.
-    [[nodiscard]] u8 writeIndex() const { return back_; }
 
     /// Forgets everything. Only while the other thread does not use it.
     void reset() { buffers_ = {}; }

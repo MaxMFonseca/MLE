@@ -58,31 +58,16 @@ TEST(Commands, EveryDispatchSeesTheViewBeforeIt) {
     }
 }
 
-TEST(Commands, IndirectDispatch) {
-    const auto values = unwrap(Gpu::i().upload(BufferCI{.name = "Values"}, Bytes(sizeof(vec4f))));
-    const auto groups = unwrap(Gpu::i().upload(BufferCI{.name = "Groups"}, Bytes(2 * sizeof(u32))));
-    ASSERT_TRUE(Gpu::i().waitUploads(FOREVER).has_value());
-    runFrame([&](GpuFrame& frame) {
-        (void)frame.alloc<u32>();  // So the offset is not 0.
-        const auto size = frame.alloc<vk::DispatchIndirectCommand>();
-        *size.cpu = {.x = 2, .y = 3, .z = 4};
-        Commands cmd{frame.cmd()};
-        cmd.bind(counter(), {.values = values->address(), .groups = groups->address()});
-        cmd.dispatchIndirect(size.buffer, size.offset);
-    });
-    EXPECT_EQ(readValues<u32>(*groups).front(), 24U);
-}
-
 // Each way to draw covers one more pixel.
 TEST(Commands, EveryWayToDraw) {
-    const Canvas canvas{{8, 1}};
+    const Canvas canvas{{5, 1}};
     canvas.draw([](Commands& cmd) {
         auto& frame = Gpu::i().frame();
         // A quad on every pixel, with the number of the pixel as color. Its corners are 0 to 5, 6 to 11 and so on.
-        const auto memory = frame.alloc<Corner>(48);
-        for (usize i = 0; i < 8; ++i) {
-            const f32 left = (as<f32>(i) / 4) - 1;
-            std::ranges::copy(quad({left, -1}, {left + 0.25F, 1}, vec4f{as<f32>(i + 1)}), memory.cpu + (i * 6));
+        const auto memory = frame.alloc<Corner>(30);
+        for (usize i = 0; i < 5; ++i) {
+            const f32 left = (as<f32>(i) * 0.4F) - 1;
+            std::ranges::copy(quad({left, -1}, {left + 0.4F, 1}, vec4f{as<f32>(i + 1)}), memory.cpu + (i * 6));
         }
         cmd.bind(corners(), {.corners = memory.gpu});
         cmd.draw(6);
@@ -99,18 +84,10 @@ TEST(Commands, EveryWayToDraw) {
         cmd.drawIndexed(6, 1, 6, 12);  // Index 6 and 12 more: the fourth quad
         cmd.indices(narrow.buffer, narrow.offset, vk::IndexType::eUint16);
         cmd.drawIndexed(6, 1, 0, 24);
-
-        const auto indirect = frame.alloc<vk::DrawIndirectCommand>(2);
-        indirect.cpu[0] = {.vertexCount = 6, .instanceCount = 1, .firstVertex = 30};
-        indirect.cpu[1] = {.vertexCount = 6, .instanceCount = 1, .firstVertex = 36};
-        cmd.drawIndirect(indirect.buffer, indirect.offset, 2);
-        const auto indexed = frame.alloc<vk::DrawIndexedIndirectCommand>(1);
-        *indexed.cpu = {.indexCount = 6, .instanceCount = 1, .vertexOffset = 42};
-        cmd.drawIndexedIndirect(indexed.buffer, indexed.offset, 1);
     });
     std::vector<f32> seen;
     std::ranges::transform(canvas.pixels(), std::back_inserter(seen), &vec4f::x);
-    EXPECT_EQ(seen, (std::vector<f32>{1, 2, 6, 4, 5, 6, 7, 8}));
+    EXPECT_EQ(seen, (std::vector<f32>{1, 2, 6, 4, 5}));
 }
 
 TEST(Commands, ViewportAndScissor) {

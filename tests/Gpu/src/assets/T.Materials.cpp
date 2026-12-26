@@ -63,14 +63,13 @@ TEST_F(AssetsTest, AModelBringsItsMaterials) {
     EXPECT_EQ(shown(1).cutoff, 0.0F);
     EXPECT_EQ(shown(2).metallic, 0.0F) << "Without a material it is white.";
 
-    const auto number = model->findMaterial("Leaf").value();
+    const auto number = model->info().submeshes.front().material;
     frame([&](GpuFrame&) {
         const auto& look = model->material(number).look();
         EXPECT_EQ(look.alpha, MaterialLook::Alpha::MASK);
         EXPECT_TRUE(look.both_sides);
         EXPECT_EQ(look.pictures[MaterialLook::BASE_COLOR], "leaf.glb#Leaf.baseColor");
     });
-    EXPECT_EQ(model->findMaterial("Laef").error(), R"(there is no material "Laef", did you mean "Leaf"? There are: Leaf, Stem)");
     const auto same = Assets::i().material("leaf.glb#Leaf");
     EXPECT_TRUE(same.ready());
     EXPECT_EQ(same.get(), &model->material(number));
@@ -243,25 +242,6 @@ TEST_F(AssetsTest, MistakesInMaterialsHaveTheirPlace) {
     EXPECT_EQ(wrong.state(), AssetState::LOADING);
     settle();
     EXPECT_EQ(count(log.text(), R"(there is no file "materials/nothng.lua", did you mean "materials/nothing.lua"?)"), 1U) << log.text();
-}
-
-// A boss that looks different, for everybody who has this material
-TEST_F(AssetsTest, AMaterialCanTakeThePlaceOfAnotherOne) {
-    writeModel("leaf.glb", leaf(RED));
-    writePicture("green.png", GREEN);
-    files_.write("materials/autumn.lua", R"(return { from = "leaf.glb#Leaf", base_color = "green.png", tint = "white" })");
-    tell();
-    auto& assets = Assets::i();
-    const auto model = assets.model("leaf.glb");
-    settle();
-    const auto color = [&] { return toBytes(seen([&]() -> const Material& { return model->material(model->findMaterial("Leaf").value()); }).color); };
-    EXPECT_TRUE(isLike(color(), RED));
-    assets.replaceMaterial("leaf.glb#Leaf", "materials/autumn");
-    settle();
-    EXPECT_TRUE(isLike(color(), GREEN));
-    assets.replaceMaterial("leaf.glb#Leaf", "");
-    settle();
-    EXPECT_TRUE(isLike(color(), RED));
 }
 
 // The card is still busy with a frame when the material changes for the next one.

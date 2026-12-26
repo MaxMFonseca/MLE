@@ -15,7 +15,7 @@ Expected<BufferHnd> Buffer::create(const BufferCI& ci, Kind kind) {
 
     using enum vk::BufferUsageFlagBits;
     // A driver does not care how many of these there are.
-    vk::BufferUsageFlags usage = eTransferSrc | eTransferDst | eStorageBuffer | eUniformBuffer | eIndexBuffer | eIndirectBuffer | eShaderDeviceAddress;
+    vk::BufferUsageFlags usage = eTransferSrc | eTransferDst | eStorageBuffer | eUniformBuffer | eIndexBuffer | eShaderDeviceAddress;
     VmaAllocationCreateInfo memory{};
     memory.usage = VMA_MEMORY_USAGE_AUTO;
     memory.requiredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;  // What is written is visible without a flush.

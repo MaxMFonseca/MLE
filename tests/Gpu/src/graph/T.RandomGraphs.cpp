@@ -163,9 +163,6 @@ class RandomPasses {
     std::vector<Source> addSources(Builder& pass);
     /// Images with this mip and buffers
     std::vector<Target> pickTargets(u32 mip);
-    /// A buffer with numbers for indirect work, from a pass of its own
-    GraphBuffer numbers(const std::vector<u32>& values);
-
     GraphImage randomPart(const Thing& thing, u32 mip) { return thing.image.mip(mip).layer(as<u32>(rng_.rngu(0, thing.image.range().layers - 1))); }
     Thing& randomThing() { return rng_.pick(std::span{things_}); }
     [[nodiscard]] bool isFree(const Part& part) const { return !std::ranges::contains(used_, &part); }
@@ -174,7 +171,6 @@ class RandomPasses {
     RNG& rng_;
     std::vector<Thing>& things_;
     std::vector<const Part*> used_;  // What the pass that is declared now writes
-    bool other_name_ = false;
 };
 
 void RandomPasses::add(u32 number) {
@@ -361,17 +357,6 @@ std::vector<Source> RandomPasses::addSources(Builder& pass) {
     return ret;
 }
 
-GraphBuffer RandomPasses::numbers(const std::vector<u32>& values) {
-    const auto pipeline = Pipelines::i().add<NumbersPC>(ComputeCI{.name = "Numbers", .shader = "shaders/numbers.comp"});
-    const auto to = g_.buffer("Numbers", values.size() * sizeof(u32));
-    g_.compute("Numbers").write(to).run([=](Pass& p) {
-        const auto from = Gpu::i().frame().alloc<u32>(values.size());
-        std::ranges::copy(values, from.cpu);
-        p.dispatch(pipeline, {.from = from.gpu, .to = p.addr(to), .count = as<u32>(values.size()), .pad = 0}, Pass::Groups{{values.size(), 1}});
-    });
-    return to;
-}
-
 std::vector<Target> RandomPasses::pickTargets(u32 mip) {
     std::vector<Target> ret;
     const vec2u size = mipExtent({SIZE, SIZE}, mip);
@@ -400,39 +385,16 @@ void RandomPasses::compute(u32 number) {
     const auto targets = pickTargets(mip);
     const u32 add = as<u32>(rng_.rngu(0, 255));
     const auto pipeline = Pipelines::i().add<MixPC>(ComputeCI{.name = "Mix", .shader = "shaders/mix.comp"});
-    const u32 halves = rng_.maybe(0.3F) ? 2 : 1;  // Two passes at once, each for one half of the pixels
-    const auto groups = rng_.maybe(0.3F) ? std::optional{numbers({SIZE / 2, SIZE / 4, 1})} : std::nullopt;
-    const RNG same = rng_;
-    other_name_ = !other_name_;  // Or it would overlap with the one before too.
-    std::vector<Source> sources;
-    for (u32 half = 0; half < halves; ++half) {
-        rng_ = same;  // Both read the same.
-        auto pass = g_.compute(other_name_ ? Literal{"Other mix"} : Literal{"Mix"}, number);
-        sources = addSources(pass);
-        auto to = targets;
-        for (auto& target : to) {
-            const auto add_to = [&](const auto& handle) { target.to.adds != 0 ? pass.readWrite(handle) : pass.write(handle); };
-            target.to.kind == MIX_BUFFER ? add_to(target.buffer) : add_to(target.image);
-            const u32 left = target.to.extent.x / halves;
-            target.to.offset.x += half * left;
-            target.to.extent.x = half + 1 < halves ? left : target.to.extent.x - (half * left);
-        }
-        if (halves > 1) {
-            pass.overlap();
-        }
-        if (groups) {
-            pass.indirect(*groups);
-        }
-        pass.run([=, by_image = !targets.empty() && targets.front().to.kind != MIX_BUFFER](Pass& p) {
-            const MixPC constants{.mix = fillIn(p, sources, to, add), .size = {}, .depth = 0, .pad = 0};
-            if (groups) {
-                p.bind(pipeline, constants);
-                p.dispatchIndirect(*groups);
-            } else {
-                p.dispatch(pipeline, constants, by_image ? p.groups(to.front().image) : Pass::Groups{size});
-            }
-        });
+    auto pass = g_.compute("Mix", number);
+    const auto sources = addSources(pass);
+    for (const auto& target : targets) {
+        const auto add_to = [&](const auto& handle) { target.to.adds != 0 ? pass.readWrite(handle) : pass.write(handle); };
+        target.to.kind == MIX_BUFFER ? add_to(target.buffer) : add_to(target.image);
     }
+    pass.run([=, by_image = !targets.empty() && targets.front().to.kind != MIX_BUFFER](Pass& p) {
+        const MixPC constants{.mix = fillIn(p, sources, targets, add), .size = {}, .depth = 0, .pad = 0};
+        p.dispatch(pipeline, constants, by_image ? p.groups(targets.front().image) : Pass::Groups{size});
+    });
 
     for (u32 i = 0; i < targets.size(); ++i) {
         const auto& to = targets[i].to;
@@ -456,11 +418,6 @@ void RandomPasses::draw(u32 number) {
     used_.push_back(&part);
     const bool is_depth = isDepth(image.format());
 
-    // Numbers for one of the two indirect draws, and for the second one the indices behind them
-    const std::vector<std::vector<u32>> all_numbers = {{}, {}, {4, 1, 0, 0}, {4, 1, 0, 0, 0, 3, 2, 1, 0}};
-    const auto& numbers_for = all_numbers[rng_.rngu(0, 3)];
-    const bool has_indices = numbers_for.size() > 4;
-    const auto indirect = numbers_for.empty() ? GraphBuffer{} : numbers(numbers_for);
     auto pass = g_.graphics("Mix", number);
     auto sources = addSources(pass);
     const Part* depth = nullptr;  // That it is tested against
@@ -482,13 +439,6 @@ void RandomPasses::draw(u32 number) {
     const u64 kind = rng_.rngu(part.written ? 0 : 1, tested ? 1 : 2);
     const auto load = std::array{GraphLoad{Keep{}}, GraphLoad{Clear{clearFor(image.format(), before)}}, GraphLoad{Discard{}}}.at(kind);
     is_depth ? pass.depth(image, load) : pass.color(image, load);
-    if (indirect.size() > 0) {
-        pass.indirect(indirect);
-    }
-    if (has_indices) {
-        pass.index(indirect);
-    }
-
     const auto rect = kind == 2 ? Rect{.extent = part.size} : randomRect(rng_, part.size);
     const u32 add = as<u32>(rng_.rngu(0, 255));
     const f32 z = (as<f32>(rng_.rngu(0, 255)) + 0.5F) / 256.0F;  // Of the quad, and never the same as what is there
@@ -512,14 +462,7 @@ void RandomPasses::draw(u32 number) {
     const Target target{.to = {.pixels = 0, .image = 0, .kind = kindOf(thing), .adds = 0, .pad = 0, .offset = rect.offset, .extent = rect.extent}};
     pass.run([=, size = vec2f{part.size}](Pass& p) {
         p.bind(pipeline, {.mix = fillIn(p, sources, {target}, add), .size = size, .depth = z, .pad = 0});
-        if (has_indices) {
-            p.indices(indirect, sizeof(vk::DrawIndexedIndirectCommand));
-            p.drawIndexedIndirect(indirect, 0, 1);
-        } else if (indirect.size() > 0) {
-            p.drawIndirect(indirect, 0, 1);
-        } else {
-            p.draw(4);
-        }
+        p.draw(4);
     });
 }
 

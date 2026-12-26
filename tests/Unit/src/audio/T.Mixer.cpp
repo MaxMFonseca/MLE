@@ -382,6 +382,25 @@ TEST(Mixer, ASoundOnAPausedBusWaits) {
     EXPECT_FALSE(mixer.isPlaying(stopped)) << "nobody hears it, so it does not need time to fade out";
 }
 
+/// The thread of the sound card is always ahead of the one that stops voices.
+TEST(Mixer, WhatIsStoppedEndsDuringAPauseToo) {
+    const auto sound = steady(100'000);
+    Mixer mixer;
+    const auto id = mixer.start({.sound = &sound, .bus = 1});
+    mixer.update();
+    render(mixer, 1'000);
+    mixer.stop(id, 1'000.0F);
+    mixer.setBus(1, {.paused = true}, 0.0F);
+    mixer.update();
+    render(mixer, 1'000);
+    mixer.stop(id);  // It has ended, but nobody knows yet.
+    mixer.update();
+    EXPECT_FALSE(mixer.isPlaying(id));
+    render(mixer, 1'000);
+    mixer.update();
+    EXPECT_EQ(mixer.free_slots_.size(), MAX_VOICES) << "only once";
+}
+
 TEST(Mixer, WhatIsStoppedDuringAPauseDoesNotComeBack) {
     const auto sound = steady(100'000);
     Mixer mixer;
@@ -400,17 +419,21 @@ TEST(Mixer, WhatIsStoppedDuringAPauseDoesNotComeBack) {
 TEST(Mixer, TheGainOfEveryBusOnTheWayCounts) {
     const auto sound = steady(100'000);
     Mixer mixer;
-    mixer.setParents(std::array<BusId, 4>{0, 2, 0, 2});  // The first one has its parent behind it.
-    mixer.start({.sound = &sound, .bus = 1});
+    mixer.setParents(std::array<BusId, 8>{0, 2, 3, 0, 0, 4, 5, 2});  // The way up from 1 has higher and higher numbers, the one from 6 lower ones.
+    mixer.start({.sound = &sound, .bus = 1, .gain = {1.0F, 0.0F}});
+    mixer.start({.sound = &sound, .bus = 6, .gain = {0.0F, 1.0F}});
     mixer.update();
-    EXPECT_EQ(render(mixer, 1'000).left[LATENCY], 0.5F) << "no bus makes it come later";
-    mixer.setBus(MASTER, {.gain = 0.5F}, 0.0F);
-    mixer.setBus(1, {.gain = 0.5F}, 0.0F);
-    mixer.setBus(2, {.gain = 0.5F}, 0.0F);
-    mixer.setBus(3, {.gain = 0.0F}, 0.0F);
+    const auto first = render(mixer, 1'000);
+    EXPECT_EQ(first.left[LATENCY], 0.5F) << "no bus makes it come later";
+    EXPECT_EQ(first.right[LATENCY], 0.5F);
+    for (BusId bus = 0; bus < 7; ++bus) {
+        mixer.setBus(bus, {.gain = 0.5F}, 0.0F);
+    }
+    mixer.setBus(7, {.gain = 0.0F}, 0.0F);
     mixer.update();
     const auto out = render(mixer, 1'000);
-    EXPECT_EQ(out.left.back(), 0.0625F);
+    EXPECT_EQ(out.left.back(), 0.03125F);
+    EXPECT_EQ(out.right.back(), 0.03125F);
     EXPECT_LT(biggestStep(out.left), GENTLE);
 }
 
@@ -571,127 +594,4 @@ TEST(Mixer, NumbersThatAreNoNumbersMakeNoNoise) {
     const auto out = render(mixer, 5'000);
     EXPECT_TRUE(std::ranges::all_of(out.left, [](f32 sample) { return std::isfinite(sample); }));
     EXPECT_LE(peak(out.left), 0.9F * 1.000001F);
-}
-
-// All threads of the engine at once, and a game that does anything at any time. It is here for the sanitizers too.
-TEST(Mixer, SurvivesWhateverAGameDoes) {
-    const Quiet quiet;
-    std::minstd_rand random{1};  // NOLINT(bugprone-random-generator-seed) A mistake has to come again.
-    MemoryFiles files;
-    files.add("one", makeSound({.rate = 44'100, .frames = 20'000}, numbered), SoundCodec::QOA);
-    files.add("two", makeSound({.rate = 44'100, .frames = 20'000}, numbered));
-    files.add("long", makeSound({.channels = 4, .frames = 300'000, .loop_start = 1'000, .stems = {"a", "b"}}, numbered));
-    const std::array<std::vector<std::string>, 4> tracks{{{"one"}, {"one", "two"}, {"long"}, {"missing"}}};
-    const auto new_sound = [](u32 size) {
-        return std::make_unique<Sound>(makeSound({.channels = 1 + (size % 2), .frames = 1 + size, .loop_start = size / 2}, numbered));
-    };
-    std::array<std::unique_ptr<Sound>, 10> sounds;
-    std::ranges::generate(sounds, [&] { return new_sound(random() % 3'000); });
-
-    Streams streams{files.open()};
-    Mixer mixer;
-    std::atomic<bool> done = false;
-    std::jthread disk{[&] {
-        while (!done) {
-            if (!streams.fill()) {
-                std::this_thread::yield();
-            }
-        }
-    }};
-    bool sane = true;
-    u32 allocations = 0;
-    std::jthread card{[&] {
-        std::array<f32, 512> part{};
-        const u32 before = threadAllocations();
-        while (!done) {
-            mixer.render(part);
-            sane = sane && std::ranges::all_of(part, [](f32 sample) { return std::abs(sample) < 1.0001F; });
-        }
-        allocations = threadAllocations() - before;
-    }};
-
-    std::uniform_real_distribution<f32> uniform{0.0F, 1.0F};
-    std::vector<VoiceId> voices(100);
-    const auto any_voice = [&]() -> VoiceId& { return voices[random() % voices.size()]; };
-    const auto any_bus = [&] { return as<BusId>(random() % MAX_BUSES); };
-    for (int i = 0; i < 10'000; ++i) {
-        const f32 x = uniform(random);
-        const f32 ms = x * 50.0F;
-        switch (random() % 11) {
-            case 0:
-            case 1:
-            case 2: {
-                VoiceCI ci{.bus = any_bus(), .gain = {x, 1.0F - x}, .pitch = 4.0F * x, .fade_ms = ms};
-                if (random() % 3 == 0) {
-                    ci.stream = streams.open({.files = tracks[random() % tracks.size()], .loop = random() % 2 == 0, .start = random() % 30'000});
-                } else {
-                    ci.sound = sounds[random() % sounds.size()].get();
-                    ci.loop = random() % 2 == 0;
-                    ci.start = random() % 2'000;
-                }
-                ci.duck = {.bus = any_bus(), .gain = x, .attack_ms = ms, .release_ms = ms};
-                ci.take_over = {.from = any_voice(), .sync = as<MusicSync>(random() % 3), .bar_ms = x * 200.0, .fade_ms = ms};
-                any_voice() = mixer.start(std::move(ci));
-                break;
-            }
-            case 3:
-                mixer.stop(any_voice(), ms);
-                break;
-            case 4:
-                mixer.setGain(any_voice(), {x, x * 2.0F}, ms);
-                break;
-            case 5:
-                mixer.setPitch(any_voice(), x * 10.0F, ms);
-                break;
-            case 6:
-                mixer.setStems(any_voice(), std::array{x, 1.0F - x}, ms);
-                break;
-            case 7:
-                mixer.setBus(any_bus(), {.gain = 2.0F * x, .lowpass_hz = x * 30'000.0F, .paused = random() % 4 == 0}, ms);
-                break;
-            case 8: {
-                std::array<BusId, MAX_BUSES> parents{};
-                for (u32 bus = 1; bus < MAX_BUSES; ++bus) {
-                    parents[bus] = as<BusId>(random() % bus);
-                }
-                mixer.setParents(parents);
-                break;
-            }
-            case 9:
-                if (random() % 10 == 0) {
-                    mixer.retire(std::exchange(sounds[random() % sounds.size()], new_sound(random() % 3'000)));
-                }
-                break;
-            default:
-                files.broken = random() % 4 == 0;
-        }
-        (void)mixer.position(any_voice());
-        (void)mixer.meter(any_bus());
-        if (random() % 10 == 0) {
-            mixer.update();
-        }
-        if (random() % 100 == 0) {
-            std::this_thread::yield();
-        }
-    }
-
-    // Every voice ends, and everything that it used goes.
-    for (u32 slot = 0; slot < MAX_VOICES; ++slot) {
-        mixer.stop({.slot = slot, .generation = mixer.generations_[slot]});
-    }
-    for (const auto start = std::chrono::steady_clock::now(); std::chrono::steady_clock::now() - start < 20s; std::this_thread::yield()) {
-        mixer.update();
-        if (mixer.free_slots_.size() == MAX_VOICES) {
-            break;
-        }
-    }
-    done = true;
-    card.join();
-    disk.join();
-    EXPECT_EQ(mixer.free_slots_.size(), MAX_VOICES);
-    EXPECT_TRUE(sane);
-    EXPECT_EQ(allocations, 0U) << "in the thread of the sound card";
-    EXPECT_TRUE(mixer.retired_.empty());
-    streams.fill();
-    EXPECT_TRUE(streams.streams_.empty());
 }

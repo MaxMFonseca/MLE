@@ -5,7 +5,6 @@
 #include <fstream>
 #include <limits>
 #include <span>
-#include <tuple>
 #include <vector>
 
 #include "Glb.h"
@@ -15,7 +14,6 @@
 #include "mle/game/Crowd.h"
 #include "mle/game/SpatialGrid.h"
 #include "mle/graph/Graph.h"
-#include "mle/lua/Batch.h"
 #include "mle/math/Heightfield.h"
 #include "mle/utils/RNG.h"
 #include "mle/utils/Stopwatch.h"
@@ -184,47 +182,6 @@ TEST(Times, Heightfield) {
     EXPECT_NE(sum, 0.0F);
 }
 
-TEST(Times, SpatialGrid) {
-    constexpr u64 COUNT = 10'000;
-    constexpr f32 HALF = 60.0F;  // Two things on three square units
-    RNG rng{1};
-    struct Thing {
-        vec2f pos;
-        vec2f velocity;
-        f32 radius;
-    };
-    std::vector<Thing> things(COUNT);
-    for (auto& t : things) {
-        t = {.pos = {rng.rngf(-HALF, HALF), rng.rngf(-HALF, HALF)}, .velocity = {rng.rngf(-5.0F, 5.0F), rng.rngf(-5.0F, 5.0F)}, .radius = rng.rngf(0.3F, 0.6F)};
-    }
-    SpatialGrid grid;
-    const auto move = [&] {
-        for (u64 i = 0; i < COUNT; ++i) {
-            things[i].pos = glm::clamp(things[i].pos + (things[i].velocity / 60.0F), -HALF, HALF);
-            grid.set({.id = i, .pos = things[i].pos, .radius = things[i].radius});
-        }
-    };
-    move();
-    usize found = 0;
-    const auto count = [&](const SpatialGrid::Thing& /*thing*/) { ++found; };
-    const auto for_all = [&](const auto& search) {
-        return timeOf(20, [&] {
-            for (const auto& t : things) {
-                search(t);
-            }
-        });
-    };
-    fmt::print("10,000 things: to move all of them {:.2f} ms", timeOf(100, move));
-    fmt::print(", who touches each of them {:.2f} ms", for_all([&](const Thing& t) { grid.overlap({t.pos, t.radius}, 1, count); }));
-    fmt::print(", a shot from each of them {:.2f} ms", for_all([&](const Thing& t) {
-                   grid.along(t.pos, t.pos + (t.velocity * 0.1F), 0.1F, 1, [&](const auto& /*thing*/, f32 /*distance*/) { return ++found == 0; });
-               }));
-    fmt::print(", the nearest one to each of them {:.2f} ms\n", for_all([&](const Thing& t) {
-                   found += grid.nearest(t.pos, 10.0F, 1, [&](const auto& other) { return other.pos != t.pos; }).has_value() ? 1 : 0;
-               }));
-    EXPECT_NE(found, 0U);
-}
-
 TEST(Times, Crowd) {
     // The sides of 25 pillars
     std::vector<Wall> walls;
@@ -258,78 +215,6 @@ TEST(Times, Crowd) {
         }
         fmt::print(", the first step when all start in the same place {:.1f} ms\n", timeOf(1, [&] { separate(bodies, walls); }));
     }
-}
-
-TEST(Times, LuaForManyEnemies) {
-    struct Mind {
-        f32 x = 0.0F;
-        f32 y = 0.0F;
-        f32 vx = 0.0F;
-        f32 vy = 0.0F;
-        f32 speed = 0.0F;
-        f32 cooldown = 0.0F;
-        bool attacks = false;
-    };
-    World w;
-    w.write("game/enemy.lua", R"lua(local M = {}
-function M.single(x, y, speed, cooldown, px, py, dt)
-	local dx, dy = px - x, py - y
-	local distance = math.sqrt(dx * dx + dy * dy)
-	cooldown = math.max(0, cooldown - dt)
-	if distance < 1.5 then
-		if cooldown <= 0 then return 0, 0, 1.2, true end
-		return 0, 0, cooldown, false
-	end
-	return dx / distance * speed, dy / distance * speed, cooldown, false
-end
-function M.think(e, px, py, dt)
-	local dx, dy = px - e.x, py - e.y
-	local distance = math.sqrt(dx * dx + dy * dy)
-	e.cooldown = math.max(0, e.cooldown - dt)
-	if distance >= 1.5 then
-		e.vx, e.vy = dx / distance * e.speed, dy / distance * e.speed
-	elseif e.cooldown <= 0 then
-		e.cooldown, e.attacks = 1.2, true
-	end
-end
-return M)lua");
-    w.start();
-    const auto module = w.lua->require("enemy")->as<sol::table>();
-    const lua::Fn think{module["think"]};
-    const auto single = module["single"].get<sol::protected_function>();
-    RNG rng{1};
-    std::vector<Mind> enemies(1'000);
-    for (auto& e : enemies) {
-        e = {.x = rng.rngf(-9.0F, 9.0F), .y = rng.rngf(-9.0F, 9.0F), .speed = rng.rngf(1.0F, 5.0F), .cooldown = rng.rngf()};
-    }
-    auto decided = enemies;
-    // A Fn returns one value, so this is what is below it.
-    const f32 calls = timeOf(200, [&] {
-        for (auto& e : decided) {
-            const auto result = single(e.x, e.y, e.speed, e.cooldown, 1.0F, 2.0F, 0.0F);
-            std::tie(e.vx, e.vy, e.cooldown, e.attacks) = result.get<std::tuple<f32, f32, f32, bool>>();
-        }
-    });
-    lua::Batch<Mind> batch{*w.lua,
-                           {{"x", &Mind::x},
-                            {"y", &Mind::y},
-                            {"vx", &Mind::vx},
-                            {"vy", &Mind::vy},
-                            {"speed", &Mind::speed},
-                            {"cooldown", &Mind::cooldown},
-                            {"attacks", &Mind::attacks}}};
-    std::span<Mind> rows;
-    const f32 together = timeOf(200, [&] {
-        rows = batch.rows(enemies.size());
-        std::ranges::copy(enemies, rows.begin());
-        batch.run(think, 1.0F, 2.0F, 0.0F);
-    });
-    fmt::print("1,000 enemies think in Lua: {:.4f} ms with a call for each, {:.4f} ms in a batch\n", calls, together);
-    for (usize i = 0; i < enemies.size(); ++i) {
-        EXPECT_EQ(rows[i].vx, decided[i].vx);
-        EXPECT_EQ(rows[i].vy, decided[i].vy);
-    }
-    EXPECT_EQ(w.errors(), "");
 }
 
 TEST(Times, CookAFolder) {
@@ -386,7 +271,7 @@ void declareGame(Graph& g, Image& screen, Buffer& particles) {
     }
     g.graphics("Light").sample(albedo).sample(normal).sample(glow).sample(depth).sample(shadow).sample(rays.layer(0)).color(lit.cur, Clear{});
     g.graphics("Water").sample(hiz).depthRead(depth).color(lit.cur, Keep{});
-    g.graphics("Particles").indirect(draws).read(g.import(particles)).depthRead(depth).color(lit.cur, Keep{});
+    g.graphics("Particles").read(draws).read(g.import(particles)).depthRead(depth).color(lit.cur, Keep{});
     const auto bloom = g.image("Bloom", {.format = Fmt::R11G11B10F, .extent = size / 2U, .mips = 7});
     for (u32 i = 0; i < 7; ++i) {
         g.graphics("Bloom.Down", i).sample(i == 0 ? lit.cur : bloom.mip(i - 1)).color(bloom.mip(i), Discard{});

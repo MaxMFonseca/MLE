@@ -43,36 +43,6 @@ TEST(Everything, AShaderGetsAllOfItAtOnce) {
     expectBytes(*sums_buffer, toBytes(expected_sums));
 }
 
-// Like bloom: each mip of each layer has a number for reading and one for writing.
-TEST(Everything, EveryMipIsMadeFromTheOneBeforeIt) {
-    const auto image = halfImage({.name = "Bloom", .extent = {16, 8}, .mips = 4, .layers = 2, .use = ImageUseFlagBits::STORAGE});
-    const auto pipeline = Pipelines::i().add<HalfPC>(ComputeCI{.name = "Half", .shader = "shaders/half.comp"});
-    runFrame([&](GpuFrame& frame) {
-        Commands cmd{frame.cmd()};
-        for (u32 mip = 1; mip < image->mips(); ++mip) {
-            transition(cmd.vk(), *image, Image::UPLOADED, vk::ImageLayout::eGeneral, mip);
-            for (u32 layer = 0; layer < image->layers(); ++layer) {
-                const auto from = image->tex({.mip = mip - 1, .mips = 1, .layer = layer, .layers = 1});
-                cmd.bind(pipeline, {.from = from, .to = image->img(mip, layer), .size = vec2f{image->extent(mip)}});
-                cmd.dispatchPixels(image->extent(mip));
-            }
-            transition(cmd.vk(), *image, vk::ImageLayout::eGeneral, Image::UPLOADED, mip);
-        }
-    });
-
-    for (u32 mip = 1; mip < image->mips(); ++mip) {
-        for (u32 layer = 0; layer < image->layers(); ++layer) {
-            // Where the pixels of the first mip are that belong to one of these, on average
-            const vec2u extent = image->extent(mip);
-            std::vector<vec4f> expected(usize{extent.x} * extent.y);
-            for (usize i = 0; i < expected.size(); ++i) {
-                expected[i] = {((vec2f(i % extent.x, i / extent.x) + 0.5F) * as<f32>(1U << mip)) - 0.5F, 0, layer};
-            }
-            EXPECT_EQ(readHalves(*image, mip, layer), expected) << "Mip " << mip << ", layer " << layer;
-        }
-    }
-}
-
 TEST(Everything, BothSidesSeeTheSameBytes) {
     auto& gpu = Gpu::i();
     const auto numbers = unwrap(gpu.upload(BufferCI{.name = "Numbers"}, toBytes(std::vector<u32>{1, 2, 3000})));

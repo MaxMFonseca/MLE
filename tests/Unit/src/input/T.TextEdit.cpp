@@ -40,7 +40,7 @@ constexpr std::array CLUSTERS = {
 
 /// A text with its caret "|" and the other end of the selection "^".
 TextEdit makeEdit(std::string_view state, TextEdit::CI ci = {.multi_line = true}) {
-    TextEdit edit{std::move(ci)};
+    TextEdit edit{ci};
     std::string text{state};
     std::erase_if(text, [](char c) { return c == '|' || c == '^'; });
     edit.setText(text);
@@ -85,7 +85,7 @@ void typeLetters(TextEdit& edit, std::string_view text) {
 
 /// How a text looks after some keys, separated by spaces.
 std::string after(std::string_view state, std::string_view keys, TextEdit::CI ci = {.multi_line = true}) {
-    TextEdit edit = makeEdit(state, std::move(ci));
+    TextEdit edit = makeEdit(state, ci);
     for (const auto k : split(keys, ' ')) {
         edit.handle(key(k));
     }
@@ -133,24 +133,9 @@ TEST(TextEdit, MovesByWords) {
     EXPECT_EQ(after("你好，世界。|", "ctrl+left ctrl+left ctrl+left"), "你好|，世界。");
 }
 
-TEST(TextEdit, HomeAndEndStayInTheirLine) {
-    EXPECT_EQ(after("one\ntw|o\nthree", "home"), "one\n|two\nthree");
-    EXPECT_EQ(after("one\ntw|o\nthree", "end"), "one\ntwo|\nthree");
-    EXPECT_EQ(after("one\n|\nthree", "home end"), "one\n|\nthree");
-    EXPECT_EQ(after("one\ntw|o\nthree", "ctrl+home"), "|one\ntwo\nthree");
-    EXPECT_EQ(after("one\ntw|o\nthree", "ctrl+end"), "one\ntwo\nthree|");
-}
-
-TEST(TextEdit, UpAndDownKeepTheColumn) {
-    EXPECT_EQ(after("abcd|e\nx\nabcde", "down"), "abcde\nx|\nabcde");
-    EXPECT_EQ(after("abcd|e\nx\nabcde", "down down"), "abcde\nx\nabcd|e");
-    EXPECT_EQ(after("abcd|e\nx\nabcde", "down down up up"), "abcd|e\nx\nabcde");
-    EXPECT_EQ(after("abcd|e\nx\nabcde", "down left down"), "abcde\nx\n|abcde");
-    // Columns are characters and not bytes.
-    EXPECT_EQ(after(fmt::format("пе{}с|на\nabcde", ACCENT), "down"), fmt::format("пе{}сна\nabc|de", ACCENT));
-    EXPECT_EQ(after("ab|c", "up"), "|abc");
-    EXPECT_EQ(after("ab|c", "down"), "abc|");
-    EXPECT_EQ(after("ab\ncd|", "shift+up"), "ab|\ncd^");
+TEST(TextEdit, HomeAndEndGoThroughTheWholeText) {
+    EXPECT_EQ(after("one\ntw|o", "home"), "|one\ntwo");
+    EXPECT_EQ(after("one\ntw|o", "ctrl+end"), "one\ntwo|");
 }
 
 TEST(TextEdit, ShiftSelects) {
@@ -255,35 +240,6 @@ TEST(TextEdit, WritingAfterUndoForgetsWhatWasUndone) {
     EXPECT_EQ(show(edit), "new|");
 }
 
-TEST(TextEdit, ALimitCountsWhatIsLeftOfTheText) {
-    TextEdit edit = makeEdit("ab^cde|", {.max_chars = 5});
-    EXPECT_TRUE(edit.insert("12345"));
-    EXPECT_EQ(show(edit), "ab123|");
-    EXPECT_EQ(type(edit, "x"), Reaction::USED);
-    EXPECT_EQ(edit.text(), "ab123");
-    edit.setText("123456789");
-    EXPECT_EQ(edit.text(), "12345");
-}
-
-TEST(TextEdit, ALimitNeverCutsACharacter) {
-    for (const std::string c : CLUSTERS) {
-        const usize chars = toUtf32(c).size();
-        TextEdit edit{{.max_chars = chars}};
-        EXPECT_TRUE(edit.insert("x" + c));
-        EXPECT_EQ(edit.text(), "x") << c;
-        edit.setText(c);
-        EXPECT_EQ(edit.text(), c);
-    }
-}
-
-TEST(TextEdit, AFieldCanRefuseCharacters) {
-    TextEdit edit = makeEdit("1^2|", {.accepts = [](char32 c) { return c >= '0' && c <= '9'; }});
-    EXPECT_EQ(type(edit, "a"), Reaction::USED);
-    EXPECT_EQ(show(edit), "1^2|");
-    EXPECT_TRUE(edit.insert(" 3 000\n"));
-    EXPECT_EQ(show(edit), "13000|");
-}
-
 TEST(TextEdit, CleansWhatComesFromOutside) {
     const auto insert = [](std::string_view text, bool multi_line) {
         TextEdit edit{{.multi_line = multi_line}};
@@ -335,8 +291,8 @@ TEST(TextEdit, TakesOnlyTheEventsOfAField) {
 }
 
 TEST(TextEdit, TheKeypadMovesTheCaretWithoutNumLock) {
-    EXPECT_EQ(after("ab\nc|d", "kp_7"), "ab\n|cd");
-    EXPECT_EQ(after("ab\nc|d", "kp_8 kp_4"), "|ab\ncd");
+    EXPECT_EQ(after("abc|d", "kp_7"), "|abcd");
+    EXPECT_EQ(after("abc|d", "kp_4"), "ab|cd");
     EXPECT_EQ(after("ab\nc|d", "kp_period"), "ab\nc|");
     TextEdit edit = makeEdit("a|b");
     Event digit = key("kp_7");
@@ -395,9 +351,9 @@ TEST(TextEdit, AHalfWordStaysInTheFieldThatIsLeft) {
 }
 
 TEST(TextEdit, ARefusedCompositionDisappears) {
-    TextEdit edit = makeEdit("ab|", {.max_chars = 2});
+    TextEdit edit = makeEdit("ab|");
     edit.handle({.type = EventType::COMPOSITION, .text = "に"});
-    EXPECT_EQ(type(edit, "日"), Reaction::MOVED);
+    EXPECT_EQ(type(edit, "\x01"), Reaction::MOVED);
     EXPECT_EQ(edit.composition(), "");
     EXPECT_EQ(edit.text(), "ab");
 }
@@ -476,7 +432,7 @@ TEST(TextEdit, RandomEditingKeepsTheTextValidAndCanBeUndone) {
     const auto random = [&rng](usize n) { return rng() % n; };
 
     for (int round = 0; round < 500; ++round) {
-        TextEdit edit{{.multi_line = random(3) != 0, .max_chars = random(2) == 0 ? 40U : 100'000U}};
+        TextEdit edit{{.multi_line = random(3) != 0}};
         std::string first;
         for (usize n = random(20); n > 0; --n) {
             first += PIECES.at(random(PIECES.size()));

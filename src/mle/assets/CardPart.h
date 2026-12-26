@@ -9,7 +9,8 @@
 #include "mle/gpu/Image.h"
 
 namespace mle::assets {
-/// The data of a cook::Part in memory of the card. All parts with the same content share one of these, whatever file they are in.
+/// The data of a cook::Part, where it is needed: skeletons and clips for the processor, and the rest in memory of the card. All parts with the same content
+/// share one of these, whatever file they are in.
 class CardPart final {
   public:
     MLE_NO_COPY_MOVE(CardPart)
@@ -31,12 +32,12 @@ class CardPart final {
 
     const u64 hash;
     const u32 skipped;
-    const u64 bytes;
+    const u64 bytes;  ///< On the card
 
     // Whoever has seen READY can use these.
     ImageHnd image;                     ///< Of a picture
-    Pool::Place place;                  ///< Of everything else
-    std::shared_ptr<const Bytes> copy;  ///< Of skeletons and clips, for the processor
+    Pool::Place place;                  ///< Of a mesh
+    std::shared_ptr<const Bytes> copy;  ///< Of skeletons and clips
 
   private:
     Result sendData(const cook::Part& part, Bytes data, Pool& pool);

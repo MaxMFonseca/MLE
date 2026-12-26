@@ -47,8 +47,6 @@ class GraphChecker final {
         Waiting now{};
         Waiting next{};         // With all barriers of a batch. They happen at once, so none of them sees what another one does.
         u32 batch = 0;          // Of the last barrier for this image
-        u32 row = NO_INDEX;     // The last writes are of this row of passes that may overlap,
-        Pairs before_them = 0;  // and these did not have to wait for anything before the first one.
     };
 
     void begin();
@@ -59,7 +57,7 @@ class GraphChecker final {
     void lose(Part& part, u32 index);
     void use(u32 pass, const GraphDesc::Use& use, bool stored);
     /// Whoever uses it next has to wait for these pairs too. False when they have not waited for the ones before.
-    static bool hasWaited(Part& part, Pairs pairs, u32 row);
+    static bool hasWaited(Part& part, Pairs pairs);
     void leaveOut(u32 pass);
     void end();
 

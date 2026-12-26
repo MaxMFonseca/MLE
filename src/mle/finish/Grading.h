@@ -15,9 +15,6 @@ struct Grading {
     Color lights = Color::WHITE;   ///< and bright ones with that.
     f32 vignette = 0.0F;           ///< From 0 to 1: how much darker it gets in the corners
 
-    /// a when t is 0, and b when it is 1, to go from one zone or mood to the next one
-    [[nodiscard]] static Grading mix(const Grading& a, const Grading& b, f32 t);
-
     /// Numbers that make no sense count as neutral.
     [[nodiscard]] GradingPC table() const;
 };

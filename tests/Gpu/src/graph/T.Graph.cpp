@@ -307,13 +307,12 @@ TEST(Graph, NeedsNoNewMemoryEveryTime) {
                 p.dispatch(half, {.from = p.tex(src), .to = p.img(dst), .size = vec2f{dst.extent()}}, p.groups(dst));
             });
         }
-        g.graphics("Draw").sample(bloom).read(numbers).indirect(numbers).depth(depth, Clear{}).color(g.import(*screen), Clear{}).run([=](Pass& p) {
+        g.graphics("Draw").sample(bloom).read(numbers).depth(depth, Clear{}).color(g.import(*screen), Clear{}).run([=](Pass& p) {
             const auto corners = Gpu::i().frame().alloc<Corner>(6);
             corners.cpu[0] = {.pos = {}, .depth = 0, .color = {0, 0, p.tex(bloom), 0}};
             EXPECT_NE(p.addr(numbers), 0U);
             p.bind(draw, {.corners = corners.gpu});
             p.draw(6);
-            p.drawIndirect(numbers, 0, 1);
         });
         g.copy("Look").from(bloom.mips(1, 5)).keep().run([](Pass&) {});
         g.show(bloom.mip(1));

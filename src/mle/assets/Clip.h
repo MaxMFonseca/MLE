@@ -4,7 +4,6 @@
 #include <span>
 
 #include "Asset.h"
-#include "mle/shaders/model.h"
 
 namespace mle {
 /// How the joints of a model move.
@@ -29,19 +28,10 @@ class Clip final : public Asset {
     /// joints that the clip does not know do not move away from their parents.
     void sample(f32 time, std::span<cook::Transform> out) const;
 
-    // For drawing, on the render thread
-
-    /// 0 until it is ready. Then the joints of the model have the pose of rest.
-    [[nodiscard]] TrackPtr tracks() const { return tracks_; }
-    /// 0 when nothing in it changes.
-    [[nodiscard]] SamplePtr samples() const { return samples_; }
-
   private:
     void show() override;
 
     std::shared_ptr<const Bytes> bytes_;  // For data_
     cook::ClipInfo::Data data_;
-    TrackPtr tracks_ = 0;
-    SamplePtr samples_ = 0;
 };
 }  // namespace mle

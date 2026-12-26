@@ -519,17 +519,6 @@ TEST_F(WindowTest, TextComesOnlyWhenSomebodyWantsIt) {
 
 TEST_F(WindowTest, TheCursorOfTheGame) {
     start();
-    const std::vector<u8> pixels(1024, 255);  // 16x16
-    EXPECT_EQ(Window::i().setCursor(pixels, {16, 16}, {0, 0}), Result::OK);
-    EXPECT_EQ(Window::i().setCursor(pixels, {16, 16}, {8, 8}), Result::OK);
-    EXPECT_EQ(Window::i().setCursor(pixels, {16, 17}, {0, 0}), Result::INVALID_ARGUMENT);
-    EXPECT_EQ(Window::i().setCursor({}, {0, 0}, {0, 0}), Result::INVALID_ARGUMENT);
-    EXPECT_EQ(Window::i().setCursor(pixels, {-16, -16}, {0, 0}), Result::INVALID_ARGUMENT);
-    EXPECT_EQ(Window::i().setCursor(pixels, {16, 16}, {16, 0}), Result::UNSUPPORTED);  // Points next to the picture.
-    for (int i = 0; i < as<int>(CursorShape::COUNT); ++i) {
-        Window::i().setCursor(as<CursorShape>(i));
-    }
-
     Window::i().setCursorMode(CursorMode::RELATIVE);
     EXPECT_TRUE(SDL_GetWindowRelativeMouseMode(Window::i().getSDLWindow()));
     Window::i().setCursorMode(CursorMode::HIDDEN);

@@ -15,17 +15,9 @@ void Clip::sample(f32 time, std::span<cook::Transform> out) const {
 }
 
 void Clip::show() {
-    if (on_card_.empty()) {
-        tracks_ = 0;
-        samples_ = 0;
-        return;  // Somebody may still use data_.
-    }
-    const auto& clip = *on_card_.front();
-    bytes_ = clip.copy;
-    data_ = info().data(*bytes_);
-    tracks_ = clip.place.address();
-    if (!data_.samples.empty()) {  // Some clips are only a pose.
-        samples_ = clip.place.address() + as<u64>(rAs<const u8*>(data_.samples.data()) - bytes_->data());
+    if (!on_card_.empty()) {  // Without it, somebody may still use data_.
+        bytes_ = on_card_.front()->copy;
+        data_ = info().data(*bytes_);
     }
 }
 }  // namespace mle

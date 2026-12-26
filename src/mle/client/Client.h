@@ -79,8 +79,6 @@ class Client final {
         MLE_ASSERT_THREAD(MAIN);
         return lua_;
     }
-    /// C in Lua: what the engine has for scripts.
-    [[nodiscard]] sol::table& getCTable() { return client_table_; }
     /// G in Lua: what the game has for scripts. Each layer that open() shows gets a new one before start().
     [[nodiscard]] sol::table& getGameLayerTable() { return game_layer_table_; }
 

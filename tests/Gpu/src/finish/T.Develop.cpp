@@ -144,7 +144,7 @@ TEST(Develop, GradingDoesWhatItsNumbersSay) {
     const Grading night{.bloom = 0.0F, .temperature = -0.7F, .contrast = 1.3F, .saturation = 0.6F, .shadows = Color{"#6080ff"}, .lights = Color{"#fff0c0"}};
     const Grading fire{.bloom = 0.0F, .temperature = 0.9F, .contrast = 0.8F, .saturation = 1.4F};
     Finish finish;
-    for (const auto& grading : {night, Grading::mix(night, fire, 0.5F), fire, Grading{.bloom = 0.0F, .saturation = 0.0F}}) {
+    for (const auto& grading : {night, fire, Grading{.bloom = 0.0F, .saturation = 0.0F}}) {
         const auto seen = look(*from, [&](Graph& g, const GraphImage& lit) { return finish.develop(g, flatView(size), lit, grading); });
         f32 worst = 0.0F;
         f64 sum = 0.0;
@@ -158,21 +158,6 @@ TEST(Develop, GradingDoesWhatItsNumbersSay) {
         EXPECT_LT(worst, 15.0F);
         EXPECT_LT(sum / as<f64>(3 * colors.size()), 0.5);
     }
-}
-
-TEST(Develop, AGradingGoesFromOneToTheNext) {
-    const Grading a{.bloom = 0.0F, .temperature = -1.0F, .shadows = Color::BLACK, .vignette = 0.2F};
-    const Grading b{.bloom = 0.1F, .temperature = 1.0F, .shadows = Color::WHITE, .vignette = 0.6F};
-    const auto same = [](const Grading& x, const Grading& y) {
-        return x.bloom == y.bloom && x.temperature == y.temperature && x.shadows == y.shadows && x.vignette == y.vignette;
-    };
-    EXPECT_TRUE(same(Grading::mix(a, b, 0.0F), a));
-    EXPECT_TRUE(same(Grading::mix(a, b, 1.0F), b));
-    const auto half = Grading::mix(a, b, 0.5F);
-    EXPECT_FLOAT_EQ(half.bloom, 0.05F);
-    EXPECT_FLOAT_EQ(half.temperature, 0.0F);
-    EXPECT_FLOAT_EQ(half.shadows.g, 0.5F);
-    EXPECT_FLOAT_EQ(half.vignette, 0.4F);
 }
 
 // Also two of them in one frame

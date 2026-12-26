@@ -1,11 +1,9 @@
 #pragma once
 
 #include <SDL3/SDL_events.h>
-#include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_video.h>
 #include <SDL3/SDL_vulkan.h>
 
-#include <array>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -32,9 +30,6 @@ enum class CursorMode : u8 {
     HIDDEN,
     RELATIVE,  ///< Hidden, and it moves without end. For turning a camera.
 };
-
-/// The pictures that every system has.
-enum class CursorShape : u8 { ARROW, TEXT, HAND, CROSSHAIR, MOVE, RESIZE_X, RESIZE_Y, RESIZE_NWSE, RESIZE_NESW, WAIT, NOT_ALLOWED, COUNT };
 
 /// The window of the game. What the player does in it goes to Input.
 ///
@@ -124,17 +119,10 @@ class Window final {
     /// What EXCLUSIVE takes: the size that comes closest, then the refresh rate that comes closest, where 0 is the highest. Null when there are none.
     [[nodiscard]] static const SDL_DisplayMode* closestMode(std::span<const SDL_DisplayMode> modes, vec2i size, f32 refresh_rate);
 
-    void setTitle(const std::string& title);
-    /// Four bytes for each pixel: red, green, blue, alpha.
-    Result setIcon(std::span<const u8> pixels, vec2i size);
-
     /// CONFINED and RELATIVE pause while another window has the focus.
     void setCursorMode(CursorMode mode);
     /// For somebody who plays with keys: nobody sees it, in whatever mode it is.
     void hideCursor(bool is_hidden);
-    void setCursor(CursorShape shape);
-    /// Moves as smoothly as the one of the system. Pixels as for setIcon(), and the one of them that points. When it changes, not in every update.
-    Result setCursor(std::span<const u8> pixels, vec2i size, vec2i hot_spot);
 
     /// For Input::startText(), stopText() and rumble().
     void startText(const Rectf& area);
@@ -176,8 +164,6 @@ class Window final {
 
     CursorMode cursor_mode_ = CursorMode::NORMAL;
     bool is_cursor_hidden_ = false;
-    std::array<SDL_Cursor*, as<usize>(CursorShape::COUNT)> system_cursors_{};  // SDL frees them.
-    SDL_Cursor* own_cursor_ = nullptr;
     Recti text_area_;
 
     CVar<WindowMode> mode_{"window.mode", WindowMode::BORDERLESS, "windowed, borderless or exclusive", {.saved = true}};

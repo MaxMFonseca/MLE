@@ -38,7 +38,9 @@ void main() {
         const vec2 to_border = min(place, vec2(rc.size) - place);
         if (pc.from != 0) {
             const float share = insideShare(to_border.x) * insideShare(to_border.y);
-            air = Air(share * mleFetch2D(pc.from, texel, 0).rgb, share * mleFetch2D(pc.from_shape, texel, 0));
+            // Very bright light can be endless there, and the mips would spread that over the whole picture.
+            air = Air(share * min(mleFetch2D(pc.from, texel, 0).rgb, ENDLESS_HALF),
+                      share * clamp(mleFetch2D(pc.from_shape, texel, 0), -ENDLESS_HALF, ENDLESS_HALF));
         }
         const ivec2 pixel = pixelOf(texel);
         const vec3 emission = emissionAt(pixel);

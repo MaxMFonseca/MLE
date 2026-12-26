@@ -12,7 +12,7 @@ template <typename T>
 struct FrameData {
     T* cpu = nullptr;   ///< Only for writing. Reading it is very slow.
     GpuPtr<T> gpu{};    ///< For shaders
-    vk::Buffer buffer;  ///< The same place again, for indices and indirect draws. Another alloc() can have another buffer.
+    vk::Buffer buffer;  ///< The same place again, for indices. Another alloc() can have another buffer.
     u64 offset = 0;
 };
 

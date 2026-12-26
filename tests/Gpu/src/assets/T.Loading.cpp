@@ -20,30 +20,6 @@ Sources orcWithSettings() {
     return ret;
 }
 
-/// Three rows of a matrix for each joint
-mat4f toMatrix(const std::array<vec4f, 3>& rows) {
-    return glm::transpose(mat4f{rows[0], rows[1], rows[2], vec4f{0, 0, 0, 1}});
-}
-
-/// Where the vertices are in this pose, calculated with what the processor has
-std::vector<vec3f> placesOf(const Model& model, const Cooked& cooked, std::span<const Transform> pose) {
-    std::vector<mat4f> joints;
-    for (usize i = 0; i < pose.size(); ++i) {
-        const u32 parent = model.skeleton()->joints[i].parent;
-        joints.push_back((parent == cook::NONE ? mat4f{1.0F} : joints[parent]) * pose[i].matrix());
-    }
-    const auto data = cooked.data<MeshInfo>();
-    std::vector<vec3f> ret;
-    for (usize i = 0; i < data.positions.size(); ++i) {
-        vec4f place{0.0F};
-        for (glm::length_t k = 0; k < 4; ++k) {
-            const auto joint = data.skin[i].joints[k];
-            place += joints[joint] * toMatrix(model.inverseBind()[joint]) * vec4f{data.positions[i], 1} * (as<f32>(data.skin[i].weights[k]) / 255.0F);
-        }
-        ret.emplace_back(place);
-    }
-    return ret;
-}
 }  // namespace
 
 // Rules of a game need them in the moment in which something happens: how long is the attack, and when does it hit?
@@ -101,7 +77,6 @@ TEST_F(AssetsTest, StandInsWorkLikeTheRealThing) {
     EXPECT_EQ(pose[2].position, joints[2].rest.position);
     EXPECT_EQ(pose[2].rotation, joints[2].rest.rotation);
     EXPECT_EQ(pose[4].position, vec3f{0});
-    EXPECT_EQ(clip->tracks(), 0U);
 }
 
 // One frame sees one state, on both threads.
@@ -145,61 +120,6 @@ TEST_F(AssetsTest, NobodySeesHalfOfAPicture) {
         assets_.reset();
         assets_.emplace();
     }
-}
-
-// Everything that a vertex shader reads, through the addresses that the scene uses too.
-TEST_F(AssetsTest, AShaderPutsTheVerticesWhereTheClipWantsThem) {
-    const auto cooked = write("orc.glb", orcWithSettings());
-    tell();
-    const auto model = Assets::i().model("orc.glb");
-    const auto clip = Assets::i().clip("orc.glb");
-    settle();
-    ASSERT_TRUE(model.ready() && clip.ready());
-    const auto& info = model->info();
-    const auto pipeline = Pipelines::i().add<ModelPC>(ComputeCI{.name = "Model", .shader = "shaders/model.comp"});
-    for (const u32 clip_frame : {0U, 1U, clip->info().frames / 3, clip->info().frames - 1}) {
-        const bool has_clip = clip_frame > 0;  // Otherwise it is the pose of rest.
-        const auto results = unwrap(Gpu::i().create(BufferCI{.name = "Results", .size = u64{info.vertices} * 3 * sizeof(vec4f)}));
-        frame([&](GpuFrame& gpu_frame) {
-            const auto& geometry = model->geometry();
-            Commands cmd{gpu_frame.cmd()};
-            cmd.bind(pipeline, {
-                                   .positions = geometry.positions,
-                                   .attributes = geometry.attributes,
-                                   .skin = geometry.skin,
-                                   .joints = geometry.joints,
-                                   .tracks = clip->tracks(),
-                                   .samples = clip->samples(),
-                                   .results = results->address(),
-                                   .vertices = info.vertices,
-                                   .has_clip = has_clip ? 1U : 0U,
-                                   .frame = clip_frame,
-                                   .columns = clip->info().columns,
-                               });
-            cmd.dispatchPixels({info.vertices, 1});
-        });
-        std::vector<Transform> pose;
-        std::ranges::transform(model->skeleton()->joints, std::back_inserter(pose), &SkeletonInfo::Joint::rest);
-        if (has_clip) {
-            clip->sample(clip->duration() * as<f32>(clip_frame) / as<f32>(clip->info().frames - 1), pose);
-        }
-        const auto expected = placesOf(*model, cooked, pose);
-        const auto seen = readValues<vec4f>(*results);
-        const auto attributes = cooked.data<MeshInfo>().attributes;
-        f32 error = 0.0F;
-        for (usize i = 0; i < expected.size(); ++i) {
-            const auto& look = attributes[i];
-            error = std::max({error, glm::distance(vec3f{seen[i * 3]}, expected[i]), std::abs(seen[i * 3].w - look.uv.x),
-                              glm::distance(vec3f{seen[(i * 3) + 1]}, cook::unpackDirection(look.normal)),
-                              glm::distance(vec3f{seen[(i * 3) + 2]}, cook::unpackDirection(look.tangent))});
-            ASSERT_EQ(seen[(i * 3) + 2].w, look.tangent.y % 2 != 0 ? -1.0F : 1.0F);
-        }
-        EXPECT_LT(error, 1e-4F) << "Frame " << clip_frame;
-    }
-
-    const auto bytes = unwrap(readback(Assets::i().box_->place.buffer()));  // Everything is in this one.
-    const std::span indices{rAs<const u16*>(bytes.data()), bytes.size() / sizeof(u16)};
-    EXPECT_TRUE(std::ranges::equal(indices.subspan(model->geometry().first_index, info.indices), cooked.data<MeshInfo>().indices));
 }
 
 // All mips, with and without gaps between them in the file, and compressed ones too: what a shader reads is what the artist has painted.

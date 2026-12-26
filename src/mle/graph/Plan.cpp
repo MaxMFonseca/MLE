@@ -36,8 +36,6 @@ Need needOf(GraphAccess access, PassKind kind) {
         Need{{SHADERS, Access::eShaderStorageRead}},
         Need{{SHADERS, Access::eShaderStorageWrite}, Layout::eGeneral, STORAGE},
         Need{{SHADERS, Access::eShaderStorageRead | Access::eShaderStorageWrite}, Layout::eGeneral, STORAGE},
-        Need{{Stage::eDrawIndirect, Access::eIndirectCommandRead}},
-        Need{{Stage::eIndexInput, Access::eIndexRead}},
         Need{{Stage::eColorAttachmentOutput, Access::eColorAttachmentRead | Access::eColorAttachmentWrite}, Layout::eAttachmentOptimal, TARGET},
         Need{{TESTS, Access::eDepthStencilAttachmentRead | Access::eDepthStencilAttachmentWrite}, Layout::eAttachmentOptimal, TARGET},
         Need{{TESTS | SHADERS, Access::eDepthStencilAttachmentRead | Access::eShaderSampledRead}, Layout::eReadOnlyOptimal, TARGET},
@@ -220,7 +218,6 @@ void GraphPlan::change(const GraphDesc& desc, u32 step, const GraphDesc::Use& us
     const u32 slot = slot_of[use.resource];
     const auto need = needOf(use.access, pass.kind);
     const auto layout = resource.isImage() ? need.layout : Layout::eUndefined;
-    const u32 overlap = use.access == GraphAccess::WRITE || use.access == GraphAccess::READ_WRITE ? pass.overlap : NO_INDEX;
 
     forEachPart(resource, use.range, [&](u32 index) {
         auto& part = parts_[desc.resources[slots[slot].resource].first_part + index];
@@ -228,7 +225,6 @@ void GraphPlan::change(const GraphDesc& desc, u32 step, const GraphDesc::Use& us
             part.resource = use.resource;
             part.filled = false;
             part.layout = Layout::eUndefined;
-            part.overlap = NO_INDEX;
         }
         const auto name = [&] { return GraphDesc::nameOf(resource, rangeOf(resource, index)); };
         MLE_CHECK(part.filled || !reads(use), "pass '{}' needs what is in '{}', but nobody has written it before", GraphDesc::nameOf(pass), name());
@@ -237,8 +233,7 @@ void GraphPlan::change(const GraphDesc& desc, u32 step, const GraphDesc::Use& us
 
         const bool first = !part.scope.stages;
         const bool only_reads = !writes(use) && !(part.scope.access & WRITES);
-        const bool overlaps = overlap != NO_INDEX && part.overlap == overlap;
-        if (part.layout != layout || (!first && !only_reads && !overlaps)) {
+        if (part.layout != layout || (!first && !only_reads)) {
             part.change = as<u32>(changes_.size());
             changes_.push_back({.batch = first ? 0 : step + 1});
             auto& barrier = changes_.back().barrier;
@@ -256,7 +251,6 @@ void GraphPlan::change(const GraphDesc& desc, u32 step, const GraphDesc::Use& us
         }
         part.step = step;
         part.wrote = writes(use);
-        part.overlap = overlap;
         part.filled |= writes(use);
     });
 }

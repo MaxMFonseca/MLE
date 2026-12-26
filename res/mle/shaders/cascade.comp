@@ -398,7 +398,8 @@ float solidNear(vec4 solid, ivec2 texel, vec2 at, float ray_z) { return solid.x 
 
 // Walks over the small pictures. Returns what blocks light until the ramp, after which the next cascade knows everything.
 Blocked march(Slice s) {
-    // See Walk in CascadeMath.h.
+    // A step stands for the part of the ray half its length before and after it. The middle of a long one is on the border between two texels, and
+    // rounding must not decide which of them it looks at. So it is always the nearer one.
     const bool along_x = abs(s.move.x) > abs(s.move.y);
     const float first_place = along_x ? probe.place.x : probe.place.y;
     const float first_move = along_x ? s.move.x : s.move.y;

@@ -77,12 +77,6 @@ void Commands::dispatchPixels(const vec2u& size) {
     }
 }
 
-void Commands::dispatchIndirect(vk::Buffer buffer, u64 offset) {
-    if (canRun(COMPUTE)) {
-        cmd_.dispatchIndirect(buffer, offset);
-    }
-}
-
 void Commands::viewport(const Rectf& area) {
     cmd_.setViewport(0, vk::Viewport{area.left(), area.top(), area.width(), area.height(), 0.0F, 1.0F});
 }
@@ -107,18 +101,6 @@ void Commands::indices(vk::Buffer buffer, u64 offset, vk::IndexType type) {
 void Commands::drawIndexed(u32 indices, u32 instances, u32 first_index, i32 vertex_offset, u32 first_instance) {
     if (canRun(GRAPHICS)) {
         cmd_.drawIndexed(indices, instances, first_index, vertex_offset, first_instance);
-    }
-}
-
-void Commands::drawIndirect(vk::Buffer buffer, u64 offset, u32 draws) {
-    if (canRun(GRAPHICS)) {
-        cmd_.drawIndirect(buffer, offset, draws, sizeof(vk::DrawIndirectCommand));
-    }
-}
-
-void Commands::drawIndexedIndirect(vk::Buffer buffer, u64 offset, u32 draws) {
-    if (canRun(GRAPHICS)) {
-        cmd_.drawIndexedIndirect(buffer, offset, draws, sizeof(vk::DrawIndexedIndirectCommand));
     }
 }
 

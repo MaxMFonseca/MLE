@@ -4,7 +4,6 @@
 
 #include "../../../TestUtils.h"
 #include "kit/light/Inputs.h"
-#include "kit/light/Scenes.h"
 #include "mle/core/Assert.h"
 #include "mle/utils/RNG.h"
 
@@ -122,43 +121,6 @@ TEST(LightScene, ALampFollowsTheInverseSquareLawAndThrowsShadows) {
     scene.add({.shape = Shape::BOX, .center = {1.0F, 0.0F, 0.5F}, .half = {0.1F, 1.0F, 1.0F}});
     EXPECT_EQ(scene.direct({2.0F, 0.0F, 0.0F}, up), vec3f{0.0F}) << "behind a wall";
     EXPECT_GT(scene.direct({-2.0F, 0.0F, 0.0F}, up).r, 0.5F);
-}
-
-TEST(LightScene, ASeedIsAlwaysTheSameScene) {
-    const auto places = [](std::string_view name) {
-        const Scene scene = unwrap(makeScene(name));
-        std::vector<vec3f> ret;
-        std::ranges::transform(scene.objects(), std::back_inserter(ret), &Object::center);
-        std::ranges::transform(scene.glows, std::back_inserter(ret), &Glow::center);
-        return ret;
-    };
-    EXPECT_EQ(places("seed7"), places("seed7"));
-    EXPECT_NE(places("seed7"), places("seed8"));
-    for (const auto name : sceneNames()) {
-        EXPECT_TRUE(makeScene(name)) << name;
-    }
-    for (const auto name : {"", "seed", "seed-1", "seed1x", "nothing"}) {
-        EXPECT_FALSE(makeScene(name)) << name;
-    }
-}
-
-TEST(LightInputs, TheGuardBandOnlyAddsABorder) {
-    const Scene scene = unwrap(makeScene("yard"));
-    const Inputs plain = renderInputs(scene, View{{}, {160, 90}});
-    const Inputs wide = renderInputs(scene, View{{}, {160, 90}, 16});
-    ASSERT_EQ(wide.depth.size(), (vec2u{192, 122}));
-    u32 different = 0;
-    for (u32 y = 0; y < 90; ++y) {
-        for (u32 x = 0; x < 160; ++x) {
-            const vec2u a{x, y};
-            const vec2u b = a + 16U;
-            const bool same = std::abs(plain.depth[a] - wide.depth[b]) < 1e-3F && glm::distance(plain.source[a], wide.source[b]) < 1e-3F &&
-                              glm::distance(plain.media[a].emission, wide.media[b].emission) < 1e-3F;
-            different += same ? 0U : 1U;
-        }
-    }
-    // Rounding can decide about a pixel on an edge.
-    EXPECT_LT(different, 5U);
 }
 
 TEST(LightInputs, GlowsKeepTheirPowerAtAnySize) {

@@ -74,13 +74,10 @@ class Assets final {
     [[nodiscard]] TextureHnd texture(std::string_view name, const AssetOptions& options = {}, Place place = Place::current()) {
         return TextureHnd{request({.kind = cook::Kind::TEXTURE, .name = name, .is_urgent = options.urgent, .place = place})};
     }
-    /// A model loads its own ones by itself. This is for another one in the place of one of them, see Model::findMaterial().
+    /// A model loads its own ones by itself.
     [[nodiscard]] MaterialHnd material(std::string_view name, const AssetOptions& options = {}, Place place = Place::current()) {
         return MaterialHnd{request({.kind = cook::Kind::MATERIAL, .name = name, .is_urgent = options.urgent, .place = place})};
     }
-    /// From now on the first one looks like the other one, for everybody who has it: ("goblins/Pack1.glb#Body", "materials/goblin_blood"). An
-    /// empty name takes that back.
-    void replaceMaterial(const std::string& name, const std::string& by);
 
     /// Loads all of these. The name of a whole file means all models and clips in it.
     [[nodiscard]] AssetGroup group(std::span<const std::string> names) { return startGroup(names, true); }
@@ -244,7 +241,6 @@ class Assets final {
     std::vector<Slot*> for_main_;  // The render thread shows something new for these.
     std::atomic<bool> closing_ = false;
 
-    std::map<std::string, std::string> replaced_;  // Materials
     std::vector<MaterialData> material_data_;      // By Slot::row
     std::vector<u32> free_rows_;
     bool materials_changed_ = true;

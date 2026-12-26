@@ -48,13 +48,5 @@ struct MixPC {
     f32 depth;
     u32 pad;
 };
-
-// numbers.comp: copies numbers for indirect draws and dispatches
-struct NumbersPC {
-    PixelPtr from;
-    PixelPtr to;
-    u32 count;
-    u32 pad;
-};
 MLE_SHARED_END
 #endif

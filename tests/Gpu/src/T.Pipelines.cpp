@@ -115,7 +115,6 @@ TEST(Pipelines, ABrokenOneIsLeftOut) {
         std::ranges::copy(quad({0, -1}, {1, 1}, {0, 1, 0, 1}), corners.cpu + 6);
         cmd.bind(Pipelines::i().add<CornersPC>(broken), {.corners = corners.gpu});
         cmd.draw(12);
-        cmd.drawIndirect(corners.buffer, corners.offset, 1);  // Whatever is in there
         cmd.bind(Pipelines::i().add<CornersPC>(good), {.corners = corners.gpu});
         cmd.draw(6);
     });

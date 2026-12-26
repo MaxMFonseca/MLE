@@ -3,9 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/packing.hpp>
+#include <glm/gtx/component_wise.hpp>
 #include <utility>
 
-#include "kit/light/CascadeSlice.h"
 #include "mle/gpu/Gpu.h"
 #include "mle/lighting/DirectLight.h"
 
@@ -26,9 +26,19 @@ ImageHnd picture(const char* name, Fmt format, vec2u size, const F& fn) {
     return unwrap(Gpu::i().upload(ImageCI{.name = name, .format = format, .extent = size}, toBytes(pixels)));
 }
 
+/// A number without a sign, with 5 bits for the exponent and so many after it
+f32 smallFloat(f32 v, i32 bits) {
+    if (!(v > 0.0F)) {
+        return 0.0F;
+    }
+    const f32 scale = std::ldexp(1.0F, bits - std::max(std::ilogb(v), -14));
+    const f32 largest = 65536.0F - std::ldexp(1.0F, 15 - bits);
+    return std::min(largest, std::nearbyint(v * scale) / scale);
+}
+
 /// Like R11G11B10F: half floats with fewer bits. What glm has for this is wrong for the smallest numbers.
 u32 color(vec3f v) {
-    const vec3f fits = packedColor(v);
+    const vec3f fits{smallFloat(v.r, 6), smallFloat(v.g, 6), smallFloat(v.b, 5)};
     return (glm::packHalf1x16(fits.r) >> 4U) | ((glm::packHalf1x16(fits.g) >> 4U) << 11U) | ((glm::packHalf1x16(fits.b) >> 5U) << 22U);
 }
 
@@ -46,7 +56,7 @@ Picture<std::pair<vec4f, vec4f>> averageMedia(const Inputs& in, const cascades::
                 const vec3f part = media.emission / as<f32>(pixels);
                 const vec2f at = (layout.toTexels(vec2f{pixel} + 0.5F) - middle) / cascades::AIR_TEXELS;
                 light += vec4f{part, 0.0F};
-                shape += brightness(part) * vec4f{media.height / cascades::AIR_UNITS, media.half / cascades::AIR_UNITS, at};
+                shape += glm::compAdd(part) * vec4f{media.height / cascades::AIR_UNITS, media.half / cascades::AIR_UNITS, at};
             }
         }
     }
@@ -59,13 +69,6 @@ vec2f packedNormal(vec3f normal) {
     const vec2f sign{n.x >= 0.0F ? 1.0F : -1.0F, n.y >= 0.0F ? 1.0F : -1.0F};
     const vec2f place = n.z >= 0.0F ? vec2f{n} : (1.0F - glm::abs(vec2f{n.y, n.x})) * sign;
     return (glm::round(place * 511.0F) + 511.0F) / 1023.0F;
-}
-
-vec3f unpackedNormal(vec2f packed) {
-    const vec2f p = (glm::round(packed * 1023.0F) - 511.0F) / 511.0F;
-    const f32 z = 1.0F - std::abs(p.x) - std::abs(p.y);
-    const f32 below = std::max(-z, 0.0F);
-    return glm::normalize(vec3f{p.x >= 0.0F ? p.x - below : p.x + below, p.y >= 0.0F ? p.y - below : p.y + below, z});
 }
 
 CardInputs::CardInputs(const Inputs& in, const Scene& scene) :

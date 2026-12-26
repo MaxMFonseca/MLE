@@ -26,6 +26,7 @@ class ActionRulesTest : public ActionsTest {
             hud = { use = "space", chat = "enter" },
             car = { drive = { axis2 = "w a s d" }, horn = "space" },
             menu = { up = { "w, mouse_right, pad:up", repeats = true }, confirm = "space", scroll = { axis = "s w" } },
+            ui = { accept = "space" },
         })");
         game_ = Input::i().pushContext("game");
     }
@@ -387,6 +388,15 @@ TEST_F(ActionRulesTest, AnAxisGoesToTheContextOnTopOfIt) {
     car.reset();
     update();
     EXPECT_EQ(axis("game.move"), (vec2f{0.0F, 1.0F}));
+}
+
+TEST_F(ActionRulesTest, WhatStartsBehindAnOpenPageStaysBehindIt) {
+    const auto page = Input::i().pushContext("ui");
+    const auto hud = Input::i().pushContext("hud");
+    tap("space");
+    update();
+    EXPECT_EQ(of("ui.accept"), "+-");
+    EXPECT_EQ(of("hud.use"), "");
 }
 
 TEST_F(ActionRulesTest, LosingTheFocusReleasesEverything) {

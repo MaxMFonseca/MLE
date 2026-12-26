@@ -125,19 +125,6 @@ const Buffer& Pass::buffer(const GraphBuffer& buffer) const {
     return *real(buffer, {}, "its declaration").buffer;
 }
 
-void Pass::dispatchIndirect(const GraphBuffer& buffer, u64 offset) {
-    dispatchIndirect(real(buffer, {GraphAccess::INDIRECT}, "indirect()").buffer->vk(), offset);
-}
-void Pass::drawIndirect(const GraphBuffer& buffer, u64 offset, u32 draws) {
-    drawIndirect(real(buffer, {GraphAccess::INDIRECT}, "indirect()").buffer->vk(), offset, draws);
-}
-void Pass::drawIndexedIndirect(const GraphBuffer& buffer, u64 offset, u32 draws) {
-    drawIndexedIndirect(real(buffer, {GraphAccess::INDIRECT}, "indirect()").buffer->vk(), offset, draws);
-}
-void Pass::indices(const GraphBuffer& buffer, u64 offset, vk::IndexType type) {
-    indices(real(buffer, {GraphAccess::INDEX}, "index()").buffer->vk(), offset, type);
-}
-
 Graph::Graph(GpuFrame& frame, GraphCache& cache) :
     frame_(frame),
     cache_(cache),
@@ -285,13 +272,6 @@ void Graph::use(u32 pass, const GraphBuffer& buffer, GraphAccess access) {
     MLE_CHECK(buffer.graph_ == number_, "pass '{}' uses the buffer '{}', which does not belong to this graph", GraphDesc::nameOf(pass_desc), buffer.name_);
     cache_.desc_.uses.push_back({.resource = buffer.index_, .access = access});
     ++pass_desc.use_count;
-}
-
-void Graph::overlap(u32 pass) {
-    auto& desc = open(pass);
-    const auto* before = pass > 0 ? &cache_.desc_.passes[pass - 1] : nullptr;
-    const bool goes_on = before != nullptr && before->overlap != NO_INDEX && std::string_view{before->name.text} == std::string_view{desc.name.text};
-    desc.overlap = goes_on ? before->overlap : pass;
 }
 
 void Graph::copy(const GraphImage& from, const GraphImage& to) {

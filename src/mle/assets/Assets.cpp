@@ -245,19 +245,6 @@ void Assets::addToUnused(Slot& slot) {
     }
 }
 
-void Assets::replaceMaterial(const std::string& name, const std::string& by) {
-    Gone gone;
-    {
-        const std::scoped_lock lock{mutex_};
-        replaced_[name] = by;
-        const auto& slots = slots_.at(std::to_underlying(cook::Kind::MATERIAL));
-        if (const auto it = slots.find(name); it != slots.end()) {
-            loadAgain(*it->second, gone);
-        }
-    }
-    startLoading();
-}
-
 // Loading
 
 void Assets::startLoading() {
@@ -358,13 +345,7 @@ std::optional<Assets::Arriving> Assets::load(Slot& slot, std::string& to_cook) {
 }
 
 std::optional<Assets::Arriving> Assets::loadMaterial(Slot& slot, std::string& to_cook) {
-    std::string name;
-    {
-        const std::scoped_lock lock{mutex_};
-        const auto it = replaced_.find(slot.name);
-        name = it != replaced_.end() && !it->second.empty() ? it->second : slot.name;
-    }
-    auto found = material_reader_.read(name);
+    auto found = material_reader_.read(slot.name);
     {
         const std::scoped_lock lock{mutex_};
         slot.files = std::move(found.files);

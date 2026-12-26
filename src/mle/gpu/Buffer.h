@@ -18,7 +18,7 @@ struct BufferCI {
     bool readback = false;
 };
 
-/// Memory for shaders, indices, indirect draws and uniforms. Only the card can access it. Gpu::upload() fills it, and GpuFrame::alloc()
+/// Memory for shaders, indices and uniforms. Only the card can access it. Gpu::upload() fills it, and GpuFrame::alloc()
 /// has memory that the CPU can write.
 ///
 /// It can be destroyed at any time and on any thread: the memory stays until the card has finished the frames that use it.

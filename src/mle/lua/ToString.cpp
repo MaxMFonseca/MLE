@@ -20,7 +20,7 @@ constexpr usize MAX_DEPTH = 8;
 constexpr usize MAX_ENTRIES = 5000;  // Of all tables together. Things that know each other would be there again and again.
 constexpr usize MAX_LINE = 100;
 constexpr usize MAX_DESCRIBED_TEXT = 40;
-constexpr auto CDATA = as<sol::type>(10);  // A row of a Batch. sol2 does not know this type of LuaJIT.
+constexpr auto CDATA = as<sol::type>(10);  // A number like 1LL. sol2 does not know this type of LuaJIT.
 
 std::string inQuotes(std::string_view text) {
     std::string ret{'"'};

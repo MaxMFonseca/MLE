@@ -16,7 +16,7 @@ class CardInputs final {
     [[nodiscard]] RadianceCascades::In import(Graph& g) const;
 
   private:
-    ViewData view_;
+    ViewData view_{};
     f32 distance_;
     vec2i ground_moved_;
     vec3f sun_dir_;
@@ -33,7 +33,6 @@ class CardInputs final {
     ImageHnd media_shape_;
 };
 
-/// Two numbers from 0 to 1, as the G-buffer has them, and back. So the CPU can use a normal that is just as exact.
+/// Two numbers from 0 to 1, as the G-buffer has them.
 [[nodiscard]] vec2f packedNormal(vec3f normal);
-[[nodiscard]] vec3f unpackedNormal(vec2f packed);
 }  // namespace mle::light

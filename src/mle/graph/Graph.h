@@ -132,17 +132,6 @@ class Pass final : public Commands {
         dispatch(groups);
     }
 
-    // After indirect() and index(). Those of Commands are for the memory of a frame.
-
-    using Commands::dispatchIndirect;
-    using Commands::drawIndexedIndirect;
-    using Commands::drawIndirect;
-    using Commands::indices;
-    void dispatchIndirect(const GraphBuffer& buffer, u64 offset = 0);
-    void drawIndirect(const GraphBuffer& buffer, u64 offset, u32 draws);
-    void drawIndexedIndirect(const GraphBuffer& buffer, u64 offset, u32 draws);
-    void indices(const GraphBuffer& buffer, u64 offset = 0, vk::IndexType type = vk::IndexType::eUint32);
-
     // For copies and everything else. An image is in the layout eTransferSrcOptimal after from(), and in eTransferDstOptimal after to().
 
     [[nodiscard]] const Image& image(const GraphImage& image) const;
@@ -232,7 +221,6 @@ class Graph final {
     GraphDesc::PassDesc& open(u32 pass);
     void use(u32 pass, const GraphImage& image, GraphAccess access, const GraphLoad& load = {});
     void use(u32 pass, const GraphBuffer& buffer, GraphAccess access);
-    void overlap(u32 pass);
     /// What graph.show asks for, in this size, or the finished picture when it asks for nothing.
     GraphImage chosen(const GraphImage& finished, vec2u extent);
 
@@ -270,10 +258,6 @@ class PassBuilder final {
     PassBuilder& readWrite(const GraphImage& image) { return add<COMPUTES>(image, GraphAccess::READ_WRITE); }
     PassBuilder& readWrite(const GraphBuffer& buffer) { return add<COMPUTES>(buffer, GraphAccess::READ_WRITE); }
 
-    /// It has the numbers for indirect draws and dispatches.
-    PassBuilder& indirect(const GraphBuffer& buffer) { return add<!COPIES>(buffer, GraphAccess::INDIRECT); }
-    PassBuilder& index(const GraphBuffer& buffer) { return add<DRAWS>(buffer, GraphAccess::INDEX); }
-
     // Targets, with Clear{color}, Keep{} or Discard{}: one mip of one layer, and all of a pass with the same size. It needs at least one.
 
     PassBuilder& color(const GraphImage& image, const GraphLoad& load) { return add<DRAWS>(image, GraphAccess::COLOR, load); }
@@ -292,12 +276,6 @@ class PassBuilder final {
     /// Runs also when nobody uses what it writes.
     PassBuilder& keep() {
         graph_->open(pass_).keep = true;
-        return *this;
-    }
-    /// Passes in a row that have the same name and all say this can run at the same time, although their shaders write the same image or
-    /// buffer: to different places.
-    PassBuilder& overlap() {
-        graph_->overlap(pass_);
         return *this;
     }
 

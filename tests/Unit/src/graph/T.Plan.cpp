@@ -17,8 +17,6 @@ struct Word {
 };
 constexpr std::array STAGES = {
     Word{Stage::eAllCommands, "all"},
-    Word{Stage::eDrawIndirect, "indirect"},
-    Word{Stage::eIndexInput, "index"},
     Word{Stage::eVertexShader, "vertex"},
     Word{Stage::eFragmentShader, "pixel"},
     Word{Stage::eComputeShader, "compute"},
@@ -31,8 +29,6 @@ constexpr std::array STAGES = {
 constexpr std::array ACCESSES = {
     Word{Access::eMemoryRead, "read"},
     Word{Access::eMemoryWrite, "write"},
-    Word{Access::eIndirectCommandRead, "numbers"},
-    Word{Access::eIndexRead, "indices"},
     Word{Access::eShaderSampledRead, "sample"},
     Word{Access::eShaderStorageRead, "load"},
     Word{Access::eShaderStorageWrite, "store"},
@@ -182,59 +178,6 @@ Third | Image storage > storage | compute: store > compute: load store
 )");
 }
 
-TEST_F(PlanTest, OverlapIsOnlyForPassesThatAllSaySo) {
-    Graph g{frame_, cache_};
-    const auto image = g.image("Image", COLOR);
-    const auto buffer = g.buffer("Buffer", 64);
-    g.compute("Part", 0).write(image).write(buffer);
-    for (u32 i = 1; i < 4; ++i) {
-        g.compute("Part", i).readWrite(image).readWrite(buffer).overlap();
-    }
-    g.compute("Part", 4).readWrite(image).readWrite(buffer).keep();
-    EXPECT_EQ(barriersOf(g), R"(
-start | Image nothing > storage | all: write > compute: store
-Part 1 | Image storage > storage | compute: store > compute: load store
-Part 1 | compute: store > compute: load store
-Part 4 | Image storage > storage | compute: store > compute: load store
-Part 4 | compute: store > compute: load store
-)");
-}
-
-// Two systems that know nothing of each other can write the same places.
-TEST_F(PlanTest, OverlapIsOnlyForPassesInARowWithTheSameName) {
-    Graph g{frame_, cache_};
-    const auto lights = g.import(*screen_);
-    const auto other = g.buffer("Other", 64);
-    g.compute("Lamps", 0).readWrite(lights).overlap();
-    g.compute("Lamps", 1).readWrite(lights).overlap();
-    g.compute("Fires", 0).readWrite(lights).overlap();
-    g.compute("Fires", 1).readWrite(lights).overlap();
-    g.compute("Nobody").write(other);  // It does not run, and still separates them.
-    g.compute("Fires", 0).readWrite(lights).overlap();
-    EXPECT_EQ(barriersOf(g), R"(
-start | Screen read > storage | all: write > compute: load store
-Fires 0 | Screen storage > storage | compute: store > compute: load store
-Fires 0 | Screen storage > storage | compute: store > compute: load store
-end | Screen storage > read | compute: store > all: read write
-)");
-}
-
-TEST_F(PlanTest, ABarrierForAnotherBufferDoesNotEndAnOverlap) {
-    Graph g{frame_, cache_};
-    const auto a = g.buffer("A", 64);
-    const auto b = g.buffer("B", 32);
-    g.compute("Clear").write(a).write(b);
-    g.compute("Part", 0).write(a).overlap();
-    g.compute("Part", 1).write(a).readWrite(b).overlap();
-    g.compute("Part", 2).write(a).overlap();
-    g.compute("Look").read(a).read(b).keep();
-    EXPECT_EQ(barriersOf(g), R"(
-Part 0 | compute: store > compute: store
-Part 1 | compute: store > compute: load store
-Look | compute: store > compute: load
-)");
-}
-
 TEST_F(PlanTest, MipsOneAfterTheOther) {
     Graph g{frame_, cache_};
     const auto chain = g.image("Chain", {.format = Fmt::RGBA8, .extent = {64, 64}, .mips = 4});
@@ -335,10 +278,8 @@ TEST_F(PlanTest, BuffersThatStayNeedNothingAtTheStartAndTheEnd) {
     Graph g{frame_, cache_};
     const auto draws = g.buffer("Draws", 64);
     g.compute("Move").readWrite(g.import(*particles)).write(draws);
-    g.graphics("Draw").indirect(draws).read(g.import(*particles)).keep();
-    g.graphics("Shadow").indirect(draws).index(draws).keep();
+    g.graphics("Draw").read(draws).read(g.import(*particles)).keep();
     EXPECT_EQ(barriersOf(g), R"(
-Draw | compute: store > indirect index: numbers indices
 Draw | compute: store > vertex pixel: load
 )");
 }
@@ -415,17 +356,6 @@ DrawB | A nothing > target | vertex pixel: > color: blend draw
 LookB | A target > read | color: draw > vertex pixel: sample
 LookB | Screen target > target | color: draw > color: blend draw
 end | Screen target > read | color: draw > all: read write
-)");
-}
-
-TEST_F(PlanTest, NobodyWaitsForTheWritesOfAnotherOverlapInASharedBuffer) {
-    Graph g{frame_, cache_};
-    const auto a = g.buffer("A", 64);
-    const auto b = g.buffer("B", 64);
-    g.compute("WriteA").write(a).overlap().keep();
-    g.compute("WriteB").write(b).overlap().keep();  // In the place of A, whose writes have to be over
-    EXPECT_EQ(barriersOf(g), R"(
-WriteB | compute: store > compute: store
 )");
 }
 

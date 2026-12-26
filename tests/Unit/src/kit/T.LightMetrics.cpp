@@ -44,15 +44,6 @@ TEST(LightMetrics, WhatIsNotANumberIsNeverGood) {
     EXPECT_EQ(compare(results, truth).mean, inf<f32>());
 }
 
-TEST(LightMetrics, LeakIsThePartThatGetsThroughWalls) {
-    const std::vector<vec3f> truth{vec3f{0.1F}, vec3f{0.1F}, vec3f{1.0F}};
-    const std::vector<vec3f> kept_out{vec3f{1.0F}, vec3f{1.0F}, vec3f{0.0F}};
-    EXPECT_NEAR(leak(truth, truth, kept_out), 0.0F, 1e-6F);
-    EXPECT_NEAR(leak(std::vector{vec3f{1.1F}, vec3f{1.1F}, vec3f{1.0F}}, truth, kept_out), 1.0F, 1e-5F);
-    EXPECT_NEAR(leak(std::vector{vec3f{0.35F}, vec3f{0.35F}, vec3f{9.0F}}, truth, kept_out), 0.25F, 1e-5F) << "only places in shadow count";
-    EXPECT_TRUE(std::isnan(leak(truth, truth, std::vector<vec3f>(3, vec3f{0.0F})))) << "no shadow, no leak";
-}
-
 TEST(LightMetrics, ResultsBetweenPixelsDontMixSurfaces) {
     Scene scene;
     scene.add({.shape = Shape::BOX, .center = {2.0F, 0.0F, 0.5F}, .half = {1.0F, 2.0F, 0.5F}});

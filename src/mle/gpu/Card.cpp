@@ -36,8 +36,6 @@ constexpr std::array FEATURES = {
     FEATURE(core.features, independentBlend),
     FEATURE(core.features, depthClamp),
     FEATURE(core.features, fillModeNonSolid),  // Wireframes
-    FEATURE(core.features, multiDrawIndirect),
-    FEATURE(core.features, drawIndirectFirstInstance),
     FEATURE(core.features, shaderSampledImageArrayDynamicIndexing),
     FEATURE(core.features, shaderStorageImageArrayDynamicIndexing),
     FEATURE(core.features, shaderStorageImageWriteWithoutFormat),
@@ -58,7 +56,6 @@ constexpr std::array FEATURES = {
     FEATURE(v12, bufferDeviceAddress),
     FEATURE(v12, timelineSemaphore),
     FEATURE(v12, hostQueryReset),
-    FEATURE(v12, drawIndirectCount),
     FEATURE(v13, synchronization2),
     FEATURE(v13, dynamicRendering),
     FEATURE(v13, maintenance4),

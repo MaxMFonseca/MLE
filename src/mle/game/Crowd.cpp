@@ -135,15 +135,17 @@ void Crowd::findPairs() {
         // Thousands may start in one place. The first pushes do not need all of them, only far more than have room there.
         const f64 size = 1.0 + (body.radius / usual_radius);
         f64 room = 64.0 * size * size;
-        grid.overlap({body.pos, radius}, 1, [&](const SpatialGrid::Thing& thing) {
-            const CircleBody& other = *bodies[thing.id].body;
+        for (const u32 near : grid.at({body.pos, radius})) {
+            const CircleBody& other = *bodies[near].body;
             if ((body.stops_at & other.layers) != 0 && (other.stops_at & body.layers) != 0) {
-                pairs.emplace_back(i, as<u32>(thing.id));
+                pairs.emplace_back(i, near);
                 room -= glm::distance(body.pos, other.pos) < body.radius + other.radius ? 1.0 : 0.0;
             }
-            return room > 0.0;
-        });
-        grid.set({.id = i, .pos = body.pos, .radius = radius});
+            if (room <= 0.0) {
+                break;
+            }
+        }
+        grid.add(body.pos, radius);
     }
 }
 
@@ -156,13 +158,13 @@ void Crowd::findContacts(std::span<const Wall> walls) {
         }
         const auto index = as<u32>(lines.size());
         lines.emplace_back(wall);
-        grid.along(wall.from, wall.to, as<f32>(0.8 * usual_radius), 1, [&](const SpatialGrid::Thing& thing, f32 /*distance*/) {
-            const Body& b = bodies[thing.id];
+        for (const u32 near : grid.along(wall.from, wall.to, as<f32>(0.8 * usual_radius))) {
+            const Body& b = bodies[near];
             const bool can_move = b.lightness > 0.0 || b.move != vec2d{0.0};
             if (can_move && (b.body->stops_at & wall.layers) != 0) {
-                contacts.emplace_back(as<u32>(thing.id), index);
+                contacts.emplace_back(near, index);
             }
-        });
+        }
     }
     std::ranges::sort(contacts);
     for (u32 i = 0; i < contacts.size(); ++i) {

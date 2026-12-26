@@ -4,19 +4,6 @@
 #include <cmath>
 
 namespace mle {
-Grading Grading::mix(const Grading& a, const Grading& b, f32 t) {
-    return {
-        .bloom = std::lerp(a.bloom, b.bloom, t),
-        .bloom_size = std::lerp(a.bloom_size, b.bloom_size, t),
-        .temperature = std::lerp(a.temperature, b.temperature, t),
-        .contrast = std::lerp(a.contrast, b.contrast, t),
-        .saturation = std::lerp(a.saturation, b.saturation, t),
-        .shadows = Color::mix(a.shadows, b.shadows, t),
-        .lights = Color::mix(a.lights, b.lights, t),
-        .vignette = std::lerp(a.vignette, b.vignette, t),
-    };
-}
-
 GradingPC Grading::table() const {
     const auto within = [](f32 value, f32 min, f32 max, f32 neutral) { return std::isfinite(value) ? std::clamp(value, min, max) : neutral; };
     const auto tint = [&](const Color& color) {

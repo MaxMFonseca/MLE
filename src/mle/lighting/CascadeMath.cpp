@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <glm/gtc/constants.hpp>
 
 #include "mle/core/Assert.h"
 #include "mle/core/Logger.h"
@@ -15,12 +14,7 @@ i32 modulo(i32 a, i32 b) {
     return ((a % b) + b) % b;
 }
 
-/// log2 of the texels between two rays.
-f32 mipOf(const Level& level, f32 distance) {
-    return std::log2(std::max(1.0F, distance * glm::two_pi<f32>() / as<f32>(level.dirs)));
-}
-
-/// Integral of insideShare().
+/// Integral of the part of glowing air that is in the picture, for a place that far away from the border
 f32 insideSum(f32 to_border) {
     if (to_border <= 0.0F) {
         return 0.0F;
@@ -28,7 +22,7 @@ f32 insideSum(f32 to_border) {
     return to_border < BORDER ? to_border * to_border / (2.0F * BORDER) : to_border - (0.5F * BORDER);
 }
 
-/// Average of insideShare() around a place.
+/// Its average around a place
 f32 insideAverage(f32 to_border, f32 radius) {
     return (insideSum(to_border + radius) - insideSum(to_border - radius)) / (2.0F * radius);
 }
@@ -77,10 +71,6 @@ Result Settings::validate() const {
         return Result::OUT_OF_RANGE;
     }
     return Result::OK;
-}
-
-vec2u Level::texelOf(vec2u probe, vec2u picture) const {
-    return vec2u{glm::clamp(first + (vec2i{probe} * as<i32>(spacing)), vec2i{0}, vec2i{picture} - 1)};
 }
 
 u32 Layout::texelFor(vec2u visible) {
@@ -152,96 +142,9 @@ vec2u Layout::pixelOf(vec2u texel_at, vec2u inside, vec2u extent) const {
     return vec2u{glm::clamp(vec2i{(texel_at * texel) + inside} - shift, vec2i{0}, vec2i{extent} - 1)};
 }
 
-u64 Layout::bytes() const {
-    // Solid, source, emission and normal, then the light of the air and its place with a third more for the mips
-    constexpr u64 SMALL_PICTURES = 8 + 4 + 4 + 4;
-    constexpr u64 AIR = 4 + 8;
-    const u64 texels = as<u64>(size.x) * size.y;
-    const u64 air_texels = as<u64>(airSize().x) * airSize().y;
-    u64 ret = (texels * SMALL_PICTURES) + (air_texels * AIR * 4 / 3) + (as<u64>(level[0].probes()) * LIGHT_BYTES);
-    for (const Level& one : all()) {
-        ret += (as<u64>(one.probes()) * sizeof(CascadeProbeData)) + (&one != level.data() ? as<u64>(one.storedRays()) * RAY_BYTES : 0);
-    }
-    return ret;
-}
-
-Walk::Walk(const Level& level, f32 place, f32 move, f32 texel_length) :
-    u((std::floor(place) + 0.5F - place) / move),
-    length(texel_length),
-    texel(texel_length) {
-    u += length * std::ceil((std::max(level.begin, (0.5F * length) + 1e-3F) - u) / length);
-    grow();
-}
-
-void Walk::next() {
-    u += length;
-    grow();
-}
-
-void Walk::grow() {
-    while (doubled < 2 && u > (doubled == 0 ? LONG_AFTER : LONGER_AFTER)) {
-        ++doubled;
-        length *= 2.0F;
-        u += 0.25F * length;
-    }
-}
-
-f32 Walk::look() const {
-    return u - (0.25F * texel);
-}
-
-f32 share(const Level& level, f32 distance) {
-    return level.ramp_to == inf<f32>() ? 1.0F : std::clamp((level.ramp_to - distance) / (level.ramp_to - level.ramp_from), 0.0F, 1.0F);
-}
-
-f32 restAfter(const Level& level, f32 distance, f32 around) {
-    if (level.ramp_to == inf<f32>()) {
-        return 0.0F;
-    }
-    // Average distance behind a border, 0 for what is before it
-    const auto after = [&](f32 border) {
-        const f32 rest = distance + around - border;
-        if (rest <= 0.0F) {
-            return 0.0F;
-        }
-        return rest >= 2.0F * around ? distance - border : rest * rest / (4.0F * around);
-    };
-    return (after(level.ramp_from) - after(level.ramp_to)) / (level.ramp_to - level.ramp_from);
-}
-
-u32 slotOf(const Level& level, f32 tangent, f32 distance) {
-    if (tangent < 0.0F) {
-        return 0;
-    }
-    if (distance < level.near_until) {
-        return 3;
-    }
-    return tangent < LOW_LIGHT ? 1 : 2;
-}
-
-f32 insideShare(f32 to_border) {
-    return std::clamp(to_border / BORDER, 0.0F, 1.0F);
-}
-
 f32 outsideShare(vec2f place, f32 radius, vec2u size) {
     const vec2f right = vec2f{size} - place;
     return 1.0F - (insideAverage(place.x, radius) * insideAverage(right.x, radius) * insideAverage(place.y, radius) * insideAverage(right.y, radius));
 }
 
-u32 airMip(const Level& level, f32 distance) {
-    return std::min(as<u32>(mipOf(level, distance)), AIR_MIPS - 2);
-}
-
-f32 airMix(const Level& level, f32 distance, u32 mip) {
-    return std::clamp((2.0F * (mipOf(level, distance) - as<f32>(mip))) - 0.5F, 0.0F, 1.0F);
-}
-
-f32 planeWeight(f32 off) {
-    return std::exp(std::max(-50.0F, off < 0.0F ? BEHIND * off : -IN_FRONT * off));
-}
-
-f32 wrap(f32 cos) {
-    const f32 x = std::max(0.0F, 1.0F - (2.0F * cos));
-    return x * (0.188F + (1.003F * std::sqrt(x)));
-}
 }  // namespace mle::cascades

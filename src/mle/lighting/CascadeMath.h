@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <span>
 
 #include "mle/core/Result.h"
 #include "mle/shaders/cascades.h"
@@ -20,6 +19,9 @@ enum class GiQuality : u8 { OFF, LOW, MEDIUM, HIGH };
 /// what the camera sees, in one grid for each cascade. Cascade i has probes that are 2^i times as far apart as those of the first one, with 2^i times as
 /// many rays, which begin and end 2^i times as far away. A direction is an angle around the line from the probe to the camera, and a ray looks at
 /// everything in its half plane. Two directions next to each other become one stored ray, which the cascade before reads.
+///
+/// A ray stores what it finds as a few lights with a place, not as light from an angle. A probe that reads it sees these lights from its own position, so
+/// their direction, their distance and what hides them are right again.
 namespace mle::cascades {
 inline constexpr u32 MIN_SIDE = 64;           ///< Pixels of the visible picture.
 inline constexpr vec2u MAX_SIZE{7680, 4320};  ///< The same, either way up.
@@ -34,7 +36,6 @@ inline constexpr u32 MOST_TEXELS = 210'000;   ///< In the visible picture. Very 
 
 inline constexpr u32 AIR_STEP = 1U << (AIR_MIPS - 1);  ///< The size of the picture of the glowing air is a multiple of it.
 inline constexpr u32 RAY_BYTES = sizeof(CascadeRayData);
-inline constexpr u32 LIGHT_BYTES = 24;  ///< Of a probe of the first cascade.
 
 /// What the quality changes.
 struct Settings {
@@ -54,7 +55,7 @@ struct Settings {
 /// One cascade.
 struct Level {
     vec2u size{0U};  ///< Probes. Only those that the visible picture needs.
-    vec2i first{0};  ///< Texel of the first one. Those outside of the picture sit on the texel next to them, see texelOf().
+    vec2i first{0};  ///< Texel of the first one. Those outside of the picture sit on the texel next to them.
     u32 spacing = 0;
     u32 dirs = 0;
     u32 group = 0;         ///< Probes that one group of threads does. With one thread for each direction all groups have the same size.
@@ -68,8 +69,6 @@ struct Level {
 
     [[nodiscard]] u32 probes() const { return size.x * size.y; }
     [[nodiscard]] u32 storedRays() const { return probes() * (dirs / 2); }
-    /// The place of a probe in a picture of that size.
-    [[nodiscard]] vec2u texelOf(vec2u probe, vec2u picture) const;
 };
 
 /// Everything that depends on the size of the picture.
@@ -91,56 +90,14 @@ struct Layout {
 
     /// Pixels in one texel for a visible picture of that size. The number of texels stays about the same.
     [[nodiscard]] static u32 texelFor(vec2u visible);
-    [[nodiscard]] std::span<const Level> all() const { return {level.data(), levels}; }
     /// A pixel somewhere in the texel. Those outside of the picture become the ones next to them.
     [[nodiscard]] vec2u pixelOf(vec2u texel_at, vec2u inside, vec2u extent) const;
     /// Of the picture of the glowing air. All of its mips are exactly half as large as the one before. What is more than `size` stays black.
     [[nodiscard]] vec2u airSize() const { return (size + AIR_STEP - 1U) / AIR_STEP * AIR_STEP; }
     [[nodiscard]] vec2f toTexels(vec2f px) const { return (px + vec2f{shift}) / as<f32>(texel); }
-    [[nodiscard]] vec2f toPixels(vec2f at) const { return (at * as<f32>(texel)) - vec2f{shift}; }
-    /// Video memory of all small pictures, stored rays and probes.
-    [[nodiscard]] u64 bytes() const;
 };
 
-/// The steps of one ray over the small pictures, in texels from its probe. Each stands for the part of the ray half its length before and after it.
-struct Walk {
-    f32 u = 0.0F;  ///< The middle of the step.
-    f32 length = 1.0F;
-    f32 texel = 1.0F;  ///< Length from one texel to the next one, along the longer axis.
-    u32 doubled = 0;
-
-    /// place and move: of the probe, and in the picture for one texel, both along the longer axis.
-    Walk(const Level& level, f32 place, f32 move, f32 texel_length);
-    void next();
-    /// Where the texel is that the step looks at. The middle of a long step is on the border between two texels, and rounding must not decide which one
-    /// it takes. So it is always the nearer one.
-    [[nodiscard]] f32 look() const;
-
-  private:
-    void grow();
-};
-
-/// The part of a light in some distance that this cascade has to bring. The next one has the rest: together they are 1.
-[[nodiscard]] f32 share(const Level& level, f32 distance);
-/// 1 - share(), for a light that goes evenly from distance - around to distance + around.
-[[nodiscard]] f32 restAfter(const Level& level, f32 distance, f32 around);
-
-/// Which lights of a ray are added up to one: those below the horizontal, low ones, higher ones, and near ones. The rays of the last cascade may
-/// have found near ones too, and only for a light that is alone it's possible to say how much of it. `tangent` is that of its angle above the horizontal.
-[[nodiscard]] u32 slotOf(const Level& level, f32 tangent, f32 distance);
-
-/// The part of glowing air that is in the picture, for a place that far away from the border.
-[[nodiscard]] f32 insideShare(f32 to_border);
 /// The part that the picture lacks of a light, which is `radius` wide on both sides of a place in the small pictures.
 [[nodiscard]] f32 outsideShare(vec2f place, f32 radius, vec2u size);
 
-/// The mip of the glowing air for the distance between two rays of a level. It is mixed with the one after it.
-[[nodiscard]] u32 airMip(const Level& level, f32 distance);
-/// The part of that one after it, for a light whose real distance is known. 0 to 1 over the middle half between two mips.
-[[nodiscard]] f32 airMix(const Level& level, f32 distance, u32 mip);
-
-/// Weight of a probe that is `off` in front of the surface of another one, in distances of the probes.
-[[nodiscard]] f32 planeWeight(f32 off);
-/// How much a surface gets of light with this cosine to its normal beyond what a vector says, so that normals which lean away from it are right on average.
-[[nodiscard]] f32 wrap(f32 cos);
 }  // namespace mle::cascades

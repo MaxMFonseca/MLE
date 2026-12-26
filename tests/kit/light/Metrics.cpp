@@ -15,15 +15,16 @@ namespace {
 f32 finite(f32 error) {
     return std::isfinite(error) ? error : inf<f32>();
 }
-}  // namespace
 
+/// A tenth of the average
 f32 darkFloor(std::span<const vec3f> truth) {
     f64 sum = 0.0;
     for (const vec3f& light : truth) {
         sum += glm::compAdd(light);
     }
-    return as<f32>(0.1 * sum / as<f64>(std::max<usize>(1, truth.size())));
+    return as<f32>(0.1 * sum / as<f64>(truth.size()));
 }
+}  // namespace
 
 Errors compare(std::span<const vec3f> results, std::span<const vec3f> truth) {
     MLE_CHECK(!truth.empty() && results.size() == truth.size(), "{} results for {} places", results.size(), truth.size());
@@ -43,21 +44,6 @@ Errors compare(std::span<const vec3f> results, std::span<const vec3f> truth) {
     std::ranges::nth_element(errors, p99);
     const f64 count = as<f64>(errors.size());
     return {.mean = as<f32>(sum / count), .p99 = *p99, .bias = as<f32>(bias / count)};
-}
-
-f32 leak(std::span<const vec3f> results, std::span<const vec3f> truth, std::span<const vec3f> kept_out) {
-    MLE_CHECK(results.size() == truth.size() && kept_out.size() == truth.size(), "{} results, {} places, {} shadows", results.size(), truth.size(),
-              kept_out.size());
-    f64 too_much = 0.0;
-    f64 all = 0.0;
-    for (usize i = 0; i < truth.size(); ++i) {
-        const f32 light = glm::compAdd(truth[i]);
-        if (const f32 kept = glm::compAdd(kept_out[i]); kept > light) {
-            too_much += finite(std::max(0.0F, glm::compAdd(results[i]) - light));
-            all += kept;
-        }
-    }
-    return as<f32>(too_much / all);
 }
 
 vec3f irradianceAt(const Inputs& in, const Place& place, const std::function<vec3f(vec2u)>& at_pixel) {

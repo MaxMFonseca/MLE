@@ -15,7 +15,6 @@ namespace {
 constexpr f32 PI = glm::pi<f32>();
 
 const Material STONE{.albedo = {0.45F, 0.43F, 0.4F}};
-const Material BLACK{.albedo = vec3f{0.0F}};
 const Material WOOD{.albedo = {0.3F, 0.19F, 0.1F}};
 const Material LEAVES{.albedo = {0.12F, 0.3F, 0.08F}, .occluder = Occluder::THIN};
 const Material ENEMY{.albedo = {0.35F, 0.25F, 0.3F}};
@@ -92,24 +91,22 @@ std::vector<vec2f> scatter(RNG& rng, usize count, vec2f min, vec2f max, f32 dist
 // The order in which arguments are calculated is up to the compiler. So each random number goes into a variable of its own, or a seed would
 // mean another scene on another system.
 
-/// The weapon glow of an enemy, on its way around it.
-void addWeapon(const Builder& b, RNG& rng, vec2f at, f32 time) {
+/// The weapon glow of an enemy, somewhere around it
+void addWeapon(const Builder& b, RNG& rng, vec2f at) {
     const vec3f color = rng.maybe() ? vec3f{1.0F, 0.45F, 0.15F} : vec3f{0.3F, 0.6F, 1.0F};
-    const f32 start = rng.rngf(0.0F, 2.0F * PI);
-    const f32 speed = rng.rngf(2.0F, 5.0F);
+    const f32 angle = rng.rngf(0.0F, 2.0F * PI);
     const f32 power = rng.rngf(0.5F, 1.2F);
     const f32 radius = rng.rngf(0.1F, 0.18F);
-    const f32 angle = start + (speed * time);
     b.glow(at + (0.65F * direction(angle)), 1.0F + (0.25F * std::sin(angle)), color * power, radius);
 }
 
-Scene furnace(f32 /*time*/) {
+Scene furnace() {
     Scene s;
     s.sky = vec3f{1.0F};
     return s;
 }
 
-Scene glowSphere(f32 /*time*/) {
+Scene glowSphere() {
     Scene s;
     s.sky = vec3f{0.02F};
     s.add({.shape = Shape::ELLIPSOID,
@@ -119,27 +116,7 @@ Scene glowSphere(f32 /*time*/) {
     return s;
 }
 
-Scene longWall(f32 /*time*/) {
-    Scene s;
-    s.sky = vec3f{1.0F};
-    Builder{s}.box({0.0F, 2.5F}, {400.0F, 1.0F, 3.0F}, BLACK);
-    return s;
-}
-
-Scene noWall(f32 /*time*/) {
-    Scene s;
-    s.sky = vec3f{0.01F};
-    Builder{s}.glow({-3.0F, 0.0F}, 1.5F, {6.0F, 5.0F, 4.0F}, 0.25F);
-    return s;
-}
-
-Scene blackWall(f32 time) {
-    Scene s = noWall(time);
-    Builder{s}.wall({0.0F, -5.0F}, {0.0F, 5.0F}, 0.4F, 3.0F, BLACK);
-    return s;
-}
-
-Scene room(f32 /*time*/) {
+Scene room() {
     Scene s;
     s.sky = vec3f{0.02F};
     const Builder b{s};
@@ -156,31 +133,19 @@ Scene room(f32 /*time*/) {
     return s;
 }
 
-Scene crownLamp(f32 /*time*/) {
-    Scene s;
-    s.sky = vec3f{0.04F, 0.05F, 0.08F};
-    const Builder b{s};
-    b.tree({0.0F, 0.5F}, 3.6F, 2.4F);
-    b.tree({-6.5F, 2.0F}, 4.2F, 2.0F, 0.35F);
-    b.tree({6.0F, -1.5F}, 3.0F, 1.7F, 0.15F);
-    b.glow({0.9F, 0.0F}, 1.5F, {7.0F, 4.5F, 2.0F});
-    b.box({-3.0F, -2.5F}, {1.2F, 1.2F, 1.2F}, STONE, 0.5F);
-    return s;
-}
-
-Scene enemies(f32 time) {
+Scene enemies() {
     Scene s;
     s.sky = vec3f{0.03F, 0.03F, 0.05F};
     const Builder b{s};
     RNG rng{40};
     for (const vec2f at : scatter(rng, 40, {-14.0F, -7.0F}, {14.0F, 9.0F}, 1.6F)) {
         b.enemy(at);
-        addWeapon(b, rng, at, time);
+        addWeapon(b, rng, at);
     }
     return s;
 }
 
-Scene projectiles(f32 time) {
+Scene projectiles() {
     Scene s;
     s.sky = vec3f{0.03F, 0.03F, 0.05F};
     const Builder b{s};
@@ -190,9 +155,8 @@ Scene projectiles(f32 time) {
         b.box(at, size, STONE, rng.rngf(0.0F, PI));
     }
     for (const vec2f at : scatter(rng, 14, {-14.0F, -7.0F}, {14.0F, 9.0F}, 2.0F)) {
-        const vec2f speed = direction(rng.rngf(0.0F, 2.0F * PI)) * 8.0F;
         const f32 power = rng.rngf(1.0F, 2.5F);
-        b.glow(at + (speed * time), 1.0F, vec3f{0.35F, 0.7F, 1.0F} * power, rng.rngf(0.12F, 0.25F));
+        b.glow(at, 1.0F, vec3f{0.35F, 0.7F, 1.0F} * power, rng.rngf(0.12F, 0.25F));
     }
     for (const vec2f at : scatter(rng, 6, {-12.0F, -6.0F}, {12.0F, 8.0F}, 4.0F)) {
         const f32 power = rng.rngf(1.5F, 4.0F);
@@ -214,7 +178,7 @@ void addRiver(Scene& s, f32 half_width, vec3f emission) {
     };
 }
 
-Scene lavaRiver(f32 /*time*/) {
+Scene lavaRiver() {
     constexpr f32 HALF_WIDTH = 1.3F;
     Scene s;
     s.sky = vec3f{0.03F};
@@ -237,7 +201,7 @@ void addSun(Scene& s, vec3f dir, vec3f color) {
     s.sun = color;
 }
 
-Scene sunlitWall(f32 /*time*/) {
+Scene sunlitWall() {
     Scene s;
     s.soil.albedo = vec3f{0.7F};
     s.sky = {0.15F, 0.2F, 0.3F};
@@ -249,7 +213,7 @@ Scene sunlitWall(f32 /*time*/) {
     return s;
 }
 
-Scene steepSlope(f32 /*time*/) {
+Scene steepSlope() {
     Scene s;
     s.sky = {0.08F, 0.1F, 0.14F};
     s.soil.albedo = {0.4F, 0.36F, 0.28F};
@@ -267,19 +231,8 @@ Scene steepSlope(f32 /*time*/) {
     return s;
 }
 
-Scene edgeLamp(f32 /*time*/) {
-    Scene s;
-    s.sky = vec3f{0.02F};
-    const Builder b{s};
-    b.glow({14.6F, 0.0F}, 1.2F, {6.0F, 5.0F, 4.0F});
-    b.box({12.0F, 2.5F}, {1.5F, 1.5F, 1.5F}, STONE, 0.3F);
-    b.pillar({11.0F, -2.5F}, 0.4F, 2.5F);
-    b.wall({7.0F, -3.0F}, {7.0F, 3.0F}, 0.4F, 2.0F);
-    return s;
-}
-
 /// A bit of everything.
-Scene yard(f32 /*time*/) {
+Scene yard() {
     Scene s;
     s.sky = {0.08F, 0.1F, 0.15F};
     addSun(s, {0.6F, -0.5F, 0.5F}, {0.8F, 0.6F, 0.4F});
@@ -322,7 +275,7 @@ void addRandomGround(Scene& s, RNG& rng) {
 }
 
 /// Everything at once, but nothing that no game would have.
-Scene randomScene(u64 seed, f32 time) {
+Scene randomScene(u64 seed) {
     RNG rng{seed};
     const auto color = [&](f32 min, f32 max) { return vec3f{rng.rngf(min, max), rng.rngf(min, max), rng.rngf(min, max)}; };
     const auto stone = [&] { return Material{.albedo = color(0.05F, 0.8F)}; };
@@ -385,7 +338,7 @@ Scene randomScene(u64 seed, f32 time) {
         const vec2f at = place();
         b.enemy(at);
         if (rng.maybe()) {
-            addWeapon(b, rng, at, time);
+            addWeapon(b, rng, at);
         }
     }
     for (u64 n = rng.rngu(0, 5); n > 0; --n) {
@@ -419,33 +372,20 @@ Scene randomScene(u64 seed, f32 time) {
 
 struct NamedScene {
     std::string_view name;
-    Scene (*make)(f32 time);
+    Scene (*make)();
 };
 constexpr std::array SCENES{
-    NamedScene{"furnace", furnace},         NamedScene{"glow_sphere", glowSphere},
-    NamedScene{"long_wall", longWall},      NamedScene{"black_wall", blackWall},
-    NamedScene{"no_wall", noWall},          NamedScene{"room", room},
-    NamedScene{"crown_lamp", crownLamp},    NamedScene{"enemies", enemies},
-    NamedScene{"projectiles", projectiles}, NamedScene{"lava_river", lavaRiver},
-    NamedScene{"sunlit_wall", sunlitWall},  NamedScene{"steep_slope", steepSlope},
-    NamedScene{"edge_lamp", edgeLamp},      NamedScene{"yard", yard},
+    NamedScene{"furnace", furnace},        NamedScene{"glow_sphere", glowSphere},  NamedScene{"room", room},
+    NamedScene{"enemies", enemies},        NamedScene{"projectiles", projectiles}, NamedScene{"lava_river", lavaRiver},
+    NamedScene{"sunlit_wall", sunlitWall}, NamedScene{"steep_slope", steepSlope},  NamedScene{"yard", yard},
 };
-constexpr auto NAMES = [] {
-    std::array<std::string_view, SCENES.size()> ret;
-    std::ranges::transform(SCENES, ret.begin(), &NamedScene::name);
-    return ret;
-}();
 }  // namespace
 
-std::span<const std::string_view> sceneNames() {
-    return NAMES;
-}
-
-Expected<Scene> makeScene(std::string_view name, f32 time) {
+Expected<Scene> makeScene(std::string_view name) {
     constexpr std::string_view SEED = "seed";
     Scene ret;
     if (const auto it = std::ranges::find(SCENES, name, &NamedScene::name); it != SCENES.end()) {
-        ret = it->make(time);
+        ret = it->make();
     } else if (name.starts_with(SEED)) {
         u64 seed = 0;
         const char* end = name.data() + name.size();
@@ -453,7 +393,7 @@ Expected<Scene> makeScene(std::string_view name, f32 time) {
         if (error != std::errc{} || ptr != end) {
             return std::unexpected(Result::PARSE_ERROR);
         }
-        ret = randomScene(seed, time);
+        ret = randomScene(seed);
     } else {
         return std::unexpected(Result::NOT_FOUND);
     }

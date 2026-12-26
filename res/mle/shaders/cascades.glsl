@@ -1,8 +1,7 @@
 #ifndef MLE_SHADERS_CASCADES_GLSL
 #define MLE_SHADERS_CASCADES_GLSL
 
-// What all passes of the radiance cascades need. tests/kit/light has the same algorithm in C++, with the same names, and explains it. Tests compare
-// what each pass gives.
+// What all passes of the radiance cascades need. mle/shaders/cascades.h and CascadeMath.h explain how they work.
 #include "mle/shaders/cascades.h"
 #include "mle/shaders/color.glsl"
 #include "mle/shaders/heap.glsl"
@@ -20,7 +19,7 @@ const float FARTHEST = 1000;       // As if there was something where nobody has
 float brightness(vec3 color) { return color.r + color.g + color.b; }
 float pow2(float x) { return x * x; }
 
-// ---- Numbers with 11, 11 and 10 bits, rounded like the CPU does it. What an image makes of others can be different on each card.
+// ---- Numbers with 11, 11 and 10 bits, rounded to the nearest one. What an image makes of others can be different on each card.
 uint packSmall(float v, int bits) {
     v = min(max(v, 0), 65536 - exp2(15 - bits));
     const int exponent = max(int(floatBitsToUint(v) >> 23) - 127, -14);

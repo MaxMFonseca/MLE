@@ -108,10 +108,6 @@ usize charAfter(std::string_view text, usize position) {
     return position;
 }
 
-usize countChars(std::string_view text) {
-    return as<usize>(std::ranges::count_if(text, [](char c) { return !isContinuation(c); }));
-}
-
 /// Between two characters as people see them. These are the rules of Unicode for that, without the ones for scripts that join letters.
 bool isBoundary(std::string_view text, usize position) {
     if (position == 0 || position >= text.size()) {
@@ -272,12 +268,12 @@ Reaction TextEdit::handleKey(const Event& event) {
         case Source::RIGHT:
             return move(collapse ? selectionEnd() : (ctrl ? wordAfter(text_, caret_) : next(text_, caret_)), shift);
         case Source::HOME:
-            return move(ctrl ? 0 : lineStart(caret_), shift);
+            return move(0, shift);
         case Source::END:
-            return move(ctrl ? text_.size() : lineEnd(caret_), shift);
+            return move(text_.size(), shift);
         case Source::UP:
         case Source::DOWN:
-            return ci_.multi_line ? moveLine(source == Source::DOWN, shift) : Reaction::NOTHING;
+            return ci_.multi_line ? Reaction::USED : Reaction::NOTHING;
         case Source::BACKSPACE:
             return ctrl ? erase(wordBefore(text_, caret_), Kind::OTHER) : erase(previous(text_, caret_), Kind::ERASED_BACKWARD);
         case Source::DEL:
@@ -340,7 +336,6 @@ std::string_view TextEdit::selectedText() const {
 void TextEdit::setCaret(usize position, bool select) {
     caret_ = boundaryFrom(text_, position);
     anchor_ = select ? anchor_ : caret_;
-    column_.reset();
     merging_ = false;
 }
 
@@ -353,41 +348,11 @@ void TextEdit::selectWord(usize position) {
     setCaret(endOf(kind, text_, position), true);
 }
 
-usize TextEdit::lineStart(usize position) const {
-    const usize line_break = position == 0 ? std::string::npos : text_.rfind('\n', position - 1);
-    return line_break == std::string::npos ? 0 : line_break + 1;
-}
-
-usize TextEdit::lineEnd(usize position) const {
-    return std::min(text_.find('\n', position), text_.size());
-}
-
 Reaction TextEdit::move(usize to, bool select) {
     const usize caret = caret_;
     const usize anchor = anchor_;
     setCaret(to, select);
     return caret == caret_ && anchor == anchor_ ? Reaction::USED : Reaction::MOVED;
-}
-
-Reaction TextEdit::moveLine(bool down, bool select) {
-    const usize start = lineStart(caret_);
-    const usize end = lineEnd(caret_);
-    usize column = column_.value_or(0);
-    for (usize i = start; !column_ && i < caret_; i = next(text_, i)) {
-        ++column;
-    }
-
-    usize to = down ? text_.size() : 0;  // From the last line to the end of the text, and from the first one to its start.
-    if (down ? end < text_.size() : start > 0) {
-        to = down ? end + 1 : lineStart(start - 1);
-        const usize to_end = lineEnd(to);
-        for (usize i = 0; i < column && to < to_end; ++i) {
-            to = next(text_, to);
-        }
-    }
-    const Reaction reaction = move(to, select);
-    column_ = column;
-    return reaction;
 }
 
 Reaction TextEdit::erase(usize to, Kind kind) {
@@ -418,7 +383,7 @@ std::u32string TextEdit::filter(std::string_view text) const {
         }
         const bool line_break = c == '\n';
         const bool control = c < ' ' || (c >= 0x7F && c < 0xA0) || c == 0xFEFF;  // The last one is the mark at the start of a file.
-        if (line_break || (!control && (!ci_.accepts || ci_.accepts(c)))) {
+        if (line_break || !control) {
             ret += c;
         }
     }
@@ -426,15 +391,7 @@ std::u32string TextEdit::filter(std::string_view text) const {
 }
 
 bool TextEdit::write(std::string_view text, Kind kind) {
-    std::string added = toUtf8(filter(text));
-    const usize kept = countChars(text_) - countChars(selectedText());
-    if (const usize room = ci_.max_chars - std::min(kept, ci_.max_chars); countChars(added) > room) {
-        usize end = 0;
-        for (usize i = 0; i < room; ++i) {
-            end = charAfter(added, end);
-        }
-        added.resize(boundaryUpTo(added, end));
-    }
+    const std::string added = toUtf8(filter(text));
     if (added.empty()) {
         return false;
     }
@@ -447,7 +404,6 @@ void TextEdit::replace(usize begin, usize end, std::string_view text, Kind kind)
     text_.replace(begin, end - begin, text);
     caret_ = boundaryFrom(text_, begin + text.size());
     anchor_ = caret_;
-    column_.reset();
 
     steps_.resize(done_);
     if (!merge(step)) {

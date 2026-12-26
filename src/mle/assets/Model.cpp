@@ -1,10 +1,8 @@
 #include "Model.h"
 
 #include <algorithm>
-#include <iterator>
 
 #include "Assets.h"
-#include "mle/cook/Names.h"
 
 namespace mle {
 const cook::SkeletonInfo* Model::skeleton() const {
@@ -15,17 +13,6 @@ const cook::SkeletonInfo* Model::skeleton() const {
 const cook::MeshInfo::Socket* Model::socket(std::string_view name) const {
     const auto it = std::ranges::find(info().sockets, name, &cook::MeshInfo::Socket::name);
     return it != info().sockets.end() ? &*it : nullptr;
-}
-
-std::expected<u32, std::string> Model::findMaterial(std::string_view name) const {
-    for (const u32 number : materialNumbers()) {
-        if (front_->file.parts()[number].name == name) {
-            return number;
-        }
-    }
-    std::vector<std::string> names;
-    std::ranges::transform(materialNumbers(), std::back_inserter(names), [this](u32 number) { return front_->file.parts()[number].name; });
-    return std::unexpected(cook::thereIsNo("material", name, names));
 }
 
 std::vector<u32> Model::materialNumbers() const {
@@ -71,7 +58,6 @@ void Model::show() {
         bytes_ = on_card_.back()->copy;
         inverse_bind_ = joints->data(*bytes_).inverse_bind;
         geometry_.skin = place.address() + offsets.skin;
-        geometry_.joints = on_card_.back()->place.address();
     }
 }
 }  // namespace mle

@@ -38,7 +38,7 @@ const f32 BORDER = 8;         // It fades out that far from the border of the pi
 const u32 MOST_OUTSIDE = 32;  // Lights in that list
 
 // ---- Lights that a ray stores
-const u32 SLOTS = 4;           // It can tell that many apart, see slotOf().
+const u32 SLOTS = 4;           // It can tell that many apart: below the horizontal, low, higher, and near.
 const f32 LOW_LIGHT = 0.15f;   // Tangent of the angle above the horizontal where the slot of low lights ends
 const f32 NEAR_LIGHT = 0.75f;  // Distances of the probes after the end of the last cascade where the slot of near lights ends
 const f32 LIGHT_SIZE = 0.15f;  // Half of it in world units, when something hides a light
@@ -46,7 +46,7 @@ const f32 LIGHT_SIZE = 0.15f;  // Half of it in world units, when something hide
 // ---- From probe to probe, and to the pixels
 const f32 LEAST_WEIGHT = 0.063f;  // Of one of the four probes around a place. Those with less are left out.
 const f32 WEIGHT_SLOPE = 30;      // They lose it slowly: it is multiplied with this times what is above the least one, up to 1.
-const f32 IN_FRONT = 2;           // Probes in front of a surface lose weight, those behind it much more, see planeWeight().
+const f32 IN_FRONT = 2;           // Probes in front of a surface lose weight, those behind it much more.
 const f32 BEHIND = 8;
 const f32 OFF_PLANE = 20;   // The same between a probe and a pixel, for each world unit
 const f32 LONELY = 0.01f;   // A pixel reads 16 probes when its four have less weight together.

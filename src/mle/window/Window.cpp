@@ -64,15 +64,6 @@ const Window::Display& findDisplay(std::span<const Window::Display> displays, st
     return primary == displays.end() ? displays.front() : *primary;
 }
 
-SdlHnd<SDL_Surface> toSurface(std::span<const u8> pixels, vec2i size) {
-    if (size.x <= 0 || size.y <= 0 || pixels.size() != as<usize>(size.x) * as<usize>(size.y) * 4) {
-        MLE_E("{} bytes are no picture of {}x{} pixels with 4 bytes each", pixels.size(), size.x, size.y);
-        return nullptr;
-    }
-    // SDL only reads them.
-    return SdlHnd<SDL_Surface>{SDL_CreateSurfaceFrom(size.x, size.y, SDL_PIXELFORMAT_RGBA32, const_cast<u8*>(pixels.data()), size.x * 4)};
-}
-
 bool usesDriver(std::string_view name) {
     return name == SDL_GetCurrentVideoDriver();
 }
@@ -606,24 +597,6 @@ std::optional<i32> Window::updateTrial(f32 dt) {
     return as<i32>(std::ceil(trial_->seconds));
 }
 
-void Window::setTitle(const std::string& title) {
-    MLE_ASSERT_THREAD(MAIN);
-    SDL_SetWindowTitle(window_, title.c_str());
-}
-
-Result Window::setIcon(std::span<const u8> pixels, vec2i size) {
-    MLE_ASSERT_THREAD(MAIN);
-    const auto surface = toSurface(pixels, size);
-    if (!surface) {
-        return Result::INVALID_ARGUMENT;
-    }
-    if (!SDL_SetWindowIcon(window_, surface.get())) {
-        MLE_W("The window gets no icon: {}", SDL_GetError());
-        return Result::UNSUPPORTED;
-    }
-    return Result::OK;
-}
-
 void Window::setCursorMode(CursorMode mode) {
     MLE_ASSERT_THREAD(MAIN);
     cursor_mode_ = mode;
@@ -640,45 +613,6 @@ void Window::hideCursor(bool is_hidden) {
     if (is_hidden != std::exchange(is_cursor_hidden_, is_hidden)) {
         setCursorMode(cursor_mode_);
     }
-}
-
-void Window::setCursor(CursorShape shape) {
-    MLE_ASSERT_THREAD(MAIN);
-    constexpr std::array SHAPES = {
-        SDL_SYSTEM_CURSOR_DEFAULT,     SDL_SYSTEM_CURSOR_TEXT,      SDL_SYSTEM_CURSOR_POINTER,     SDL_SYSTEM_CURSOR_CROSSHAIR,
-        SDL_SYSTEM_CURSOR_MOVE,        SDL_SYSTEM_CURSOR_EW_RESIZE, SDL_SYSTEM_CURSOR_NS_RESIZE,   SDL_SYSTEM_CURSOR_NWSE_RESIZE,
-        SDL_SYSTEM_CURSOR_NESW_RESIZE, SDL_SYSTEM_CURSOR_PROGRESS,  SDL_SYSTEM_CURSOR_NOT_ALLOWED,
-    };
-    static_assert(SHAPES.size() == as<usize>(CursorShape::COUNT));
-    const auto i = as<usize>(shape);
-    if (!system_cursors_.at(i)) {
-        system_cursors_.at(i) = SDL_CreateSystemCursor(SHAPES.at(i));
-    }
-    SDL_SetCursor(system_cursors_.at(i));
-}
-
-Result Window::setCursor(std::span<const u8> pixels, vec2i size, vec2i hot_spot) {
-    MLE_ASSERT_THREAD(MAIN);
-    const auto surface = toSurface(pixels, size);
-    if (!surface) {
-        return Result::INVALID_ARGUMENT;
-    }
-    // SDL counts in units here, and shows the picture itself where they are larger than a pixel.
-    const f32 density = state_.pixel_density;
-    const vec2i units = glm::ceil(vec2f{size} / density);
-    const vec2i hot = glm::floor(vec2f{hot_spot} / density);  // The other way, so it stays inside.
-    const SdlHnd<SDL_Surface> base{SDL_ScaleSurface(surface.get(), units.x, units.y, SDL_SCALEMODE_LINEAR)};
-    if (base && units != size) {
-        SDL_AddSurfaceAlternateImage(base.get(), surface.get());
-    }
-    SDL_Cursor* cursor = SDL_CreateColorCursor(base.get(), hot.x, hot.y);
-    if (!cursor || !SDL_SetCursor(cursor)) {
-        MLE_W("The system refuses the cursor of the game: {}", SDL_GetError());
-        SDL_DestroyCursor(cursor);
-        return Result::UNSUPPORTED;
-    }
-    SDL_DestroyCursor(std::exchange(own_cursor_, cursor));
-    return Result::OK;
 }
 
 void Window::startText(const Rectf& area) {
