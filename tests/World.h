@@ -44,7 +44,8 @@ struct World {
 
     std::string version = "1.4";  // Of the game
     std::vector<Files::Layer> layers{{.name = "game", .path = dir / "game", .watched = true}};
-    std::vector<Path> mod_folders;  // More than the one of the player
+    std::vector<Path> mod_folders;       // More than the one of the player
+    std::vector<std::string> mod_files;  // That every mod may have
 
     std::unique_ptr<Core> core;
     std::unique_ptr<Lua> lua;
@@ -80,8 +81,13 @@ struct World {
         args.insert(args.begin(), "game");
         std::vector<char*> argv;
         std::ranges::transform(args, std::back_inserter(argv), [](auto& arg) { return arg.data(); });
-        core = std::make_unique<Core>(Core::CI{
-            .argc = as<int>(argv.size()), .argv = argv.data(), .user_dir = dir / "user", .version = version, .layers = layers, .mod_folders = mod_folders});
+        core = std::make_unique<Core>(Core::CI{.argc = as<int>(argv.size()),
+                                               .argv = argv.data(),
+                                               .user_dir = dir / "user",
+                                               .version = version,
+                                               .layers = layers,
+                                               .mod_folders = mod_folders,
+                                               .mod_files = mod_files});
         lua = std::make_unique<Lua>();
         lua->init();
     }

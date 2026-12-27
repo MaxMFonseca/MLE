@@ -42,7 +42,8 @@ class Mods final {
     struct CreateInfo {
         std::vector<Path> folders{};  ///< With mods in them. The first one that has a mod wins, so put the player's own folder in front.
         std::string game_version{};
-        Path marker{};  ///< This file is there from a start with mods until startHasWorked().
+        Path marker{};                         ///< This file is there from a start with mods until startHasWorked().
+        std::vector<std::string> mod_files{};  ///< See Core::CreateInfo::mod_files.
     };
     using CI = CreateInfo;
 
@@ -52,7 +53,7 @@ class Mods final {
     /// For Files: every mod of this run, the lowest first.
     [[nodiscard]] const std::vector<Files::Layer>& layers() const { return layers_; }
     /// Looks for files with these names that look like a mistake: changes of files that do not exist, and in mods also files that replace
-    /// nothing and are not marked as new, and files that hide those of another mod.
+    /// nothing and are not marked as new, and files that hide those of another mod. CreateInfo::mod_files may do both.
     void check(std::span<const std::string> names);
 
     /// The list for the menu, the lowest first, as the next start will use it. setOn() and move() replace it, so do not call them in a loop over it.
@@ -105,6 +106,7 @@ class Mods final {
     CVar<std::string> list_{"mods.list", "", "The mods from the lowest to the highest. One with a - is off", {.saved = true}};
     CVar<bool> enabled_{"mods.enabled", true, "Whether the next start uses mods", {.saved = true}};
     std::string game_version_;
+    std::vector<std::string> mod_files_;
     std::vector<Mod> mods_;
     std::vector<Files::Layer> layers_;
     std::string used_;

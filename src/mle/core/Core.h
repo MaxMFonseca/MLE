@@ -31,6 +31,8 @@ class Core final {
         std::vector<Files::Layer> layers{};  ///< More layers than those in the layers.txt next to the program, above them. For tests.
         bool safe_start = true;              ///< When the last start with mods has not worked, this one has none. For players, who cannot look for the reason.
         std::vector<Path> mod_folders{};     ///< More folders with mods than the one of the player, for example of the Steam Workshop.
+        /// Files that every mod may have in its root, each its own, because the game reads all of them: "control.lua". None of them replaces another.
+        std::vector<std::string> mod_files{};
     };
     using CI = CreateInfo;
 

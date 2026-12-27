@@ -9,7 +9,10 @@
 namespace mle {
 namespace {
 Mods::CI modsOf(const Core::CI& ci) {
-    Mods::CI ret{.folders = {Paths::i().mods()}, .game_version = ci.version, .marker = ci.safe_start ? Paths::i().user() / Words::RUNNING_MOD_FILE : Path{}};
+    Mods::CI ret{.folders = {Paths::i().mods()},
+                 .game_version = ci.version,
+                 .marker = ci.safe_start ? Paths::i().user() / Words::RUNNING_MOD_FILE : Path{},
+                 .mod_files = ci.mod_files};
     std::ranges::copy(ci.mod_folders, std::back_inserter(ret.folders));
     return ret;
 }

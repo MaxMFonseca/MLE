@@ -373,6 +373,59 @@ TEST(Mods, ForAnotherVersionOfTheGame) {
     EXPECT_EQ(problems("", "id = bob\ngame = 1.3\n"), "");
 }
 
+/// A game may read files with these names from every mod. Then they are no new files, and none of them replaces another.
+TEST(Mods, WithAFileThatEveryModMayHave) {
+    World w;
+    w.mod("bob", "control.lua", "");
+    w.start();
+    EXPECT_EQ(w.problems(), "mods/bob/control.lua: there is no file \"control.lua\". A new file needs the id of the mod in its name, like bob_control.lua\n");
+    w.mod_files = {"data.lua", "control.lua"};
+    w.start();
+    EXPECT_EQ(w.problems(), "");
+    w.mod("bob", "control.lua", "return 1\n");
+    w.update();
+    EXPECT_EQ(w.problems(), "") << "Nor when it changes while the game runs";
+}
+
+TEST(Mods, WithTheSameFileThatEveryModMayHave) {
+    World w;
+    w.write("game/data.lua", "");
+    w.mod("a", "data.lua", "");
+    w.mod("b", "data.lua", "");
+    w.start();
+    EXPECT_EQ(w.problems(), "mods/a/data.lua is not used, because mods/b/data.lua lies above it\n");
+    w.mod_files = {"data.lua"};
+    w.start();
+    EXPECT_EQ(w.problems(), "");
+}
+
+TEST(Mods, ForAnotherVersionWithAFileThatEveryModMayHave) {
+    World w;
+    w.write("game/data.lua", "");
+    w.write("user/mods/bob/mod.txt", "id = bob\ngame = 1.3\n");
+    w.mod("bob", "data.lua", "");
+    w.start();
+    EXPECT_EQ(w.problems(), "mods/bob/data.lua replaces a file and was made for version 1.3 of the game, but this is 1.4\n");
+    w.mod_files = {"data.lua"};
+    w.start();
+    EXPECT_EQ(w.problems(), "");
+}
+
+/// Only exactly these names count, and only in the root of the mod.
+TEST(Mods, WithNearlyAFileThatEveryModMayHave) {
+    for (const std::string name : {"contol.lua", "Control.lua", "weapons/control.lua", "bow.lua"}) {
+        World w;
+        w.write("game/weapons/bow.lua", "Data.weapon.bow = {}\n");
+        w.mod("bob", name, "");
+        w.start();
+        const auto problems = w.problems();
+        EXPECT_TRUE(problems.contains(fmt::format("there is no file \"{}\"", name))) << problems;
+        w.mod_files = {"control.lua"};
+        w.start();
+        EXPECT_EQ(w.problems(), problems);
+    }
+}
+
 /// bob changes alice when she is there, and does not need her.
 TEST(Mods, FilesForAModThatIsNotThere) {
     World w;

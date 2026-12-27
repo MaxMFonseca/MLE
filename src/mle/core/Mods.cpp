@@ -164,6 +164,7 @@ std::string problemWith(const Mod* needed, std::string_view id, std::string_view
 void Mods::init(const CI& ci) {
     game_version_ = ci.game_version;
     marker_ = ci.marker;
+    mod_files_ = ci.mod_files;
     std::ranges::for_each(ci.folders, [this](const Path& folder) { findIn(folder, mods_.size(), true); });
 
     std::error_code ec;
@@ -394,6 +395,9 @@ std::string Mods::checkFile(std::span<const Files::File> files, usize i, const K
     }
     if (const auto owner = ownerOf(file.name); !owner.empty()) {
         return Files::i().has(owner) ? std::string{} : fmt::format("{}: {}", file.label, Files::i().whyMissing(owner));
+    }
+    if (std::ranges::contains(mod_files_, file.name)) {
+        return {};  // The game reads that of every mod.
     }
     return files.size() > 1 ? checkReplacement(files, i, *mod) : checkNewFile(file, *mod, known, is_first);
 }
