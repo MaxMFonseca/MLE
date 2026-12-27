@@ -61,6 +61,8 @@ TEST_F(LampShadowsTest, OnlySidesInWhichSomethingMovesAreDrawnAgain) {
     EXPECT_EQ(draws(), 0U);
     EXPECT_EQ(wrongNow(), 0.0F);
 
+    scene_.models[1].flash = Color::WHITE;
+    EXPECT_EQ(draws(), 0U) << "Its shadow stays the same when somebody is hit.";
     std::swap(scene_.models[1], scene_.models[2]);
     EXPECT_EQ(draws(), 0U) << "Their order says nothing.";
     scene_.models.erase(scene_.models.begin() + 1);

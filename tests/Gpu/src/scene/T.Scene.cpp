@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <numbers>
 #include <string>
@@ -287,6 +288,109 @@ TEST_F(SceneTest, EachThingHasItsOwnColors) {
     tell();
     settle();
     EXPECT_TRUE(near(vec3f{shoot({320, 180}).at("albedo", pixelOf({-5, 0, 0}))}, {0, 1, 0}, STEP));
+}
+
+// Alpha is the strength of a flash. Without any, or when it is no number, it is as if there was no flash.
+TEST_F(SceneTest, AFlashWithoutStrengthIsNone) {
+    addBoxes(5, 20);
+    std::ignore = shoot({320, 180});  // After this one everything stands.
+    const auto should = shoot({320, 180});
+    const f32 nan = std::numeric_limits<f32>::quiet_NaN();
+    const f32 endless = std::numeric_limits<f32>::infinity();
+    for (const f32 strength : {0.0F, -1.0F, nan, endless, -endless}) {
+        for (auto& one : scene_.models) {
+            one.flash = Color{1.0F, 0.0F, 0.0F, strength};
+        }
+        const auto is = shoot({320, 180});
+        for (const auto* const image : {"albedo", "normal", "emission", "extra", "lit", "seen"}) {
+            EXPECT_TRUE(is.images.at(image) == should.images.at(image)) << image << " with " << strength;
+        }
+    }
+    for (auto& one : scene_.models) {
+        one.flash = Color{nan, 1.0F, endless, 1.0F};
+    }
+    EXPECT_TRUE(near(vec3f{shoot({320, 180}).at("albedo", pixelOf({0, 0, 0}))}, {0, 1, 0}));
+}
+
+// It gives light of its own, or a white flash would be dark grey at night.
+TEST_F(SceneTest, AFlashIsAColorAndItsLight) {
+    addLook({.albedo = {0.02F, 0.01F, 0.03F}});
+    addLook({.albedo = {0.9F, 0.8F, 0.7F}, .emission = {0.25F, 0.5F, 1.0F}, .metal = 0.5F});
+    box({-3, 0, 1}, {1, 1, 1}, 0);
+    box({3, 0, 1}, {1, 1, 1}, 1);
+    const Color gold{255U, 200U, 60U};
+    const vec3f color{gold.toLinear()};
+    const auto flash = [&](f32 strength) {
+        for (auto& one : scene_.models) {
+            one.flash = gold.withA(strength);
+        }
+        return shoot({320, 180});
+    };
+    constexpr f32 STEP = 1.01F / 255.0F;
+    const auto before = flash(0.0F);
+    const auto full = flash(1.0F);
+    const auto half = flash(0.5F);
+    const std::array places{pixelOf({-3, 0, 2}), pixelOf({3, 0, 2})};
+    const f32 light = full.at("emission", places[0]).r / color.r;
+    EXPECT_GT(light, 1.0F) << "Brighter than white paper in the sun";
+    for (usize i = 0; i < places.size(); ++i) {
+        const auto at = [&](const SceneShot& shot, const char* image) { return vec3f{shot.at(image, places[i])}; };
+        EXPECT_TRUE(near(at(full, "albedo"), vec3f{gold}, STEP)) << i;
+        EXPECT_TRUE(near(at(full, "emission"), color * light, 0.02F)) << i;
+        EXPECT_TRUE(near(at(half, "albedo"), vec3f{Color{glm::mix(looks_[i].albedo, color, 0.5F)}.toSRGB()}, STEP)) << i << ": the middle of linear colors";
+        EXPECT_TRUE(near(at(half, "emission"), glm::mix(looks_[i].emission, color * light, 0.5F), 0.02F)) << i;
+        EXPECT_EQ(at(full, "normal"), at(before, "normal")) << i;
+        EXPECT_EQ(full.at("extra", places[i]).x, before.at("extra", places[i]).x) << i << ": metal";
+    }
+    // What glows itself gives its surroundings half as much light at half the strength, and nothing of the flash.
+    const auto given = [&](const SceneShot& shot) { return glm::dot(vec3f{shot.at("emission", places[1])}, vec3f{1.0F}) * shot.at("extra", places[1]).y; };
+    EXPECT_NEAR(given(half), 0.5F * given(before), 0.02F);
+    EXPECT_EQ(given(full), 0.0F);
+}
+
+// Ten slimes of which one is hit are still one draw.
+TEST_F(SceneTest, EachThingHasItsOwnFlash) {
+    addLook({.albedo = {0.5F, 0.1F, 0.1F}});
+    for (u32 i = 0; i < 10; ++i) {
+        box({(1.5F * as<f32>(i)) - 6.75F, 0, 1}, {0.5F, 0.5F, 1}, 0);
+    }
+    scene_.models[4].flash = Color::WHITE;
+    const auto shot = shoot({320, 180});
+    EXPECT_EQ(renderer_.batches_.size(), 2) << "One for the picture and one for the shadow";
+    for (u32 i = 0; i < 10; ++i) {
+        const bool is_white = near(vec3f{shot.at("albedo", pixelOf({(1.5F * as<f32>(i)) - 6.75F, 0, 2}))}, {1, 1, 1});
+        EXPECT_EQ(is_white, i == 4) << i;
+    }
+}
+
+TEST_F(SceneTest, WhatSomebodyHoldsDoesNotFlashWithHim) {
+    addLook({.albedo = {0.5F, 0.1F, 0.1F}});
+    box({-3, 0, 1}, {1, 1, 1}, 0);
+    scene_.models.push_back({.model = boxes_[0], .place = cook::Transform{.position = {4, 0, 0}}, .held_by = 0});
+    scene_.models[0].flash = Color::WHITE;
+    const auto shot = shoot({320, 180});
+    EXPECT_TRUE(near(vec3f{shot.at("albedo", pixelOf({-3, 0, 2}))}, {1, 1, 1}));
+    EXPECT_FALSE(near(vec3f{shot.at("albedo", pixelOf({1, 0, 2}))}, {1, 1, 1}, 0.2F));
+}
+
+// Everybody sees who is hit in the night, but it is no lamp: a light around it for a few pictures would flicker.
+TEST_F(SceneTest, AFlashAtNightLightsNothingElse) {
+    indirect("MEDIUM");
+    addLook({.albedo = {1, 1, 1}});
+    addLook({.albedo = {0.02F, 0.01F, 0.03F}});
+    box({0, 0, -1}, {100, 100, 1}, 0, glm::identity<quat>(), true);
+    box({0, 0, 1}, {1, 1, 1}, 1);
+    scene_.day = {.sun_power = 0.0F, .sky_power = 0.0F, .ground_power = 0.0F};
+    for (const f32 strength : {1.0F, 0.75F, 0.5F, 0.25F}) {
+        scene_.models[1].flash = Color::WHITE.withA(strength);
+        const auto shot = shoot({320, 180});
+        EXPECT_GT(shot.at("seen", pixelOf({0, 0, 2})).g, strength) << strength;
+        f32 most = 0.0F;
+        for (const vec3f place : {vec3f{1.3F, 0, 0}, vec3f{-1.3F, 0, 0}, vec3f{0, -1.3F, 0}, vec3f{2.5F, 0, 0}}) {
+            most = std::max(most, shot.at("seen", pixelOf(place)).g);
+        }
+        EXPECT_LT(most, 0.001F) << strength;
+    }
 }
 
 // The shadow of a leaf has holes, and something that nobody sees throws one.

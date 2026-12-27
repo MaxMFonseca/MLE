@@ -82,6 +82,22 @@ layout(location = 6) flat in float mle_in_opacity;
 layout(location = 7) flat in float mle_in_glow;
 layout(location = 8) flat in float mle_in_moves;
 layout(location = 9) in vec3 mle_in_before;
+layout(location = 10) flat in uint mle_in_flash;
+
+const float FLASH_LIGHT = 2;  // Of a flash with its full strength, see SceneModel::flash
+
+// After the surface of a game, so that this flashes too. Holes stay holes, and what is see-through stays see-through.
+void addFlash(inout Surface s) {
+    const vec4 flash = unpackUnorm4x8(mle_in_flash);
+    if (flash.a > 0) {
+        const vec3 color = fromSrgb(flash.rgb);
+        const vec3 own = s.emission * (1 - flash.a);
+        s.albedo = mix(s.albedo, color, flash.a);
+        s.emission = own + color * FLASH_LIGHT * flash.a;
+        // Only its own light is for its surroundings. Otherwise each hit would light the ground around it for a few pictures, and that flickers.
+        s.glow *= dot(own, vec3(1)) / max(dot(s.emission, vec3(1)), 1e-6);
+    }
+}
 
 // Light and fog, times alpha
 vec4 seeThrough(Surface s, float alpha) {
@@ -112,6 +128,7 @@ void main() {
     Surface s = Surface(base.rgb, mix(1, orm.r, m.occlusion_strength), n * side, m.roughness * orm.g, emission, 1, m.metallic * orm.b, mle_in_occluder);
     float alpha = base.a;
     surface(SurfaceInput(mle_in_pos, mle_in_uv, mle_in_color, smooth_normal * side), s, alpha);
+    addFlash(s);
     if (ALPHA == ALPHA_MASK && alpha < m.cutoff) {
         discard;
         return;

@@ -16,6 +16,7 @@ layout(location = 6) flat out float opacity;
 layout(location = 7) flat out float glow;
 layout(location = 8) flat out float moves;
 layout(location = 9) out vec3 before;  // Where it was in the last picture
+layout(location = 10) flat out uint flash;
 out float gl_ClipDistance[1];
 // The front of a see-through thing is drawn twice, and has to be at the same place.
 invariant gl_Position;
@@ -71,4 +72,5 @@ void main() {
     opacity = thing.opacity;
     glow = thing.glow;
     moves = thing.moves;
+    flash = thing.flash;
 }

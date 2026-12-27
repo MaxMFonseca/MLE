@@ -201,6 +201,33 @@ TEST_F(SceneTaaTest, NothingOldStays) {
     EXPECT_LT(after([&] { scene_.camera = gameCamera({40, 10, 0}); }), 3.0F);
 }
 
+// It only takes a tenth of a second, so the first picture has to show it, and the first one after it has a normal body again. Only its edge, which is one
+// pixel wide, may take a few pictures, like after every change of light.
+TEST_F(SceneTaaTest, AFlashIsThereAtOnceAndGoneAtOnce) {
+    constexpr vec2u SIZE{320, 180};
+    indirect("MEDIUM");
+    addLook({.albedo = {0.3F, 0.3F, 0.3F}});
+    addLook({.albedo = {0.05F, 0.02F, 0.08F}});
+    box({0, 0, -1}, {100, 100, 1}, 0, glm::identity<quat>(), true);
+    box({0, 0, 1}, {1, 1, 1}, 1);
+    // How much is wrong in the first picture after a change
+    const auto after = [&](const Color& flash) {
+        for (u32 i = 0; i < 16; ++i) {
+            std::ignore = next(SIZE);
+        }
+        scene_.models[1].flash = flash;
+        const auto is = next(SIZE);
+        const auto should = sharp(SIZE);
+        const vec2u body = pixelOf({0, 0, 2});
+        EXPECT_EQ(is.at("seen", body).g > 1.0F, flash.a > 0.0F);
+        EXPECT_TRUE(near(vec3f{is.at("seen", body)}, vec3f{should.at("seen", body)}, 0.02F * std::max(1.0F, should.at("seen", body).g)));
+        return wrong(is, should, "seen", 0.1F);
+    };
+    const f32 without = after(Color::WHITE.withA(0.0F));  // Smooth edges
+    EXPECT_LT(after(Color::WHITE), without + 2.0F) << without;
+    EXPECT_LT(after(Color::WHITE.withA(0.0F)), without + 2.0F) << without;
+}
+
 TEST_F(SceneTaaTest, AnySizeAndTimeIsFine) {
     addBoxes(4, 20);
     indirect("ULTRA");

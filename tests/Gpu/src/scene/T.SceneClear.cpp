@@ -280,6 +280,65 @@ void surface(SurfaceInput i, inout Surface s, inout float alpha) {
     EXPECT_NE(log.text().find("broken.frag"), std::string::npos) << log.text();
 }
 
+// Holes stay holes, and what is see-through stays see-through.
+TEST_F(SceneClearTest, AFlashLeavesTheAlphaAlone) {
+    night();
+    put(glowing("floor.glb", {0, 0, 1}, 1.0F), {0, 0, 0}, 20.0F);
+    auto leaf = squares({{.middle = {0, 0, 0}, .right = {1, 0, 0}, .down = {0, -1, 0}}},
+                        R"("name":"Leaf","alphaMode":"MASK","pbrMetallicRoughness":{"baseColorTexture":{"index":0}})");
+    std::vector<vec4u8> pixels;
+    pixels.reserve(usize{64} * 64);
+    for (u32 i = 0; i < 64 * 64; ++i) {
+        pixels.emplace_back(255, 255, 255, i % 64 < 32 ? 255 : 0);
+    }
+    leaf.addPicture(png({64, 64}, pixels));
+    put(model("leaf.glb", leaf), {0, 0, 2});
+    scene_.models.back().flash = Color::WHITE;
+    const auto holes = shoot({320, 180});
+    const f32 light = seen(holes, {-1.5F, 0, 2}).g;
+    EXPECT_GT(light, 1.0F);
+    EXPECT_TRUE(near(seen(holes, {-1.5F, 0, 2}), vec3f{light}, 0.02F));
+    EXPECT_TRUE(near(seen(holes, {1.5F, 0, 2}), {0, 0, 1}, 0.002F)) << "Through the hole";
+
+    scene_.models.resize(1);
+    put(glowing("red.glb", {1, 0, 0}, 0.25F), {0, 0, 2});
+    scene_.models.back().flash = Color::WHITE;
+    EXPECT_TRUE(near(seen(shoot({320, 180}), {0, 0, 2}), glm::mix(vec3f{0, 0, 1}, vec3f{light}, 0.25F), 0.02F)) << "A material with alpha";
+    scene_.models.resize(1);
+    put(glowing("solid.glb", {1, 0, 0}, 1.0F), {0, 0, 2});
+    scene_.models.back().flash = Color::WHITE;
+    scene_.models.back().opacity = 0.5F;
+    EXPECT_TRUE(near(seen(shoot({320, 180}), {0, 0, 2}), glm::mix(vec3f{0, 0, 1}, vec3f{light}, 0.5F), 0.02F)) << "The preview of a building";
+}
+
+TEST_F(SceneClearTest, OwnSurfacesFlashToo) {
+    night();
+    files_.write("surfaces/slime.frag", R"(#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mle/surface.glsl"
+void surface(SurfaceInput i, inout Surface s, inout float alpha) {
+    s.albedo = vec3(0, 0.5, 0);
+    s.emission = vec3(0, 0.25, 0);
+})");
+    files_.write("surfaces/slime.lua", R"(return { shader = "surfaces/slime.frag" })");
+    files_.write("materials/slime.lua", R"(return { surface = "surfaces/slime" })");
+    Sources sources{.files = {{"pane.glb", squares({{.middle = {0, 0, 0}, .right = {1, 0, 0}, .down = {0, -1, 0}}}, R"("name":"Look")").bytes()}}};
+    sources.write("pane.glb.lua", R"(return { materials = { Look = "materials/slime" } })");
+    write("pane.glb", sources);
+    tell();
+    put(Assets::i().model("pane.glb"), {-4, 0, 0});
+    put(Assets::i().model("pane.glb"), {4, 0, 0});
+    settle();
+    std::ignore = shoot({320, 180});  // Its shader is wanted now.
+    ASSERT_EQ(renderer_.others_.size(), 1);
+    ASSERT_EQ(renderer_.others_.begin()->second.solid[0][0].waitReady(), Result::OK);
+    scene_.models[1].flash = Color::WHITE;
+    const auto shot = shoot({320, 180});
+    EXPECT_TRUE(near(seen(shot, {-4, 0, 0}), {0, 0.25F, 0}, 0.01F));
+    EXPECT_TRUE(near(vec3f{shot.at("albedo", pixelOf({4, 0, 0}))}, {1, 1, 1}));
+    EXPECT_GT(seen(shot, {4, 0, 0}).r, 1.0F);
+}
+
 // The shadow has the holes that a surface makes.
 TEST_F(SceneClearTest, HolesOfOwnSurfacesAreInTheShadowToo) {
     addLook({.albedo = {1, 1, 1}});

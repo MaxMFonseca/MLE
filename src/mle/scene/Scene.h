@@ -55,6 +55,9 @@ struct SceneModel {
     /// Only for what is see-through: a lower one is drawn first, no matter how far away it is. So water with -1 is below all smoke. Particles have 0.
     i32 order = 0;
     std::array<Color, 4> colors{WHITE, WHITE, WHITE, WHITE};  ///< For materials with thing_color. Their alpha does not count.
+    /// All of it turns into this color, with light of its own, so it is as bright at night: white for somebody who is hit. The alpha says how far, from 0 to 1.
+    /// It works with every material. The game lets it fade. What it holds has a flash of its own.
+    Color flash{1.0F, 1.0F, 1.0F, 0.0F};
 
     static constexpr Color WHITE{1.0F, 1.0F, 1.0F};
 };
@@ -189,6 +192,7 @@ class Scene final : public GamePass {
         bool only_shadow = false;
         bool moves = true;
         std::array<u32, 4> colors{};
+        u32 flash = 0;
         f32 opacity = 1.0F;
         i32 order = 0;
         u64 contents = LampShadows::ALWAYS;  // See contentsOf(). Only when a lamp with a shadow is near

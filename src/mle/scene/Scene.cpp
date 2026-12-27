@@ -28,6 +28,10 @@ u32 packColor(const Color& color) {
     const vec4u c{glm::round(glm::clamp(vec4f{color}, 0.0F, 1.0F) * 255.0F)};
     return c.r | (c.g << 8U) | (c.b << 16U) | (c.a << 24U);
 }
+/// What is not finite counts as 0.
+u32 packFlash(const vec4f& flash) {
+    return packColor(Color{glm::mix(flash, vec4f{0.0F}, glm::isnan(flash) || glm::isinf(flash))});
+}
 /// So far below the surface of a mirror things are still drawn, or there would be a line between them and their image. What is not higher than that above it
 /// is not drawn at all, like the water itself.
 constexpr f32 WATER_LINE = 0.02F;
@@ -199,6 +203,7 @@ void Scene::collect(const SceneView& scene, f32 alpha, f32 last) {
                     .opacity = std::isfinite(one.opacity) ? std::clamp(one.opacity, 0.0F, 1.0F) : 1.0F,
                     .order = one.order};
         std::ranges::transform(one.colors, thing.colors.begin(), packColor);
+        thing.flash = packFlash(one.flash);
         if (one.held_by < holders_.size()) {
             thing.to_world = inHand(one.held_by, one.joint) * thing.to_world;
             thing.last_to_world = wasInHand(one.held_by, one.joint) * thing.last_to_world;
@@ -353,7 +358,7 @@ SceneInstance Scene::toInstance(const Thing& thing) {
             .opacity = thing.opacity,
             .glow = thing.is_lamp ? 0.0F : 1.0F,
             .moves = thing.moves ? 1.0F : 0.0F,
-            .pad = 0,
+            .flash = thing.flash,
             .last_x = last[0],
             .last_y = last[1],
             .last_z = last[2],

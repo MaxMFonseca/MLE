@@ -32,9 +32,9 @@ struct SceneInstance {
     SceneJointPtr joints;
     u32 colors[4];  // For MaterialData::thing_color. 8 bits for each channel, sRGB
     f32 opacity;
-    f32 glow;   // See Surface in mle/gbuffer.glsl. It is multiplied with this.
-    f32 moves;  // 1: it was not in this place in the last picture.
-    u32 pad;
+    f32 glow;      // See Surface in mle/gbuffer.glsl. It is multiplied with this.
+    f32 moves;     // 1: it was not in this place in the last picture.
+    u32 flash;     // The color it turns into, like `colors`, and in its alpha how far
     vec4f last_x;  // Where it was then
     vec4f last_y;
     vec4f last_z;
