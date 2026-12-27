@@ -10,11 +10,11 @@
   C++23 · Vulkan · Lua · EnTT
 </p>
 
-<img src="docs/media/swarm.jpg" alt="A small hero seen from above, throwing fireballs and a ring of colored bolts at skeletons, spiders and brutes on all sides" width="100%">
+https://github.com/user-attachments/assets/6de8291b-8acc-46c0-8dbb-f0b4e07fee74
 
 ## Crowds
 
-This is Swarm, a small survival game that comes with the engine. Hundreds of enemies find their way to you and push past each other. Enemies, fireballs and gems are all [EnTT](https://github.com/skypjack/entt) entities. EnTT is included, so your game can use it too.
+The video starts with Swarm, a small survival game that comes with the engine. Hundreds of enemies find their way to you and push past each other. Enemies, fireballs and gems are all [EnTT](https://github.com/skypjack/entt) entities. EnTT is included, so your game can use it too.
 
 ## Light
 
