@@ -108,7 +108,7 @@ class Includes {
 /// .vert, .frag or .comp, or nothing when a name ends with something else
 std::string_view endingOf(std::string_view name) {
     constexpr std::array<std::string_view, 3> KINDS = {".vert", ".frag", ".comp"};
-    const auto* const kind = std::ranges::find_if(KINDS, [name](std::string_view ending) { return name.ends_with(ending); });
+    const auto kind = std::ranges::find_if(KINDS, [name](std::string_view ending) { return name.ends_with(ending); });
     return kind != KINDS.end() ? *kind : std::string_view{};
 }
 

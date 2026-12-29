@@ -532,7 +532,7 @@ void Window::updateChoices() {
         }
     }
     std::vector<std::string> texts;
-    std::ranges::transform(sizes, std::back_inserter(texts), [](const auto& size) { return toText({size.first, size.second}); });
+    std::ranges::transform(sizes, std::back_inserter(texts), [](const auto& size) { return toText(vec2i{size.first, size.second}); });
     size_.setChoices(std::exchange(texts, {}));
     std::ranges::transform(rates, std::back_inserter(texts), [](f32 rate) { return fmt::format("{}", rate); });
     refresh_rate_.setChoices(std::exchange(texts, {}));

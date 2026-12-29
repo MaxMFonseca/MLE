@@ -139,7 +139,7 @@ PFN_vkVoidFunction own(std::string_view name) {
         Own{"vkQueueSubmit2", reinterpret_cast<PFN_vkVoidFunction>(submit)},
         Own{"vkQueueWaitIdle", reinterpret_cast<PFN_vkVoidFunction>(queueWaitIdle)},
     };
-    const auto* const it = std::ranges::find(ALL, name, &Own::name);
+    const auto it = std::ranges::find(ALL, name, &Own::name);
     return it != ALL.end() ? it->function : nullptr;
 }
 

@@ -97,7 +97,7 @@ char32 smallLetter(char32 c) {
                                                                        {0x3C2, 0x3C3},
                                                                        {0x4C0, 0x4CF},
                                                                        {0x1E9E, 0xDF}}};
-    if (const auto* const it = std::ranges::find(SINGLE, c, &std::pair<char32, char32>::first); it != SINGLE.end()) {
+    if (const auto it = std::ranges::find(SINGLE, c, &std::pair<char32, char32>::first); it != SINGLE.end()) {
         return it->second;
     }
     // Unicode has all others in rows: first all large ones and then all small ones, or pairs of both.

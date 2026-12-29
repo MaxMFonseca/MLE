@@ -77,7 +77,7 @@ std::vector<input::Event> convert(const std::vector<SDL_Event>& events) {
 }
 
 SDL_Event buttonEvent(bool down, int button) {
-    SDL_Event event{.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP};
+    SDL_Event event{.type = as<u32>(down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP)};
     event.button.button = as<u8>(button);
     event.button.down = down;
     event.button.clicks = 2;

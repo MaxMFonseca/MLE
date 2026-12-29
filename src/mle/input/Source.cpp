@@ -123,7 +123,7 @@ std::string title(std::string_view name) {
 }
 
 std::string padLabel(std::string_view name, SDL_GamepadType type) {
-    if (const auto* const it = std::ranges::find(PAD_LABELS, name, &PadLabel::name); it != PAD_LABELS.end()) {
+    if (const auto it = std::ranges::find(PAD_LABELS, name, &PadLabel::name); it != PAD_LABELS.end()) {
         return std::string{(*it).*padColumn(type)};
     }
     if (name.starts_with("lstick")) {

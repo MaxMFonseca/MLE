@@ -14,6 +14,6 @@ TEST_F(PlayersTest, ManyRandomInputsIntoEveryScreen) {
 }
 
 TEST_F(PlayersTest, NobodyGetsLostInTheLargestOne) {
-    const auto* const page = std::ranges::find(PAGES, LARGEST, &Page::module);
+    const auto page = std::ranges::find(PAGES, LARGEST, &Page::module);
     ASSERT_NO_FATAL_FAILURE(reachEverything(*page));
 }

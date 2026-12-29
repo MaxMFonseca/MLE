@@ -63,7 +63,7 @@ constexpr std::array<Range, 259> MARKS = {
 constexpr char32 JOINER = 0x200D;
 
 bool isMark(char32 c) {
-    const auto* const it = std::ranges::upper_bound(MARKS, c, {}, &Range::first);
+    const auto it = std::ranges::upper_bound(MARKS, c, {}, &Range::first);
     return it != MARKS.begin() && c <= std::prev(it)->last;
 }
 
